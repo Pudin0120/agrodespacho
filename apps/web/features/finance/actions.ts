@@ -4,10 +4,15 @@ import { supabase } from '../../lib/supabase'
 export type FinanceResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
+const stockActions=new Set(['correction.create','correction.approve','correction.reject','cost.create','cost.approve','cost.reject'])
 const ledgerActions=new Set(['ledger.account','ledger.center','ledger.period','ledger.rule','ledger.cash_map','ledger.manual','ledger.source','ledger.reverse','ledger.post','ledger.reject','ledger.close'])
 const treasuryActions=new Set(['cash.create','cash.opening','cash.transfer','cash.link_producer','cash.link_transport','receivable.create','receivable.approve','receivable.reject','customer.receive','advance.create','advance.apply','advance.refund','bank.add','bank.match'])
 const producerActions=new Set(['valuation.propose','valuation.approve','valuation.reject','terms.propose','terms.approve','terms.reject','producer.create','producer.approve','producer.reject','producer.pay'])
 const messages:Record<string,string>={
+ 'loss exceeds available stock':'La merma supera las existencias no reservadas.',
+ 'correction would strand quantity or weight':'La corrección dejaría cantidades sin peso o peso sin cantidades.',
+ 'return exceeds rejected quantity or lot capacity':'El retorno supera lo rechazado o la capacidad del lote.',
+ 'correction exceeds delivery differences':'La cantidad supera las diferencias pendientes de resolución.',
  'voucher is not balanced':'El comprobante debe tener débitos y créditos iguales y positivos.',
  'manual posting to controlled account forbidden':'Esta cuenta auxiliar solo admite registros originados en el módulo correspondiente.',
  'accounting source date is locked':'La fecha pertenece a un período contable cerrado.',
@@ -57,15 +62,16 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con otros datos.'
 }
 export async function financeOperation(org:string,req:string,act:string,p:Record<string,unknown>):Promise<FinanceResult>{
- if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
+ if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
  try{
   const client=await supabase()
   const {data:{user},error:authError}=await client.auth.getUser()
   if(authError||!user)return{ok:false,message:'Sesión no válida.',retryable:false}
   const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
   if(membershipError)return{ok:false,message:'No se pudieron verificar permisos.',retryable:true}
-  if(!member||!['owner','admin','accountant'].includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
-  const {data,error}=await client.rpc(ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
+  const roles=act==='correction.create'?['owner','admin','logistics']:act.startsWith('correction.')?['owner','admin']:['owner','admin','accountant']
+  if(!member||!roles.includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
+  const {data,error}=await client.rpc(stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
   if(error){
    const message=error.message.startsWith('missing ledger mapping:')?'Falta parametrizar la cuenta: '+error.message.split(':')[1].trim():messages[error.message]
    if(message)return{ok:false,message,retryable:false}
@@ -73,6 +79,6 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
    return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
   }
   if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');return{ok:true,id:data.id}
+  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
  }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
 }
