@@ -260,6 +260,8 @@ begin
  if (select net_debit from public.ledger_account_balances where account_id=bank_ledger) is distinct from -30000::numeric then raise exception 'FAIL fiscal cash posting';end if;
  if (select balance from public.cash_account_balances where account_id=bank) is distinct from 1670000::numeric then raise exception 'FAIL fiscal treasury balance';end if;
  if (select sum(net_debit) from public.ledger_account_balances where organization_id=org) is distinct from 0::numeric then raise exception 'FAIL fiscal balanced ledger';end if;
+ if not exists(select 1 from public.fiscal_monthly_liabilities where organization_id=org and tax_kind='potato_levy' and recognized_amount=60000 and remitted_amount=30000 and outstanding_amount=30000 and unposted_count=0) then raise exception 'FAIL fiscal reporting';end if;
+ if exists(select 1 from public.fiscal_posting_queue where organization_id=org) then raise exception 'FAIL posted queue';end if;
 
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
  if exists(select 1 from public.fiscal_obligations where organization_id=org) or exists(select 1 from public.fiscal_remittances where organization_id=org) or exists(select 1 from public.fiscal_obligation_balances where organization_id=org) or exists(select 1 from public.tax_assessments where organization_id=org) or exists(select 1 from public.tax_source_documents where organization_id=org) or exists(select 1 from public.tax_document_review_queue where organization_id=org) or exists(select 1 from public.cash_journal where organization_id=org) or exists(select 1 from public.bank_reconciliation_queue where organization_id=org) or exists(select 1 from public.receivable_candidates where organization_id=org) or exists(select 1 from public.unposted_financial_cash where organization_id=org) or exists(select 1 from public.cash_account_balances where organization_id=org) or exists(select 1 from public.customer_balances where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
@@ -271,5 +273,5 @@ begin
  if not failed then raise exception 'FAIL tenant command';end if;
 end $$;
 reset role;
-select 'PASS: fiscal execution prerequisites, producer deduction, independent approval, partial remittance, overpayment prevention, treasury and ledger posting, tenant isolation' as result;
+select 'PASS: fiscal execution prerequisites, producer deduction, independent approval, partial remittance, overpayment prevention, treasury and ledger posting, reporting, tenant isolation' as result;
 rollback;
