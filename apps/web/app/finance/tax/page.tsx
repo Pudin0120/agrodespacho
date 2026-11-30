@@ -19,6 +19,7 @@ type Document={source_kind:string;source_id:string;party_id:string;business_date
 export default async function TaxPage({searchParams}:{searchParams:Promise<{org?:string;tab?:string;page?:string}>}){
  const params=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()
  if(!user)redirect('/')
+ const userId=user.id
  const {data:members,error:membershipError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
  const member=members?.find(m=>m.organization_id===params.org)||(!params.org?members?.[0]:undefined)
  if(membershipError)return <main className="workspace"><p role="alert">No se pudieron verificar permisos.</p><Link href="/">Volver</Link></main>
@@ -39,7 +40,7 @@ export default async function TaxPage({searchParams}:{searchParams:Promise<{org?
  tab==='assessments'?client.from('tax_rules').select('*').eq('organization_id',org).eq('status','approved').order('code').limit(500):empty])
  const rows=rowsQ.data??[],names=Object.fromEntries((partiesQ.data??[]).map(p=>[p.id,p.display_name]))
  const error=[rowsQ,partiesQ,productsQ,sourcesQ,rulesQ].some(x=>x.error)
- function review(r:Reviewable,prefix:string){return r.status==='draft'?<div className="op-grid"><FinanceTransition org={org} id={r.id} action={prefix+'.approve'} label="Aprobar" disabled={r.created_by===user.id}/><FinanceTransition org={org} id={r.id} action={prefix+'.reject'} label="Rechazar" reason disabled={r.created_by===user.id}/></div>:r.review_note?<p>Revisión: {r.review_note}</p>:null}
+ function review(r:Reviewable,prefix:string){return r.status==='draft'?<div className="op-grid"><FinanceTransition org={org} id={r.id} action={prefix+'.approve'} label="Aprobar" disabled={r.created_by===userId}/><FinanceTransition org={org} id={r.id} action={prefix+'.reject'} label="Rechazar" reason disabled={r.created_by===userId}/></div>:r.review_note?<p>Revisión: {r.review_note}</p>:null}
  return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>GESTIÓN FISCAL COLOMBIA</small><nav><Link href={'/?org='+org}>Resumen</Link><Link href={'/finance/ledger?org='+org}>Contabilidad</Link>{tabs.map(([k,l])=><Link key={k} aria-current={tab===k?'page':undefined} href={href(k)}>{l}</Link>)}</nav></aside><main className="workspace"><header><div><small>{company.name} · {company.currency_code}</small><h1>{tabs.find(t=>t[0]===tab)?.[1]}</h1><p className="muted">Evaluaciones fiscales con evidencia y revisión independiente</p></div><Link href={'/finance/treasury?org='+org}>Tesorería</Link></header>
  {company.currency_code!=='COP'?<section className="panel"><p>El módulo fiscal inicial requiere una organización en COP.</p></section>:error?<section className="panel"><p role="alert">No se pudieron consultar los datos fiscales. Operaciones deshabilitadas.</p></section>:<>
  <section className="panel"><p className="muted">Módulo de evaluación, no de declaración ni recaudo efectivo. Usa normas, fechas y bases verificadas por el responsable tributario. No modifica saldos operativos, no emite documentos DIAN y no presume que todas las obligaciones estén cubiertas.</p>
