@@ -1,8 +1,60 @@
+# Dependencias
+node_modules/
+.pnp/
+.pnp.js
+
+# Compilaciones
+.next/
+out/
+dist/
+build/
+.turbo/
+.vercel/
+
+# Pruebas
+coverage/
+playwright-report/
+test-results/
+
+# Variables de entorno
 .env
 .env.*
 !.env.example
-node_modules/
-.next/
+
+# Supabase
 supabase/.temp/
 supabase/.branches/
+
+# Credenciales y certificados
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Registros
 *.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Archivos temporales
+*.tmp
+*.bak
+*.swp
+*.tsbuildinfo
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Editores
+.idea/
+
+# Respaldos locales
+backups/
+*.dump
+*.backup
+
+# Documentos privados
+private-documents/
+uploads/
