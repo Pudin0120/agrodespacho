@@ -74,7 +74,7 @@ begin
  if not exists(select 1 from public.lot_valuation where lot_id=direct_lot and valuation_status='valued' and base_cost=6000000 and stock_value=6000000) then raise exception 'FAIL initial lot valuation';end if;
  p:=jsonb_build_object('lot_id',direct_lot,'concept','inbound_freight','amount','100000','external_reference','INBOUND-TEST','reason','Costo de adquisición ficticio');
  r:=public.stock_cost_command(org,gen_random_uuid(),'cost.create',p);addition_id:=(r->>'id')::uuid;
- failed:=false;begin perform public.stock_cost_command(org,gen_random_uuid(),'cost.approve',jsonb_build_object('id',addition_id));exception when insufficient_privilege then failed:=true;end if;
+ failed:=false;begin perform public.stock_cost_command(org,gen_random_uuid(),'cost.approve',jsonb_build_object('id',addition_id));exception when insufficient_privilege then failed:=true;end;
  if not failed then raise exception 'FAIL self cost approval';end if;
  perform set_config('request.jwt.claim.sub',accountant::text,true);
  perform public.stock_cost_command(org,gen_random_uuid(),'cost.approve',jsonb_build_object('id',addition_id));
