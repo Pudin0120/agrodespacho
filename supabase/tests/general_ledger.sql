@@ -181,6 +181,7 @@ begin
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
  perform public.ledger_command(org,gen_random_uuid(),'ledger.post',jsonb_build_object('id',reversal_id));
  if (select coalesce(sum(debit-credit),0) from public.ledger_journal where account_id=exp)<>0 then raise exception 'FAIL reversal';end if;
+ if not exists(select 1 from public.ledger_pending_sources where source_kind='receivable' and source_id=ar) then raise exception 'FAIL pending source queue';end if;
  for src_row in
   select 'treasury' as k,id as sid from public.treasury_events where organization_id=org
   union all select 'receivable',id from public.customer_receivables where organization_id=org and status='approved' and gross_amount>0
@@ -192,6 +193,9 @@ begin
   perform public.ledger_command(org,gen_random_uuid(),'ledger.post',jsonb_build_object('id',voucher_id_value));
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
  end loop;
+ if exists(select 1 from public.ledger_pending_sources where organization_id=org) then raise exception 'FAIL source queue after posting';end if;
+ if exists(select 1 from public.ledger_voucher_totals where organization_id=org and status='posted' and debit<>credit) then raise exception 'FAIL voucher projection';end if;
+ if (select net_debit from public.ledger_account_balances where account_id=ledger_bank)<>1700000 then raise exception 'FAIL balance projection';end if;
  if exists(select 1 from public.ledger_journal where organization_id=org group by voucher_id having sum(debit)<>sum(credit)) then raise exception 'FAIL individual balances';end if;
  if (select sum(debit-credit) from public.ledger_trial_balance where organization_id=org)<>0 then raise exception 'FAIL trial balance';end if;
  if (select sum(debit-credit) from public.ledger_journal where account_id=ledger_bank)<>1700000 or (select sum(debit-credit) from public.ledger_journal where account_id=ledger_cash)<>300000 then raise exception 'FAIL ledger cash reconciliation';end if;
@@ -201,7 +205,7 @@ begin
  if not failed then raise exception 'FAIL direct ledger modification';end if;
 
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
- if exists(select 1 from public.ledger_journal where organization_id=org) or exists(select 1 from public.ledger_trial_balance where organization_id=org) or exists(select 1 from public.cash_journal where organization_id=org) or exists(select 1 from public.bank_reconciliation_queue where organization_id=org) or exists(select 1 from public.receivable_candidates where organization_id=org) or exists(select 1 from public.unposted_financial_cash where organization_id=org) or exists(select 1 from public.cash_account_balances where organization_id=org) or exists(select 1 from public.customer_balances where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
+ if exists(select 1 from public.ledger_pending_sources where organization_id=org) or exists(select 1 from public.ledger_account_balances where organization_id=org) or exists(select 1 from public.ledger_journal where organization_id=org) or exists(select 1 from public.ledger_trial_balance where organization_id=org) or exists(select 1 from public.cash_journal where organization_id=org) or exists(select 1 from public.bank_reconciliation_queue where organization_id=org) or exists(select 1 from public.receivable_candidates where organization_id=org) or exists(select 1 from public.unposted_financial_cash where organization_id=org) or exists(select 1 from public.cash_account_balances where organization_id=org) or exists(select 1 from public.customer_balances where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
  failed:=false;begin perform public.producer_command(org,gen_random_uuid(),'producer.approve',jsonb_build_object('id',settlement));exception when insufficient_privilege then failed:=true;end;
  if not failed then raise exception 'FAIL logistics finance write';end if;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
@@ -210,5 +214,5 @@ begin
  if not failed then raise exception 'FAIL tenant command';end if;
 end $$;
 reset role;
-select 'PASS: ledger mappings, independent approval, balanced vouchers, manual reversal, source deduplication, cash reconciliation, period lock and tenant isolation' as result;
+select 'PASS: ledger mappings, independent approval, balanced vouchers, manual reversal, source deduplication, cash reconciliation, period lock, read models and tenant isolation' as result;
 rollback;
