@@ -111,10 +111,13 @@ begin
  select id into strict mv from public.cash_movements where event_id=ev and account_id=bank;
  r:=public.treasury_command(org,gen_random_uuid(),'bank.add',jsonb_build_object('account_id',bank,'external_id','EXTRACT-01','business_date',current_date,'amount','500000','direction','out','description','Traslado ficticio'));st:=(r->>'id')::uuid;
  perform public.treasury_command(org,gen_random_uuid(),'bank.match',jsonb_build_object('statement_id',st,'movement_id',mv));
+ if not exists(select 1 from public.bank_reconciliation_queue where statement_id=st and reconciled) or not exists(select 1 from public.cash_journal where movement_id=mv and reconciled) then raise exception 'FAIL reconciliation projection';end if;
  failed:=false;begin perform public.treasury_command(org,gen_random_uuid(),'bank.match',jsonb_build_object('statement_id',st,'movement_id',mv));exception when unique_violation then failed:=true;end;
  if not failed then raise exception 'FAIL duplicate match';end if;
+ if not exists(select 1 from public.receivable_candidates where dispatch_item_id=item and gross_amount=640000) then raise exception 'FAIL receivable candidate projection';end if;
  p:=jsonb_build_object('dispatch_item_id',item,'business_date',current_date,'due_date',current_date+15);
  r:=public.treasury_command(org,gen_random_uuid(),'receivable.create',p);ar:=(r->>'id')::uuid;
+ if exists(select 1 from public.receivable_candidates where dispatch_item_id=item) then raise exception 'FAIL allocated candidate visibility';end if;
  if not exists(select 1 from public.customer_receivables where id=ar and gross_amount=640000 and quantity=8) then raise exception 'FAIL receivable value';end if;
  failed:=false;begin perform public.treasury_command(org,gen_random_uuid(),'receivable.create',p);exception when unique_violation then failed:=true;end;
  if not failed then raise exception 'FAIL duplicate receivable';end if;
@@ -138,13 +141,15 @@ begin
  perform public.treasury_command(org,gen_random_uuid(),'advance.refund',jsonb_build_object('account_id',cash,'advance_id',adv,'amount','100000','business_date',current_date,'external_reference','ADV-REFUND'));
  if not exists(select 1 from public.producer_advance_balances where advance_id=adv and available=0 and refunded=100000) then raise exception 'FAIL advance refund';end if;
  select id into strict original_pay from public.producer_payments where organization_id=org and external_reference='PROD-001';
+ if not exists(select 1 from public.unposted_financial_cash where source_id=original_pay and source_kind='producer') then raise exception 'FAIL unposted queue';end if;
  perform public.treasury_command(org,gen_random_uuid(),'cash.link_producer',jsonb_build_object('account_id',bank,'payment_id',original_pay));
+ if exists(select 1 from public.unposted_financial_cash where source_id=original_pay and source_kind='producer') then raise exception 'FAIL posted queue';end if;
  failed:=false;begin perform public.treasury_command(org,gen_random_uuid(),'cash.link_producer',jsonb_build_object('account_id',bank,'payment_id',original_pay));exception when unique_violation then failed:=true;end;
  if not failed then raise exception 'FAIL duplicate subledger posting';end if;
  if not exists(select 1 from public.cash_account_balances where account_id=bank and balance=1700000) or not exists(select 1 from public.cash_account_balances where account_id=cash and balance=300000) then raise exception 'FAIL treasury end balances';end if;
 
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
- if exists(select 1 from public.cash_account_balances where organization_id=org) or exists(select 1 from public.customer_balances where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
+ if exists(select 1 from public.cash_journal where organization_id=org) or exists(select 1 from public.bank_reconciliation_queue where organization_id=org) or exists(select 1 from public.receivable_candidates where organization_id=org) or exists(select 1 from public.unposted_financial_cash where organization_id=org) or exists(select 1 from public.cash_account_balances where organization_id=org) or exists(select 1 from public.customer_balances where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
  failed:=false;begin perform public.producer_command(org,gen_random_uuid(),'producer.approve',jsonb_build_object('id',settlement));exception when insufficient_privilege then failed:=true;end;
  if not failed then raise exception 'FAIL logistics finance write';end if;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
@@ -153,5 +158,5 @@ begin
  if not failed then raise exception 'FAIL tenant command';end if;
 end $$;
 reset role;
-select 'PASS: treasury opening, transfer, exact reconciliation, customer receivable and partial collection, allocation rollback, producer advance and refund, payment guard, unique posting and isolation' as result;
+select 'PASS: treasury opening, transfer, exact reconciliation, customer receivable and partial collection, allocation rollback, producer advance and refund, payment guard, unique posting, read projections and isolation' as result;
 rollback;
