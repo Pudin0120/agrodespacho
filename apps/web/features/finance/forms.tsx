@@ -15,7 +15,7 @@ export function FinanceForm({org,action,build,children,label,disabled=false}:{or
  catch{setUncertain(true);setMessage({ok:false,text:'Resultado incierto. Reintenta esta misma solicitud.'})}
  finally{locked.current=false;setBusy(false)}}
  function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(locked.current||disabled||uncertain)return;pending.current={key:crypto.randomUUID(),payload:build(new FormData(e.currentTarget))};void send()}
- return <form className="operation-form" onSubmit={submit}><fieldset disabled={busy||uncertain||disabled}>{children}<button disabled={busy||disabled}>{busy?'Procesando…':label}</button></fieldset>{uncertain&&<button type="button" disabled={busy} onClick={()=>void send()}>Reintentar misma solicitud</button>}{message&&<p role={message.ok?'status':'alert'} className={message.ok?'success':'error'}>{message.text}</p>}</form>
+ return <form className="operation-form" onSubmit={submit}><fieldset disabled={busy||uncertain}>{children}<button disabled={busy||disabled}>{busy?'Procesando…':label}</button></fieldset>{uncertain&&<button type="button" disabled={busy} onClick={()=>void send()}>Reintentar misma solicitud</button>}{message&&<p role={message.ok?'status':'alert'} className={message.ok?'success':'error'}>{message.text}</p>}</form>
 }
 const units=[['trip','Viaje'],['bag','Bulto'],['crate','Canastilla'],['unit','Unidad'],['kg','Kilogramo'],['tonne','Tonelada']]
 export function AgreementForm({org,trips,stops,parties,owners}:{org:string;trips:Trip[];stops:Stop[];parties:Beneficiary[];owners:VehicleOwner[]}){
