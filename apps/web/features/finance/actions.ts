@@ -4,8 +4,21 @@ import { supabase } from '../../lib/supabase'
 export type FinanceResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
+const treasuryActions=new Set(['cash.create','cash.opening','cash.transfer','cash.link_producer','cash.link_transport','receivable.create','receivable.approve','receivable.reject','customer.receive','advance.create','advance.apply','advance.refund','bank.add','bank.match'])
 const producerActions=new Set(['valuation.propose','valuation.approve','valuation.reject','terms.propose','terms.approve','terms.reject','producer.create','producer.approve','producer.reject','producer.pay'])
 const messages:Record<string,string>={
+ 'insufficient cash account balance':'No hay saldo disponible suficiente en la cuenta.',
+ 'receipt allocations must equal received amount':'El valor recibido debe coincidir exactamente con la suma de las aplicaciones.',
+ 'collection exceeds receivable balance':'El cobro supera el saldo de cartera.',
+ 'advance exceeds available or payable balance':'El anticipo supera el saldo disponible o la obligación pendiente.',
+ 'advance and settlement do not match':'La liquidación no pertenece a la misma compra y productor.',
+ 'refund exceeds unused advance':'El reintegro supera el anticipo no aplicado.',
+ 'bank statement and movement do not match':'El extracto y el movimiento no coinciden en cuenta, signo o importe.',
+ 'bank date outside matching window':'La fecha está fuera del intervalo de conciliación.',
+ 'opening requires unused account and documented balance':'El saldo inicial solo se registra en una cuenta sin movimientos y con justificación.',
+ 'payment account mismatch':'La cuenta no corresponde al medio de pago o moneda.',
+ 'no accepted quantity to collect':'No existe mercancía aceptada para generar cartera.',
+ 'invalid treasury date':'La fecha del movimiento no es válida.',
  'independent review required':'Se requiere revisión de un usuario diferente.',
  'approved valuation required':'Se necesita una valoración aprobada.',
  'negative producer settlement':'Los descuentos no pueden superar el valor neto.',
@@ -32,7 +45,7 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con otros datos.'
 }
 export async function financeOperation(org:string,req:string,act:string,p:Record<string,unknown>):Promise<FinanceResult>{
- if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
+ if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
  try{
   const client=await supabase()
   const {data:{user},error:authError}=await client.auth.getUser()
@@ -40,7 +53,7 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
   const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
   if(membershipError)return{ok:false,message:'No se pudieron verificar permisos.',retryable:true}
   if(!member||!['owner','admin','accountant'].includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
-  const {data,error}=await client.rpc(producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
+  const {data,error}=await client.rpc(treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
   if(error){
    const message=messages[error.message]
    if(message)return{ok:false,message,retryable:false}
@@ -48,6 +61,6 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
    return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
   }
   if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');revalidatePath('/finance/producers');return{ok:true,id:data.id}
+  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');return{ok:true,id:data.id}
  }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
 }
