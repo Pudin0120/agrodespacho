@@ -9,6 +9,11 @@ const ledgerActions=new Set(['ledger.account','ledger.center','ledger.period','l
 const treasuryActions=new Set(['cash.create','cash.opening','cash.transfer','cash.link_producer','cash.link_transport','receivable.create','receivable.approve','receivable.reject','customer.receive','advance.create','advance.apply','advance.refund','bank.add','bank.match'])
 const producerActions=new Set(['valuation.propose','valuation.approve','valuation.reject','terms.propose','terms.approve','terms.reject','producer.create','producer.approve','producer.reject','producer.pay'])
 const messages:Record<string,string>={
+ 'producer voucher required':'Contabiliza primero la liquidación del productor.',
+ 'receivable vouchers required':'Contabiliza primero la cartera de todas las entregas de esta liquidación.',
+ 'review pending inventory voucher first':'Aprueba o rechaza primero el comprobante pendiente del lote.',
+ 'unposted inventory sources exist':'Hay fuentes de inventario pendientes de contabilización o regularización.',
+ 'unposted commission sources exist':'Existen comisiones pendientes de contabilización.',
  'loss exceeds available stock':'La merma supera las existencias no reservadas.',
  'correction would strand quantity or weight':'La corrección dejaría cantidades sin peso o peso sin cantidades.',
  'return exceeds rejected quantity or lot capacity':'El retorno supera lo rechazado o la capacidad del lote.',
@@ -79,6 +84,6 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
    return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
   }
   if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
+  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
  }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
 }
