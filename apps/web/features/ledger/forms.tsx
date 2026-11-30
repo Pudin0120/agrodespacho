@@ -4,8 +4,7 @@ import {FinanceForm} from '../finance/forms'
 export type LedgerAccount={id:string;parent_id:string|null;code:string;name:string;account_class:string;normal_side:string;is_postable:boolean;active:boolean}
 export type Center={id:string;code:string;name:string;active:boolean}
 export type Option={value:string;label:string}
-export const classes=[['asset','Activo'],['liability','Pasivo'],['equity','Patrimonio'],['income','Ingreso'],['expense','Gasto'],['cost','Costo']] as const
-export const purposes=[['opening_equity','Contrapartida de apertura','equity'],['customer_ar','Cartera clientes','asset'],['direct_sales','Ingresos venta propia','income'],['consignment_clearing','Cuenta puente consignaciones','liability'],['purchase_clearing','Cuenta puente compras','asset'],['producer_ap','Obligaciones productores','liability'],['producer_advance','Anticipos productores','asset'],['transport_ap','Obligaciones transporte','liability'],['transport_advance','Anticipos transporte','asset'],['transport_expense','Gasto transporte','expense']] as const
+import {classes,purposes} from './catalog'
 const get=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 const opts=(a:LedgerAccount[])=>a.map(x=>({value:x.id,label:x.code+' · '+x.name}))
 function Select({name,label,options,required=true}:{name:string;label:string;options:Option[];required?:boolean}){
