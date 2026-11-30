@@ -1,0 +1,64 @@
+'use server'
+import { revalidatePath } from 'next/cache'
+import { supabase } from '../../lib/supabase'
+export type CommandResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const roles:Record<string,string[]>={}
+for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
+for(const action of ['dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+roles['stock.receive']=['owner','admin','commercial','logistics']
+const messages:Record<string,string>={
+ 'receipt exceeds purchase':'La recepción supera la cantidad contratada.',
+ 'purchase has pending quantities':'La compra tiene cantidades pendientes de recibir.',
+ 'purchase already received':'La compra ya recibió mercancía.',
+ 'sale has pending quantities':'La venta tiene cantidades pendientes de despachar.',
+ 'sale has undelivered or unresolved quantities':'Existen entregas pendientes o diferencias sin resolver.',
+ 'sale has allocations':'La venta tiene reservas o cantidades despachadas.',
+ 'sale is not open':'La venta no está abierta.',
+ 'purchase is not open':'La compra no está abierta.',
+ 'invalid supplier':'Selecciona un proveedor o productor activo.',
+ 'invalid customer':'Selecciona un cliente activo.',
+ 'invalid branch':'La sucursal no está activa.',
+ 'invalid quantity':'Revisa la cantidad y precisión de la unidad.',
+ 'invalid price':'Revisa el valor monetario.',
+ 'price inconsistent with pricing mode':'El precio fijo requiere un valor; el abierto no admite un valor definitivo.',
+ 'vehicle capacity is required':'El vehículo debe tener una capacidad definida.',
+ 'vehicle capacity exceeded':'La carga supera la capacidad del vehículo.',
+ 'insufficient available stock':'No hay existencias libres suficientes.',
+ 'allocation would strand quantity or weight':'La asignación dejaría cantidad sin peso o peso sin cantidad.',
+ 'allocation exceeds order':'La cantidad supera el saldo pendiente.',
+ 'lot does not match order or branch':'El lote no coincide con la sucursal, producto o presentación.',
+ 'sale is not open for this customer':'El pedido no corresponde al cliente o está cerrado.',
+ 'dispatch must be reserved':'El despacho no está reservado.',
+ 'dispatch must be in transit':'El despacho no está en tránsito.',
+ 'delivery quantities must reconcile':'Aceptado + rechazado + faltante debe coincidir con lo despachado.',
+ 'driver unavailable':'El conductor no está disponible o tiene licencia vencida.',
+ 'vehicle unavailable or capacity changed':'El vehículo no está disponible o cambió su capacidad.',
+ 'cancellation reason required':'Indica el motivo de cancelación.',
+ 'idempotency key conflict':'La solicitud ya existe con información diferente.'
+}
+export async function runOperation(org:string,req:string,act:string,payload:Record<string,unknown>):Promise<CommandResult>{
+ if(!uuid.test(org)||!uuid.test(req)||!payload||Array.isArray(payload)||typeof payload!=='object'||JSON.stringify(payload).length>240000) return {ok:false,message:'Solicitud inválida.',retryable:false}
+ const allowed=Object.hasOwn(roles,act)?roles[act]:[]
+ if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
+ try{
+  const client=await supabase()
+  const {data:{user},error:authError}=await client.auth.getUser()
+  if(authError||!user)return {ok:false,message:'Sesión no válida. Ingresa nuevamente.',retryable:false}
+  const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
+  if(membershipError)return {ok:false,message:'No fue posible verificar los permisos.',retryable:true}
+  if(!member||!allowed.includes(member.role))return {ok:false,message:'No tienes permiso para esta operación.',retryable:false}
+  const {data,error}=await client.rpc('execute_operation',{org,req,act,p:payload})
+  if(error){
+   if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
+   if(error.code==='23505')return {ok:false,message:messages[error.message]||'Registro duplicado o conductor/vehículo ya asignado.',retryable:false}
+   if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
+   if(['23514','23502','22P02','22023','P0001'].includes(error.code))return {ok:false,message:messages[error.message]||'Los datos no cumplen las reglas de esta operación.',retryable:false}
+   return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
+  }
+  if(!data||typeof data.id!=='string')return {ok:false,message:'Respuesta no confirmada. Reintenta con los mismos datos.',retryable:true}
+  revalidatePath('/operations')
+  revalidatePath('/')
+  return {ok:true,id:data.id}
+ }catch{return {ok:false,message:'Error de conexión. Reintenta con los mismos datos.',retryable:true}}
+}
