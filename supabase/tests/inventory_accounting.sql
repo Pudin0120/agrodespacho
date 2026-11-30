@@ -80,7 +80,7 @@ begin
  perform public.stock_cost_command(org,gen_random_uuid(),'cost.approve',jsonb_build_object('id',addition_id));
  if not exists(select 1 from public.lot_valuation where lot_id=direct_lot and total_cost=6100000 and unit_cost=61000) then raise exception 'FAIL landed cost';end if;
  perform set_config('request.jwt.claim.sub',logistics_actor::text,true);
- if exists(select 1 from public.inventory_ledger_sources where organization_id=org) or exists(select 1 from public.inventory_accounting_candidates where organization_id=org) or exists(select 1 from public.lot_cost_reconciliation where organization_id=org) or exists(select 1 from public.profitability_by_dimension where organization_id=org) or exists(select 1 from public.lot_valuation where organization_id=org) then raise exception 'FAIL logistics cost visibility';end if;
+ if exists(select 1 from public.ledger_monthly_management_summary where organization_id=org) or exists(select 1 from public.inventory_accounting_balances where organization_id=org) or exists(select 1 from public.commission_accounting_candidates where organization_id=org) or exists(select 1 from public.inventory_ledger_sources where organization_id=org) or exists(select 1 from public.inventory_accounting_candidates where organization_id=org) or exists(select 1 from public.lot_cost_reconciliation where organization_id=org) or exists(select 1 from public.profitability_by_dimension where organization_id=org) or exists(select 1 from public.lot_valuation where organization_id=org) then raise exception 'FAIL logistics cost visibility';end if;
  p:=jsonb_build_object('lot_id',direct_lot,'kind','warehouse_loss','quantity','2','weight_kg','98','reason','Merma ficticia en bodega');
  r:=public.stock_cost_command(org,gen_random_uuid(),'correction.create',p);correction_id:=(r->>'id')::uuid;
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
@@ -201,6 +201,35 @@ begin
  if (select net_debit from public.ledger_account_balances where organization_id=org and code='4102') is distinct from -32000::numeric then raise exception 'FAIL commission income';end if;
  if (select net_debit from public.ledger_account_balances where organization_id=org and code='2301') is distinct from -10000::numeric then raise exception 'FAIL residual deduction clearing';end if;
  if (select sum(net_debit) from public.ledger_account_balances where organization_id=org) is distinct from 0::numeric then raise exception 'FAIL balance';end if;
+ if not exists(select 1 from public.inventory_accounting_balances where lot_id=direct_lot and accounting_base_balance=5340000 and managerial_stock_value=5429000 and managerial_additions=100000 and pending_sources=0) then raise exception 'FAIL inventory reconciliation report';end if;
+ if exists(select 1 from public.commission_accounting_candidates where source_id=settlement) then raise exception 'FAIL commission queue';end if;
+ if not exists(select 1 from public.ledger_monthly_management_summary where organization_id=org and month_start=date_trunc('month',current_date)::date and trial_difference=0 and monthly_income=32000 and monthly_cost=540000 and monthly_expense=120000 and consignment_clearing_balance=10000 and assets-liabilities-equity-cumulative_result=0) then raise exception 'FAIL monthly reporting';end if;
+ -- Fractional-cent acquisition: total 0.01 across 3 bultos, each correction independently reviewed.
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ r:=public.execute_operation(org,gen_random_uuid(),'purchase.create',jsonb_build_object('branch_id',branch,'supplier_id',supplier,'modality','direct','pricing','fixed','business_date',current_date,'lines',jsonb_build_array(jsonb_build_object('product_id',product,'presentation_id',presentation,'quantity','3','unit_price','0.0033'))));
+ purchase:=(r->>'id')::uuid;pl:=(r->'line_ids'->>0)::uuid;
+ r:=public.execute_operation(org,gen_random_uuid(),'stock.receive',jsonb_build_object('purchase_line_id',pl,'quantity','3','weight_kg','150','lot_code','ROUNDING-TEST'));lot:=(r->>'id')::uuid;
+ r:=public.producer_command(org,gen_random_uuid(),'producer.create',jsonb_build_object('purchase_id',purchase,'business_date',current_date,'sources',jsonb_build_array(jsonb_build_object('lot_id',lot))));settlement:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',accountant::text,true);
+ perform public.producer_command(org,gen_random_uuid(),'producer.approve',jsonb_build_object('id',settlement));
+ r:=public.ledger_command(org,gen_random_uuid(),'ledger.source',jsonb_build_object('source_kind','producer','source_id',settlement));voucher_key:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ perform public.ledger_command(org,gen_random_uuid(),'ledger.post',jsonb_build_object('id',voucher_key));
+ r:=public.ledger_command(org,gen_random_uuid(),'ledger.source',jsonb_build_object('source_kind','inventory_capital','source_id',lot));voucher_key:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',accountant::text,true);
+ perform public.ledger_command(org,gen_random_uuid(),'ledger.post',jsonb_build_object('id',voucher_key));
+ for idx in 1..3 loop
+  perform set_config('request.jwt.claim.sub',logistics_actor::text,true);
+  r:=public.stock_cost_command(org,gen_random_uuid(),'correction.create',jsonb_build_object('lot_id',lot,'kind','warehouse_loss','quantity','1','weight_kg','50','reason','Merma de prueba centavos'));correction_id:=(r->>'id')::uuid;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  perform public.stock_cost_command(org,gen_random_uuid(),'correction.approve',jsonb_build_object('id',correction_id));
+  r:=public.ledger_command(org,gen_random_uuid(),'ledger.source',jsonb_build_object('source_kind','inventory_loss','source_id',correction_id));
+  if coalesce((r->>'zero_cost')::boolean,false) is distinct from (idx<>2) then raise exception 'FAIL fractional-cent distribution';end if;
+  if idx=2 then voucher_key:=(r->>'id')::uuid;perform set_config('request.jwt.claim.sub',accountant::text,true);perform public.ledger_command(org,gen_random_uuid(),'ledger.post',jsonb_build_object('id',voucher_key));end if;
+ end loop;
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ if not exists(select 1 from public.inventory_accounting_balances where lot_id=lot and capitalized_amount=0.01 and consumed_amount=0.01 and accounting_base_balance=0 and consumed_qty=3 and pending_sources=0) then raise exception 'FAIL fractional-cent conservation';end if;
+
 
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
  if exists(select 1 from public.inventory_ledger_sources where organization_id=org) or exists(select 1 from public.inventory_accounting_candidates where organization_id=org) or exists(select 1 from public.lot_cost_reconciliation where organization_id=org) or exists(select 1 from public.profitability_by_dimension where organization_id=org) or exists(select 1 from public.lot_valuation where organization_id=org) or exists(select 1 from public.dispatch_item_profitability where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
@@ -212,5 +241,5 @@ begin
  if not failed then raise exception 'FAIL tenant command';end if;
 end $$;
 reset role;
-select 'PASS: inventory capitalization, rejected voucher retry, exact base cost consumption, inventory losses, commission dependencies, residual clearing and tenant isolation' as result;
+select 'PASS: inventory capitalization, rejected voucher retry, exact base cost consumption, inventory losses, commission dependencies, residual clearing, monthly summaries, fractional-cent allocation and tenant isolation' as result;
 rollback;
