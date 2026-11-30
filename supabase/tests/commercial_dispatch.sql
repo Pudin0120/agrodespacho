@@ -54,6 +54,7 @@ begin
  r:=public.execute_operation(org,gen_random_uuid(),'sale.create',jsonb_build_object('customer_id',customer,'pricing','fixed','business_date',current_date,'lines',jsonb_build_array(jsonb_build_object('product_id',product,'presentation_id',presentation,'quantity','100','unit_price','80000'))));
  sale:=(r->>'id')::uuid; sale_line:=(r->'line_ids'->>0)::uuid;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
+ if (public.operation_context(org)->'pending_sales'->0->>'id') is distinct from sale_line::text or (public.operation_context(org)->'pending_sales'->0 ? 'unit_price') then raise exception 'FAIL price-free projection'; end if;
  if exists(select 1 from public.purchase_lines where organization_id=org) or exists(select 1 from public.sale_lines where organization_id=org) then raise exception 'FAIL logistics price visibility'; end if;
  expected_failure:=false;
  begin perform public.execute_operation(org,k,'purchase.create',p); exception when insufficient_privilege then expected_failure:=true; end;
@@ -82,8 +83,11 @@ begin
  begin perform public.execute_operation(org,gen_random_uuid(),'sale.close',jsonb_build_object('id',sale)); exception when raise_exception then if sqlerrm='sale has undelivered or unresolved quantities' then expected_failure:=true; else raise; end if; end;
  if not expected_failure then raise exception 'FAIL sale closure'; end if;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
+ expected_failure:=false;
+ begin perform public.operation_context(org); exception when insufficient_privilege then expected_failure:=true; end;
+ if not expected_failure then raise exception 'FAIL cross tenant projection'; end if;
  if exists(select 1 from public.dispatches where organization_id=org) or exists(select 1 from public.stock_lots where organization_id=org) then raise exception 'FAIL cross tenant read'; end if;
 end $$;
 reset role;
-select 'PASS: commercial, receipts, idempotency, role isolation, dispatch reserve/cancel/ship/deliver, unresolved closure, cross tenant' as result;
+select 'PASS: commercial, receipts, idempotency, role isolation, dispatch reserve/cancel/ship/deliver, unresolved closure, price-free projection, cross tenant' as result;
 rollback;
