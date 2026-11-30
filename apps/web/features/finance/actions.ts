@@ -4,7 +4,17 @@ import { supabase } from '../../lib/supabase'
 export type FinanceResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
+const producerActions=new Set(['valuation.propose','valuation.approve','valuation.reject','terms.propose','terms.approve','terms.reject','producer.create','producer.approve','producer.reject','producer.pay'])
 const messages:Record<string,string>={
+ 'independent review required':'Se requiere revisión de un usuario diferente.',
+ 'approved valuation required':'Se necesita una valoración aprobada.',
+ 'negative producer settlement':'Los descuentos no pueden superar el valor neto.',
+ 'commission exceeds gross amount':'La comisión supera el valor bruto.',
+ 'per-unit commission requires homogeneous presentation units':'La comisión por unidad requiere presentaciones homogéneas.',
+ 'invalid settlement date':'La fecha de liquidación no es válida.',
+ 'invalid payment date':'La fecha de pago no es válida.',
+ 'approved settlement required':'Se requiere liquidación aprobada.',
+ 'no accepted quantity to settle':'No hay cantidad aceptada para liquidar.',
  'independent authorization required':'Otro usuario financiero debe autorizar el acuerdo.',
  'independent approval required':'Otro usuario financiero debe aprobar la liquidación.',
  'invalid freight beneficiary':'El beneficiario debe ser el conductor asignado, el propietario del vehículo o un transportador.',
@@ -22,7 +32,7 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con otros datos.'
 }
 export async function financeOperation(org:string,req:string,act:string,p:Record<string,unknown>):Promise<FinanceResult>{
- if(!uuid.test(org)||!uuid.test(req)||!allowed.has(act)||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
+ if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
  try{
   const client=await supabase()
   const {data:{user},error:authError}=await client.auth.getUser()
@@ -30,7 +40,7 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
   const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
   if(membershipError)return{ok:false,message:'No se pudieron verificar permisos.',retryable:true}
   if(!member||!['owner','admin','accountant'].includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
-  const {data,error}=await client.rpc('finance_command',{org,req,act,p})
+  const {data,error}=await client.rpc(producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
   if(error){
    const message=messages[error.message]
    if(message)return{ok:false,message,retryable:false}
@@ -38,6 +48,6 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
    return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
   }
   if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');return{ok:true,id:data.id}
+  revalidatePath('/finance');revalidatePath('/finance/producers');return{ok:true,id:data.id}
  }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
 }
