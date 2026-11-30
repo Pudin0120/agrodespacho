@@ -4,12 +4,18 @@ import { supabase } from '../../lib/supabase'
 export type FinanceResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
+const fiscalActions=new Set(['fiscal.create','fiscal.approve','fiscal.reject','fiscal.remit'])
 const taxActions=new Set(['tax.profile.create','tax.profile.approve','tax.profile.reject','tax.unit.create','tax.unit.approve','tax.unit.reject','tax.rule.create','tax.rule.approve','tax.rule.reject','tax.assess.create','tax.assess.approve','tax.assess.reject'])
 const stockActions=new Set(['correction.create','correction.approve','correction.reject','cost.create','cost.approve','cost.reject'])
 const ledgerActions=new Set(['ledger.account','ledger.center','ledger.period','ledger.rule','ledger.cash_map','ledger.manual','ledger.source','ledger.reverse','ledger.post','ledger.reject','ledger.close'])
 const treasuryActions=new Set(['cash.create','cash.opening','cash.transfer','cash.link_producer','cash.link_transport','receivable.create','receivable.approve','receivable.reject','customer.receive','advance.create','advance.apply','advance.refund','bank.add','bank.match'])
 const producerActions=new Set(['valuation.propose','valuation.approve','valuation.reject','terms.propose','terms.approve','terms.reject','producer.create','producer.approve','producer.reject','producer.pay'])
 const messages:Record<string,string>={
+ 'fiscal deduction exceeds producer balance':'El descuento supera el saldo disponible del productor.',
+ 'fiscal obligation must be posted first':'Contabiliza primero la obligación fiscal.',
+ 'remittance exceeds fiscal balance':'El pago supera la obligación fiscal pendiente.',
+ 'invalid collection authority':'Selecciona un tercero jurídico recaudador válido.',
+ 'unposted fiscal obligations exist':'Hay obligaciones fiscales pendientes de aprobación o contabilización.',
  'overlapping approved fiscal profile':'Ya existe un perfil aprobado con vigencia superpuesta.',
  'overlapping approved fiscal rule':'Existe una regla fiscal aprobada para el mismo concepto, jurisdicción, fuente y vigencia.',
  'incomplete fiscal profile':'Completa los perfiles fiscales antes de aplicar el cálculo.',
@@ -75,7 +81,7 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con otros datos.'
 }
 export async function financeOperation(org:string,req:string,act:string,p:Record<string,unknown>):Promise<FinanceResult>{
- if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
+ if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act)||fiscalActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
  try{
   const client=await supabase()
   const {data:{user},error:authError}=await client.auth.getUser()
@@ -84,7 +90,7 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
   if(membershipError)return{ok:false,message:'No se pudieron verificar permisos.',retryable:true}
   const roles=act==='correction.create'?['owner','admin','logistics']:act.startsWith('correction.')?['owner','admin']:['owner','admin','accountant']
   if(!member||!roles.includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
-  const {data,error}=await client.rpc(taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
+  const {data,error}=await client.rpc(fiscalActions.has(act)?'fiscal_execution_command':taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
   if(error){
    const message=error.message.startsWith('missing ledger mapping:')?'Falta parametrizar la cuenta: '+error.message.split(':')[1].trim():messages[error.message]
    if(message)return{ok:false,message,retryable:false}
@@ -92,6 +98,6 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
    return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
   }
   if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/finance/tax');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
+  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/finance/tax');revalidatePath('/finance/tax/obligations');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
  }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
 }
