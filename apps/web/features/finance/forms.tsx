@@ -5,7 +5,7 @@ import {financeOperation} from './actions'
 import type {Contract,Trip,Stop,Beneficiary,VehicleOwner} from './types'
 const field=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 type Payload=Record<string,unknown>
-function FinanceForm({org,action,build,children,label,disabled=false}:{org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean}){
+export function FinanceForm({org,action,build,children,label,disabled=false}:{org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean}){
  const router=useRouter(),pending=useRef<{key:string;payload:Payload}|null>(null),locked=useRef(false)
  const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[message,setMessage]=useState<{ok:boolean;text:string}|null>(null)
  async function send(){if(locked.current||!pending.current)return;locked.current=true;setBusy(true);setMessage(null)
