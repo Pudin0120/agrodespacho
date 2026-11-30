@@ -80,7 +80,7 @@ begin
  perform public.stock_cost_command(org,gen_random_uuid(),'cost.approve',jsonb_build_object('id',addition_id));
  if not exists(select 1 from public.lot_valuation where lot_id=direct_lot and total_cost=6100000 and unit_cost=61000) then raise exception 'FAIL landed cost';end if;
  perform set_config('request.jwt.claim.sub',logistics_actor::text,true);
- if exists(select 1 from public.lot_valuation where organization_id=org) then raise exception 'FAIL logistics cost visibility';end if;
+ if exists(select 1 from public.lot_cost_reconciliation where organization_id=org) or exists(select 1 from public.profitability_by_dimension where organization_id=org) or exists(select 1 from public.lot_valuation where organization_id=org) then raise exception 'FAIL logistics cost visibility';end if;
  p:=jsonb_build_object('lot_id',direct_lot,'kind','warehouse_loss','quantity','2','weight_kg','98','reason','Merma ficticia en bodega');
  r:=public.stock_cost_command(org,gen_random_uuid(),'correction.create',p);correction_id:=(r->>'id')::uuid;
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
@@ -113,6 +113,8 @@ begin
  perform public.finance_command(org,gen_random_uuid(),'transport.approve',jsonb_build_object('id',freight_id));
  if (select sum(allocated_amount) from public.dispatch_cost_allocations where contract_id=freight_id) is distinct from 1.01::numeric then raise exception 'FAIL exact freight allocation';end if;
  if (select sum(provisional_contribution) from public.dispatch_item_profitability where dispatch_id=direct_trip) is distinct from 170998.99::numeric then raise exception 'FAIL direct contribution';end if;
+ if not exists(select 1 from public.lot_cost_reconciliation where lot_id=direct_lot and quantity_difference=0 and warehouse_loss_cost=122000 and accepted_cost=549000) then raise exception 'FAIL lot reconciliation';end if;
+ if not exists(select 1 from public.profitability_by_dimension where dimension='dispatch' and dimension_id=direct_trip and known_contribution=170998.99 and item_count=2 and incomplete_items=0) then raise exception 'FAIL dispatch rollup';end if;
 
  -- Consignment with open sale price and independently approved commission.
  r:=public.execute_operation(org,gen_random_uuid(),'purchase.create',jsonb_build_object('branch_id',branch,'supplier_id',supplier,'modality','consignment','pricing','open','business_date',current_date,'lines',jsonb_build_array(jsonb_build_object('product_id',product,'presentation_id',presentation,'quantity','10'))));
@@ -150,9 +152,10 @@ begin
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
  perform public.stock_cost_command(org,gen_random_uuid(),'correction.approve',jsonb_build_object('id',correction_id));
  if not exists(select 1 from public.delivery_difference_balances where dispatch_item_id=item and loss_qty=2 and unresolved_qty=0) then raise exception 'FAIL loss resolution';end if;
+ if not exists(select 1 from public.lot_cost_reconciliation where lot_id=lot and quantity_difference=0 and delivery_loss_qty=2 and stock_value is null) then raise exception 'FAIL consigned quantity reconciliation';end if;
 
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
- if exists(select 1 from public.lot_valuation where organization_id=org) or exists(select 1 from public.dispatch_item_profitability where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
+ if exists(select 1 from public.lot_cost_reconciliation where organization_id=org) or exists(select 1 from public.profitability_by_dimension where organization_id=org) or exists(select 1 from public.lot_valuation where organization_id=org) or exists(select 1 from public.dispatch_item_profitability where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
  failed:=false;begin perform public.producer_command(org,gen_random_uuid(),'producer.approve',jsonb_build_object('id',settlement));exception when insufficient_privilege then failed:=true;end;
  if not failed then raise exception 'FAIL logistics finance write';end if;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
@@ -161,5 +164,5 @@ begin
  if not failed then raise exception 'FAIL tenant command';end if;
 end $$;
 reset role;
-select 'PASS: lot valuation, approved acquisition cost, warehouse loss, delivery return, exact multi-stop allocation, direct margin, consignment and difference resolution' as result;
+select 'PASS: lot valuation, approved acquisition cost, warehouse loss, delivery return, exact multi-stop allocation, direct margin, consignment, difference resolution, reconciliation and dimension rollups' as result;
 rollback;
