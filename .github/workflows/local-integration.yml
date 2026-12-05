@@ -7,6 +7,7 @@ on:
       - '.github/workflows/local-integration.yml'
       - 'supabase/**'
       - 'apps/web/**'
+      - 'scripts/recovery.py'
 permissions:
   contents: read
 concurrency:
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   local:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       TZ: America/Bogota
@@ -69,6 +70,44 @@ jobs:
       - name: Authenticated local HTTP end-to-end test
         working-directory: apps/web
         run: node tests/local-http-e2e.mjs
+      - name: Capture and verify encrypted synthetic backup
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          umask 077
+          dir="$RUNNER_TEMP/agro-recovery"
+          mkdir -m 700 "$dir"
+          age-keygen -o "$dir/identity.key" 2>/dev/null
+          recipient="$(age-keygen -y "$dir/identity.key")"
+          python3 scripts/recovery.py backup --quiesced --recipient "$recipient" --output "$dir/snapshot.age"
+          python3 scripts/recovery.py verify --archive "$dir/snapshot.age" --identity "$dir/identity.key"
+          age-keygen -o "$dir/wrong.key" 2>/dev/null
+          if python3 scripts/recovery.py verify --archive "$dir/snapshot.age" --identity "$dir/wrong.key"; then exit 1; fi
+          cp "$dir/snapshot.age" "$dir/tampered.age"
+          truncate -s -32 "$dir/tampered.age"
+          if python3 scripts/recovery.py verify --archive "$dir/tampered.age" --identity "$dir/identity.key"; then exit 1; fi
+          echo 'PASS: wrong identity and truncated archive rejected'
+      - name: Recreate empty disposable stack for recovery drill
+        run: |
+          set -euo pipefail
+          test "$CI" = true
+          test "$GITHUB_ACTIONS" = true
+          npx supabase stop --help
+          npx supabase stop --no-backup
+          npx supabase start
+      - name: Restore only to fresh isolated local stack
+        env:
+          AGRO_RESTORE_DRILL: fresh-local-ci
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agro-recovery"
+          python3 scripts/recovery.py restore-drill --archive "$dir/snapshot.age" --identity "$dir/identity.key"
+          if python3 scripts/recovery.py restore-drill --archive "$dir/snapshot.age" --identity "$dir/identity.key"; then exit 1; fi
+          echo 'PASS: nonempty target refused'
+      - name: Remove temporary test backup and keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/agro-recovery"
       - name: Stop disposable stack
         if: always()
         run: npx supabase stop --help && npx supabase stop
