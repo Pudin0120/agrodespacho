@@ -14,7 +14,8 @@ export async function login(data:FormData) {
 }
 export async function logout() {
  const client=await supabase()
- await client.auth.signOut({scope:'local'})
+ const {error}=await client.auth.signOut({scope:'local'})
+ if(error)redirect('/account?logout=unconfirmed')
  redirect('/')
 }
 export async function createProduct(data:FormData) {
