@@ -36,7 +36,7 @@ function render(){
  if(!vault)return;
  const {snapshot,drafts}=vault.state;
  $('snapshotInfo').textContent=snapshot?'Lista descargada: '+new Date(snapshot.captured_at).toLocaleString('es-CO')+' · '+snapshot.items.length+' partidas.':'Todavía no hay una lista descargada.';
- if(snapshot)$('org').value=snapshot.organization_id;
+ if(snapshot)$('org').value=snapshot.organization_id;else {const initial=new URL(location.href).searchParams.get('org');if(isUuid(initial))$('org').value=initial;}
  $('items').replaceChildren();$('drafts').replaceChildren();
  for(const item of snapshot?.items??[]){
   if(drafts.some(d=>d.item_id===item.item_id))continue;
