@@ -6,6 +6,10 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
 for(const action of ['dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+const maintenanceActions=new Set(['party.edit','party.status','driver.status','vehicle.edit','presentation.status'])
+for(const a of ['party.edit','party.status'])roles[a]=['owner','admin']
+for(const a of ['driver.status','vehicle.edit'])roles[a]=['owner','admin','logistics']
+roles['presentation.status']=['owner','admin','commercial']
 const catalogActions=new Set(['party.create','party.add_role','driver.configure','vehicle.create','presentation.create'])
 for(const a of ['party.create','party.add_role'])roles[a]=['owner','admin','commercial','logistics']
 for(const a of ['driver.configure','vehicle.create'])roles[a]=['owner','admin','logistics']
@@ -13,6 +17,11 @@ roles['presentation.create']=['owner','admin','commercial']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'catalog revision conflict':'Otro usuario modificó este registro. Actualiza la página antes de volver a editar.',
+ 'catalog has active operations':'El registro tiene operaciones activas, existencias o saldos pendientes. Resuélvelos primero.',
+ 'driver license or party unavailable':'El conductor necesita un tercero activo y una licencia vigente.',
+ 'immutable party identity':'Los identificadores originales no se pueden modificar aquí.',
+ 'immutable vehicle plate':'La placa original no se modifica aquí.',
  'invalid catalog field':'Revisa la longitud y el formato de los datos.',
  'invalid party roles':'Selecciona al menos un rol válido.',
  'invalid party identity':'Comprueba el tipo de persona y el documento.',
@@ -63,7 +72,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
   const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
   if(membershipError)return {ok:false,message:'No fue posible verificar los permisos.',retryable:true}
   if(!member||!allowed.includes(member.role))return {ok:false,message:'No tienes permiso para esta operación.',retryable:false}
-  const {data,error}=catalogActions.has(act)?await client.rpc('catalog_command',{org,req,act,p:payload}):act==='price.record'?await client.rpc('price_record',{org,req,p:payload}):await client.rpc('execute_operation',{org,req,act,p:payload})
+  const {data,error}=maintenanceActions.has(act)?await client.rpc('catalog_maintain',{org,req,act,p:payload}):catalogActions.has(act)?await client.rpc('catalog_command',{org,req,act,p:payload}):act==='price.record'?await client.rpc('price_record',{org,req,p:payload}):await client.rpc('execute_operation',{org,req,act,p:payload})
   if(error){
    if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
    if(error.code==='23505')return {ok:false,message:messages[error.message]||'Registro duplicado o conductor/vehículo ya asignado.',retryable:false}
