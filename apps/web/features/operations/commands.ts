@@ -14,9 +14,17 @@ const catalogActions=new Set(['party.create','party.add_role','driver.configure'
 for(const a of ['party.create','party.add_role'])roles[a]=['owner','admin','commercial','logistics']
 for(const a of ['driver.configure','vehicle.create'])roles[a]=['owner','admin','logistics']
 roles['presentation.create']=['owner','admin','commercial']
+const sipsaActions=new Set(['sipsa.import','sipsa.approve','sipsa.reject','sipsa.map'])
+roles['sipsa.import']=['owner','admin','commercial']
+for(const a of ['sipsa.approve','sipsa.reject'])roles[a]=['owner','admin','accountant']
+roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'independent review required':'La revisión debe realizarla otra persona autorizada.',
+ 'approved source required':'Selecciona una observación publicada.',
+ 'invalid SIPSA date':'La fecha debe corresponder a un día histórico válido.',
+ 'invalid SIPSA decimal':'Comprueba el valor decimal en COP/kg.',
  'catalog revision conflict':'Otro usuario modificó este registro. Actualiza la página antes de volver a editar.',
  'catalog has active operations':'El registro tiene operaciones activas, existencias o saldos pendientes. Resuélvelos primero.',
  'driver license or party unavailable':'El conductor necesita un tercero activo y una licencia vigente.',
@@ -72,7 +80,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
   const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
   if(membershipError)return {ok:false,message:'No fue posible verificar los permisos.',retryable:true}
   if(!member||!allowed.includes(member.role))return {ok:false,message:'No tienes permiso para esta operación.',retryable:false}
-  const {data,error}=maintenanceActions.has(act)?await client.rpc('catalog_maintain',{org,req,act,p:payload}):catalogActions.has(act)?await client.rpc('catalog_command',{org,req,act,p:payload}):act==='price.record'?await client.rpc('price_record',{org,req,p:payload}):await client.rpc('execute_operation',{org,req,act,p:payload})
+  const {data,error}=sipsaActions.has(act)?await client.rpc('sipsa_command',{org,req,act,p:payload}):maintenanceActions.has(act)?await client.rpc('catalog_maintain',{org,req,act,p:payload}):catalogActions.has(act)?await client.rpc('catalog_command',{org,req,act,p:payload}):act==='price.record'?await client.rpc('price_record',{org,req,p:payload}):await client.rpc('execute_operation',{org,req,act,p:payload})
   if(error){
    if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
    if(error.code==='23505')return {ok:false,message:messages[error.message]||'Registro duplicado o conductor/vehículo ya asignado.',retryable:false}
@@ -83,6 +91,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
   if(!data||typeof data.id!=='string')return {ok:false,message:'Respuesta no confirmada. Reintenta con los mismos datos.',retryable:true}
   revalidatePath('/operations')
   revalidatePath('/operations/prices')
+  revalidatePath('/operations/sipsa')
   revalidatePath('/operations/catalog')
   revalidatePath('/analytics')
   revalidatePath('/')
