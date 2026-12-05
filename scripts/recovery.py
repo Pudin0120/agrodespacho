@@ -28,6 +28,11 @@ FORMAT = 1
 def run(args, **kw):
     return subprocess.run(args, check=True, **kw)
 
+def require_local_docker():
+    endpoint=os.environ.get("DOCKER_HOST") or run(["docker","context","inspect","--format","{{.Endpoints.docker.Host}}"],stdout=subprocess.PIPE,text=True).stdout.strip()
+    if not endpoint.startswith("unix://"):
+        raise ValueError("Only a local Unix Docker socket is supported")
+
 def db(args, **kw):
     return run(["docker","exec","-i","-e","PGTZ=UTC",CONTAINER,*args], **kw)
 
@@ -59,6 +64,15 @@ def inventory():
         t.update(json.loads(query("select jsonb_build_object('count',count(*),'digest',encode(sha256(convert_to(coalesce(string_agg(h,'' order by h),''),'UTF8')),'hex')) from (select encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') h from "+name+" t) x")))
     return tables
 
+def sequences():
+    result=rows("select schemaname as schema,sequencename as name from pg_sequences where schemaname in ('public','private') order by 1,2")
+    for s in result:
+        if not NAME.fullmatch(s["schema"]) or not NAME.fullmatch(s["name"]):
+            raise ValueError("Unexpected sequence identifier")
+        name='"'+s["schema"]+'"."'+s["name"]+'"'
+        s.update(json.loads(query("select to_jsonb(x) from (select last_value,is_called from "+name+") x")))
+    return result
+
 def evidence_inventory():
     records=rows("""select e.object_path as path,e.byte_size as size,e.declared_sha256 as sha256,e.mime_type as mime,e.status,
     (o.id is not null) as stored from public.evidence_files e left join storage.objects o on o.bucket_id='agro-evidence' and o.name=e.object_path order by e.object_path""")
@@ -83,7 +97,7 @@ def storage(record, data=None):
     key=os.environ.get("SUPABASE_EVIDENCE_SERVER_KEY")
     if os.environ.get("NEXT_PUBLIC_SUPABASE_URL",API)!=API or not key:
         raise ValueError("Only the fixed local Storage endpoint is supported")
-    url=API+"/storage/v1/object/"+BUCKET+"/"+urllib.parse.quote(record["path"],safe="/")
+    url=API+"/storage/v1/object/"+("authenticated/" if data is None else "")+BUCKET+"/"+urllib.parse.quote(record["path"],safe="/")
     headers={"apikey":key,"Authorization":"Bearer "+key}
     if data is not None:
         headers.update({"Content-Type":record["mime"],"x-upsert":"false"})
@@ -99,6 +113,7 @@ def backup(output,recipient,quiesced):
         raise ValueError("Explicitly stop application writes and workers before backup (--quiesced)")
     if not re.fullmatch(r"age1[0-9a-z]{58,100}",recipient):
         raise ValueError("A native age X25519 public recipient is required")
+    require_local_docker()
     output=Path(output).resolve()
     if output.suffix!=".age" or output.exists():
         raise ValueError("Use a new .age destination; existing backups are never overwritten")
@@ -107,6 +122,7 @@ def backup(output,recipient,quiesced):
         root=Path(td)
         start=metadata()
         tables=inventory()
+        sequence_state=sequences()
         objects=evidence_inventory()
         if sum(x["size"] for x in objects)>MAX_TOTAL//2:
             raise ValueError("Evidence exceeds configured local backup capacity")
@@ -119,9 +135,9 @@ def backup(output,recipient,quiesced):
             r["entry"]="objects/"+str(i).zfill(8)+".bin"
             path=root/r["entry"];path.parent.mkdir(exist_ok=True)
             path.write_bytes(storage(r))
-        if metadata()!=start or inventory()!=tables or evidence_inventory()!=[{k:r[k] for k in ("path","size","sha256","mime")} for r in objects]:
+        if metadata()!=start or inventory()!=tables or sequences()!=sequence_state or evidence_inventory()!=[{k:r[k] for k in ("path","size","sha256","mime")} for r in objects]:
             raise ValueError("Source changed during capture; backup refused")
-        manifest={"format":FORMAT,"created_at":dt.datetime.now(dt.timezone.utc).isoformat(),"source":"local-agrodespacho","scope":"ERP data, auth users/identities, evidence object bytes; excludes sessions and managed configuration","database":start,"tables":tables,"dump":{"entry":"database.dump","size":dump.stat().st_size,"sha256":digest(dump)},"objects":objects}
+        manifest={"format":FORMAT,"created_at":dt.datetime.now(dt.timezone.utc).isoformat(),"source":"local-agrodespacho","scope":"ERP data, auth users/identities, evidence object bytes; excludes sessions and managed configuration","database":start,"tables":tables,"sequences":sequence_state,"dump":{"entry":"database.dump","size":dump.stat().st_size,"sha256":digest(dump)},"objects":objects}
         (root/"manifest.json").write_text(json.dumps(manifest,sort_keys=True,separators=(",",":")),encoding="utf-8")
         archive=root/"backup.tar"
         with tarfile.open(archive,"w") as tar:
@@ -170,6 +186,14 @@ def unpack(archive,identity,root):
     m=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
     if m["format"]!=FORMAT or m["source"]!="local-agrodespacho" or m["dump"]["entry"]!="database.dump":
         raise ValueError("Unsupported archive")
+    if not isinstance(m.get("tables"),list) or not isinstance(m.get("sequences"),list) or not isinstance(m.get("objects"),list):
+        raise ValueError("Invalid inventory manifest")
+    keys=set()
+    for t in m["tables"]:
+        k=(t["schema"],t["table"])
+        if k in keys or not all(NAME.fullmatch(x) for x in k) or not isinstance(t["count"],int) or t["count"]<0 or not DIGEST.fullmatch(t["digest"]):
+            raise ValueError("Invalid table fingerprint")
+        keys.add(k)
     expected={"manifest.json","database.dump"}
     paths=set()
     for i,r in enumerate(m["objects"]):
@@ -188,6 +212,7 @@ def restore_drill(root,m):
     # Never offer a general destructive restore. CI uses a fresh, disposable local stack.
     if os.environ.get("CI")!="true" or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("AGRO_RESTORE_DRILL")!="fresh-local-ci":
         raise ValueError("Restore is restricted to a disposable CI recovery drill")
+    require_local_docker()
     if metadata()!=m["database"]:
         raise ValueError("Postgres or migration version mismatch")
     before=inventory()
@@ -197,7 +222,7 @@ def restore_drill(root,m):
         raise ValueError("Restore target relation list differs")
     with (root/"database.dump").open("rb") as f:
         db(["pg_restore","-U","postgres","-d","postgres","--data-only","--no-owner","--no-privileges","--disable-triggers","--single-transaction","--exit-on-error"],stdin=f)
-    if inventory()!=m["tables"]:
+    if inventory()!=m["tables"] or sequences()!=m["sequences"]:
         raise ValueError("Restored table counts or contents differ")
     if int(query("select count(*) from auth.sessions")):
         raise ValueError("Sessions must never be restored")
@@ -207,7 +232,7 @@ def restore_drill(root,m):
     expected=[{k:r[k] for k in ("path","size","sha256","mime")} for r in m["objects"]]
     if evidence_inventory()!=expected:
         raise ValueError("Restored evidence inventory differs")
-    print("PASS: isolated recovery; exact table fingerprints, no restored sessions, evidence digests verified")
+    print("PASS: isolated recovery; exact table and sequence fingerprints, no restored sessions, evidence digests verified")
 
 def main():
     os.umask(0o077)
