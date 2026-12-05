@@ -31,6 +31,30 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Field vault unit tests
         run: node --test tests/field-vault.test.mjs
+      - name: Native report unit tests
+        env:
+          AGRO_REPORT_TEST_DIR: ${{ runner.temp }}/agro-report-fixtures
+        run: node --test tests/report-formats.test.mjs
+      - name: Independently parse synthetic report files
+        run: |
+          python3 - <<'PY'
+          import os, zipfile, xml.etree.ElementTree as ET
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"agro-report-fixtures"
+          with zipfile.ZipFile(p/"sample.xlsx") as z:
+              assert z.testzip() is None
+              for name in z.namelist():
+                  ET.fromstring(z.read(name))
+              ns={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+              sheet=ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
+              assert sheet.find(".//s:f",ns) is None
+              assert sheet.find(".//s:c[@r='A2']/s:is/s:t",ns).text=="=1+1"
+              assert sheet.find(".//s:c[@r='B2']/s:is/s:t",ns).text=="1234567890123456.01"
+          PY
+          if ! command -v pdftotext >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y poppler-utils; fi
+          pdftotext "$RUNNER_TEMP/agro-report-fixtures/sample.pdf" "$RUNNER_TEMP/agro-report-fixtures/sample.txt"
+          grep -q 'Línea 92' "$RUNNER_TEMP/agro-report-fixtures/sample.txt"
+          echo 'PASS: independent ZIP, XML and PDF reader checks'
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
