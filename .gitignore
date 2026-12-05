@@ -58,3 +58,7 @@ backups/
 # Documentos privados
 private-documents/
 uploads/
+
+# Encrypted recovery archives and ephemeral Python artifacts
+*.age
+__pycache__/
