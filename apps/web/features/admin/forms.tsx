@@ -3,8 +3,7 @@ import {useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {useRouter} from 'next/navigation'
 import {adminOperation,acceptInvitation} from './actions'
 const read=(f:FormData,k:string)=>String(f.get(k)??'').trim()
-const roles=[['owner','Propietario'],['admin','Administrador'],['commercial','Comercial'],['logistics','Logística'],['accountant','Contabilidad'],['viewer','Consulta']] as const
-export const roleLabel=(r:string)=>roles.find(x=>x[0]===r)?.[1]??r
+import {roles} from './roles'
 type Payload=Record<string,unknown>
 function AdminForm({org,action,label,build,children,disabled=false}:{org:string;action:string;label:string;build:(f:FormData)=>Payload;children:ReactNode;disabled?:boolean}){
  const router=useRouter(),pending=useRef<{req:string;p:Payload}|null>(null),inFlight=useRef(false)
