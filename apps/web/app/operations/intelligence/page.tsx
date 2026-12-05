@@ -1,0 +1,48 @@
+import Link from 'next/link'
+import {redirect} from 'next/navigation'
+import {supabase} from '../../../lib/supabase'
+import {analyzeSeries,type Analysis} from '../../../features/market-intelligence/engine.mjs'
+import {ScenarioForm} from '../../../features/market-intelligence/scenario-form'
+import '../operations.css'
+import '../../analytics/analytics.css'
+export const dynamic='force-dynamic'
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const number=(n:number|null|undefined)=>n==null?'—':new Intl.NumberFormat('es-CO',{maximumFractionDigits:2}).format(n)
+const methods:Record<string,string>={naive:'Último precio',mean7:'Media de 7',median7:'Mediana de 7'}
+function Trend({analysis}:{analysis:Analysis}){
+ const p=analysis.points
+ if(p.length<2)return <p>Se requieren al menos dos observaciones para representar una tendencia.</p>
+ const W=660,H=230,left=65,right=20,top=20,bottom=40,lo=Math.min(...p.map(r=>r.price)),hi=Math.max(...p.map(r=>r.price)),span=Math.max(hi-lo,1),start=Date.parse(p[0].date),end=Date.parse(p[p.length-1].date),x=(d:string)=>left+(Date.parse(d)-start)/(end-start)*(W-left-right),y=(n:number)=>H-bottom-(n-lo)/span*(H-top-bottom)
+ return <svg role="img" aria-label="Precios históricos observados y puntos con variación atípica; no se unen fechas faltantes" viewBox={'0 0 '+W+' '+H} width="100%" style={{maxHeight:340}}>{Array.from({length:5},(_,i)=>{const v=lo+span*i/4;return <g key={i}><line x1={left} x2={W-right} y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".15"/><text x={left-5} y={y(v)+4} textAnchor="end" fill="currentColor" fontSize="10">{number(v)}</text></g>})}{p.slice(1).map((r,i)=>r.gapDays===1?<line key={r.date} x1={x(p[i].date)} y1={y(p[i].price)} x2={x(r.date)} y2={y(r.price)} stroke="#43865d" strokeWidth="2"/>:null)}{p.map(r=><circle key={r.date} cx={x(r.date)} cy={y(r.price)} r={r.anomaly?4:2.5} fill={r.anomaly?'#d38c37':'#43865d'}><title>{r.date}: {number(r.price)} COP/kg{r.anomaly?' · Variación atípica':''}</title></circle>)}<text x={left} y={H-12} fontSize="10" fill="currentColor">{p[0].date}</text><text x={W-right} y={H-12} fontSize="10" textAnchor="end" fill="currentColor">{p[p.length-1].date}</text></svg>
+}
+export default async function MarketIntelligence({searchParams}:{searchParams:Promise<{org?:string;id?:string;window?:string}>}){
+ const params=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()
+ if(!user)redirect('/')
+ const {data:members,error:membershipError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','commercial','accountant'])
+ if(membershipError)return <main className="workspace"><p role="alert">No se pudo comprobar el acceso.</p></main>
+ const member=members?.find(m=>m.organization_id===params.org)||(!params.org?members?.[0]:undefined)
+ if(!member)redirect('/')
+ const org=member.organization_id,id=params.id&&uuid.test(params.id)?params.id:'',windowDays=[30,90,180,365].includes(Number(params.window))?Number(params.window):90
+ const selectedQ=id?await client.from('sipsa_latest').select('id,source_scope,product_code,product_name,market_code,market_name,price_date').eq('organization_id',org).eq('id',id).maybeSingle():{data:null,error:null}
+ const selected=selectedQ.data
+ const empty={data:[],count:0,error:null}
+ let analysis:Analysis|null=null,markets:{market_code:string;market_name:string;avg_cop_kg:string}[]=[],error=!!selectedQ.error
+ if(selected){
+  const from=new Date(Date.parse(selected.price_date+'T00:00:00Z')-(windowDays-1)*86400000).toISOString().slice(0,10)
+  const [seriesQ,marketQ]=await Promise.all([
+   client.from('sipsa_latest').select('price_date,avg_cop_kg::text',{count:'exact'}).eq('organization_id',org).eq('source_scope',selected.source_scope).eq('product_code',selected.product_code).eq('market_code',selected.market_code).gte('price_date',from).lte('price_date',selected.price_date).order('price_date').limit(366),
+   client.from('sipsa_latest').select('market_code,market_name,avg_cop_kg::text',{count:'exact'}).eq('organization_id',org).eq('source_scope',selected.source_scope).eq('product_code',selected.product_code).eq('price_date',selected.price_date).order('avg_cop_kg').order('market_code').limit(500)])
+  if(seriesQ.error||marketQ.error||seriesQ.count!==seriesQ.data?.length||marketQ.count!==marketQ.data?.length)error=true
+  else try{analysis=analyzeSeries((seriesQ.data??[]).map(r=>({date:r.price_date,price:r.avg_cop_kg})));markets=marketQ.data??[]}catch{error=true}
+ }
+ const s=analysis?.summary
+ return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>INTELIGENCIA COMERCIAL</small><nav><Link href={'/operations/sipsa?org='+org+'&tab=compare'}>Referencias aprobadas</Link><Link href={'/operations/prices?org='+org}>Precios negociados</Link><Link href={'/?org='+org}>Inicio</Link></nav></aside><main className="workspace"><header><div><h1>Inteligencia comercial agrícola</h1><p>Estadística descriptiva y evaluación de hipótesis</p></div></header>
+ {error?<section className="panel"><p role="alert">No se pudo confirmar la serie completa. No se presentan cálculos parciales.</p></section>:!selected||!analysis||!s?<section className="panel"><h2>Selecciona una referencia</h2><p>Abre una observación aprobada para analizar su producto, mercado y ámbito de agregación.</p><Link href={'/operations/sipsa?org='+org+'&tab=compare'}>Consultar referencias SIPSA</Link>{id&&<p>La observación ya no está disponible en la última revisión.</p>}</section>:<>
+ <section className="panel"><h2>{selected.product_name} · {selected.market_name}</h2><p>{selected.source_scope==='city'?'Ciudad agregada':'Mercado mayorista'} · Fecha de corte: {selected.price_date} · COP/kg</p><form method="get"><input type="hidden" name="org" value={org}/><input type="hidden" name="id" value={id}/><label>Ventana retrospectiva<select name="window" defaultValue={windowDays}>{[30,90,180,365].map(d=><option value={d} key={d}>{d} días</option>)}</select></label><button>Consultar</button></form>
+ <div className="bi-kpis">{[['Último COP/kg',number(s.latest)],['Variación del intervalo (%)',number(s.changePct)],['Media observada COP/kg',number(s.mean)],['Mediana COP/kg',number(s.median)],['Cobertura entre primera y última fecha (%)',number(s.dayCoverage==null?null:s.dayCoverage*100)],['Volatilidad diaria logarítmica (%)',number(s.dailyVolatilityPct)],['Observaciones',s.count],['Mayor separación (días)',number(s.maxGap)]].map(([k,v])=><div className="bi-kpi" key={k}><small>{k}</small><strong>{v}</strong></div>)}</div><Trend analysis={analysis}/><p className="muted">Serie revisada retrospectivamente. No se rellenan huecos. La volatilidad solo utiliza cambios entre fechas consecutivas (mínimo 7). La cobertura del intervalo observado no garantiza cobertura de toda la ventana solicitada.</p></section>
+ <section className="panel"><h2>Mercados del mismo día</h2><p>Solo el mismo código de producto y ámbito. Diferencias de precio no equivalen a oportunidades de arbitraje: no incluyen calidad, disponibilidad, transporte o descargue.</p><div className="table-wrap"><table><thead><tr><th>Mercado</th><th>Referencia COP/kg</th><th>Variación frente al seleccionado (%)</th></tr></thead><tbody>{markets.map(m=><tr key={m.market_code}><td>{m.market_name} ({m.market_code})</td><td>{m.avg_cop_kg}</td><td>{number(s.latest==null?null:(Number(m.avg_cop_kg)/s.latest-1)*100)}</td></tr>)}</tbody></table></div></section>
+ <section className="panel"><h2>Evaluación retrospectiva de pronósticos</h2><p>Compara tres métodos fijos para el siguiente día calendario, usando exclusivamente siete observaciones consecutivas anteriores a cada objetivo. No selecciona un ganador con los mismos datos evaluados. Las revisiones posteriores de las fuentes pueden introducir sesgo retrospectivo; no es una evaluación en tiempo real.</p><div className="table-wrap"><table><thead><tr>{['Método','Casos evaluados','MAE COP/kg','RMSE COP/kg','MAPE %'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{analysis.metrics.map(m=><tr key={m.method}><td>{methods[m.method]}</td><td>{m.count}</td><td>{number(m.mae)}</td><td>{number(m.rmse)}</td><td>{number(m.mape)}</td></tr>)}</tbody></table></div>{analysis.forecast?<><h3>Estimaciones para {analysis.forecast.date}</h3><p>Fecha siguiente a la observación seleccionada, no necesariamente futura. No son cotizaciones ni intervalos de confianza.</p>{(['naive','mean7','median7'] as const).map(m=><p key={m}>{methods[m]}: <strong>{number(analysis.forecast?.[m])} COP/kg</strong></p>)}</>:<p>Sin estimación: se requieren 14 objetivos históricos evaluables y siete observaciones consecutivas recientes.</p>}</section>
+ <section className="panel"><h2>Variaciones y alertas estadísticas</h2><p>{s.flagged} observaciones atípicas de {s.anomalyEvaluable} evaluables. Se utiliza desviación absoluta mediana de las siete observaciones anteriores; si es cero o faltan datos, no se produce alerta estadística. No implica que el dato sea incorrecto.</p><div className="table-wrap"><table><thead><tr>{['Fecha','Precio COP/kg','Media 7 observaciones','Variación frente a observación anterior (%)','Separación días','Alerta'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{analysis.points.slice().reverse().map(r=><tr key={r.date}><td>{r.date}</td><td>{number(r.price)}</td><td>{number(r.ma7)}</td><td>{number(r.changePct)}</td><td>{r.gapDays??'—'}</td><td>{r.anomaly==null?'No evaluable':r.anomaly?'Atípica':'Sin alerta'}</td></tr>)}</tbody></table></div></section></>}
+ <ScenarioForm/>
+ </main></div>
+}
