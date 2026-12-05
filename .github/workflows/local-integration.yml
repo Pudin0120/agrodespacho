@@ -68,6 +68,8 @@ jobs:
           done
           exit 1
       - name: Authenticated local HTTP end-to-end test
+        env:
+          AGRO_RECOVERY_FIXTURE: synthetic-ci
         working-directory: apps/web
         run: node tests/local-http-e2e.mjs
       - name: Capture and verify encrypted synthetic backup
@@ -105,9 +107,12 @@ jobs:
           python3 scripts/recovery.py restore-drill --archive "$dir/snapshot.age" --identity "$dir/identity.key"
           if python3 scripts/recovery.py restore-drill --archive "$dir/snapshot.age" --identity "$dir/identity.key"; then exit 1; fi
           echo 'PASS: nonempty target refused'
+      - name: Verify restored authentication and storage authorization
+        working-directory: apps/web
+        run: node tests/recovery-probe.mjs
       - name: Remove temporary test backup and keys
         if: always()
-        run: rm -rf "$RUNNER_TEMP/agro-recovery"
+        run: rm -rf "$RUNNER_TEMP/agro-recovery" "$RUNNER_TEMP/agro-recovery-probe.json"
       - name: Stop disposable stack
         if: always()
         run: npx supabase stop --help && npx supabase stop
