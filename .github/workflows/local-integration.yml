@@ -6,7 +6,7 @@ on:
     paths:
       - '.github/workflows/local-integration.yml'
       - 'supabase/**'
-      - 'apps/web/tests/local-http-e2e.mjs'
+      - 'apps/web/**'
 permissions:
   contents: read
 concurrency:
@@ -19,6 +19,7 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       TZ: America/Bogota
+      AGRODESPACHO_APP_ORIGIN: http://127.0.0.1:3000
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,7 +58,7 @@ jobs:
       - name: Install frontend and run production server
         working-directory: apps/web
         run: |
-          if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts --no-audit --no-fund; fi
+          npm ci --ignore-scripts --no-audit --no-fund
           npm run build
           npm run start > "$RUNNER_TEMP/agro-web.log" 2>&1 &
           for n in $(seq 1 30); do
