@@ -32,8 +32,8 @@ export async function POST(request:Request){
   // Reconcile a possibly committed request before another write.
   const existing=await receipt()
   if(existing.error)return existing.error.code==='42501'?forbidden():reply({ok:false,code:existing.error.code==='23505'?'conflict':'uncertain',message:'No se pudo verificar la solicitud.'},existing.error.code==='23505'?409:503)
-  if(existing.data?.status==='committed')return reply({ok:true,status:'committed',id:existing.data.id})
-  if(p.action==='receipt')return reply({ok:true,status:'unknown'})
+  if(p.action==='receipt')return existing.data?.status==='committed'?reply({ok:true,status:'committed',id:existing.data.id}):reply({ok:true,status:'unknown'})
+  // A submission replay must still match the original payload; only receipt is a read-only confirmation.
   if(!uuid(p.dispatch_id)||![p.quantity,p.accepted_qty,p.rejected_qty,p.missing_qty].every(decimal)||typeof p.receiver_name!=='string'||p.receiver_name.trim().length<1||p.receiver_name.trim().length>150||typeof p.notes!=='string'||p.notes.length>1000)return reply({ok:false,code:'invalid',message:'Revisa las cantidades, receptor y observaciones.'},400)
   const {data,error:submitError}=await client.rpc('field_delivery',{org:p.org,req:p.req,expected_actor:p.actor,expected_quantity:p.quantity,p:{id:p.dispatch_id,item_id:p.item_id,accepted_qty:p.accepted_qty,rejected_qty:p.rejected_qty,missing_qty:p.missing_qty,receiver_name:p.receiver_name.trim(),notes:p.notes.trim()||null}})
   if(submitError){
