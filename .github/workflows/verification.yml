@@ -57,6 +57,8 @@ jobs:
           echo 'PASS: independent ZIP, XML and PDF reader checks'
       - name: SIPSA normalized import tests
         run: node --test tests/sipsa-csv.test.mjs
+      - name: Market intelligence tests
+        run: node --test tests/market-intelligence.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
