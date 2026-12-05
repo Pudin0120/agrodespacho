@@ -17,6 +17,8 @@ export async function proxy(request: NextRequest) {
     }
   }})
   await client.auth.getClaims()
+  // A personalized response must not be cached by shared infrastructure.
+  response.headers.set('Cache-Control','private, no-store, max-age=0')
   return response
 }
 export const config = {matcher:['/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)']}
