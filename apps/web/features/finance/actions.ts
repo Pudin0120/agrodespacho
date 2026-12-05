@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase'
 export type FinanceResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
+const ocrActions=new Set(['ocr.enqueue','ocr.review','ocr.cancel'])
 const evidenceActions=new Set(['evidence.abandon','evidence.approve','evidence.reject'])
 const documentActions=new Set(['document.series.create','document.series.approve','document.series.reject','document.create','document.note','document.prepare','document.reject','document.queue','document.queue.cancel'])
 const fiscalActions=new Set(['fiscal.create','fiscal.approve','fiscal.reject','fiscal.remit'])
@@ -13,6 +14,12 @@ const ledgerActions=new Set(['ledger.account','ledger.center','ledger.period','l
 const treasuryActions=new Set(['cash.create','cash.opening','cash.transfer','cash.link_producer','cash.link_transport','receivable.create','receivable.approve','receivable.reject','customer.receive','advance.create','advance.apply','advance.refund','bank.add','bank.match'])
 const producerActions=new Set(['valuation.propose','valuation.approve','valuation.reject','terms.propose','terms.approve','terms.reject','producer.create','producer.approve','producer.reject','producer.pay'])
 const messages:Record<string,string>={
+ 'independent OCR review required':'Otro usuario debe revisar el resultado OCR.',
+ 'OCR result not ready':'El resultado todavía no está disponible para revisión.',
+ 'OCR queue limit reached':'La cola alcanzó su límite de trabajos pendientes.',
+ 'invalid OCR decimal':'Usa un importe decimal sin separadores de miles.',
+ 'invalid OCR date':'Revisa la fecha de la extracción.',
+ 'invalid OCR review decision':'La decisión o los campos revisados no son válidos.',
  'verified upload required':'El archivo todavía no fue verificado por el servidor.',
  'invalid evidence replacement':'Selecciona una versión anterior vigente del mismo expediente.',
  'evidence storage quota reached':'Se alcanzó la cuota documental de esta empresa.',
@@ -93,16 +100,16 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con otros datos.'
 }
 export async function financeOperation(org:string,req:string,act:string,p:Record<string,unknown>):Promise<FinanceResult>{
- if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act)||fiscalActions.has(act)||documentActions.has(act)||evidenceActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
+ if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act)||fiscalActions.has(act)||documentActions.has(act)||evidenceActions.has(act)||ocrActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
  try{
   const client=await supabase()
   const {data:{user},error:authError}=await client.auth.getUser()
   if(authError||!user)return{ok:false,message:'Sesión no válida.',retryable:false}
   const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
   if(membershipError)return{ok:false,message:'No se pudieron verificar permisos.',retryable:true}
-  const roles=evidenceActions.has(act)?['owner','admin','accountant','logistics']:act==='correction.create'?['owner','admin','logistics']:act.startsWith('correction.')?['owner','admin']:['owner','admin','accountant']
+  const roles=(evidenceActions.has(act)||ocrActions.has(act))?['owner','admin','accountant','logistics']:act==='correction.create'?['owner','admin','logistics']:act.startsWith('correction.')?['owner','admin']:['owner','admin','accountant']
   if(!member||!roles.includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
-  const {data,error}=await client.rpc(evidenceActions.has(act)?'evidence_command':documentActions.has(act)?'document_command':fiscalActions.has(act)?'fiscal_execution_command':taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
+  const {data,error}=await client.rpc(ocrActions.has(act)?'ocr_command':evidenceActions.has(act)?'evidence_command':documentActions.has(act)?'document_command':fiscalActions.has(act)?'fiscal_execution_command':taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
   if(error){
    const message=error.message.startsWith('missing ledger mapping:')?'Falta parametrizar la cuenta: '+error.message.split(':')[1].trim():messages[error.message]
    if(message)return{ok:false,message,retryable:false}
@@ -110,6 +117,6 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
    return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
   }
   if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/finance/tax');revalidatePath('/finance/tax/obligations');revalidatePath('/finance/documents');revalidatePath('/evidence');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
+  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/finance/tax');revalidatePath('/finance/tax/obligations');revalidatePath('/finance/documents');revalidatePath('/evidence');revalidatePath('/evidence/ocr');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
  }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
 }
