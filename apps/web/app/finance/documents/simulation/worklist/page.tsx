@@ -9,7 +9,7 @@ const states=[
  ['not_started','Sin ensayo'],['ready','Listo'],['retry_due','Reintento disponible'],
  ['retry_wait','En espera'],['needs_reconciliation','Por conciliar'],
  ['simulated_rejected','Rechazado en ensayo'],['exhausted','Agotado'],
- ['simulated_accepted','Aceptado en ensayo'],['cancelled','Ensayo cancelado'],['source_cancelled','Origen cancelado']
+ ['simulated_accepted','Aceptado en ensayo'],['cancelled','Ensayo cancelado'],['source_cancelled','Origen cancelado'],['route_invalidated','Vinculación invalidada']
 ] as const
 const kinds:Record<string,string>={sale_invoice:'Factura de venta',commission_invoice:'Factura de comisión',support_document:'Documento soporte',credit_note:'Nota crédito',debit_note:'Nota débito',support_adjustment:'Nota de ajuste'}
 const date=(s:string|null)=>s?new Intl.DateTimeFormat('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'}).format(new Date(s)):'—'
