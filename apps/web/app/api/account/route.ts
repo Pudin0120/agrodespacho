@@ -1,0 +1,71 @@
+import {createClient} from '@supabase/supabase-js'
+import {supabase} from '../../../lib/supabase'
+import {sameOrigin} from '../../../lib/request-origin'
+export const runtime='nodejs'
+export const dynamic='force-dynamic'
+const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'}
+const reply=(data:unknown,status=200)=>Response.json(data,{status,headers})
+const emailValid=(v:unknown):v is string=>typeof v==='string'&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+const passwordValid=(v:unknown):v is string=>typeof v==='string'&&Array.from(v).length>=12&&new TextEncoder().encode(v).length<=72&&!v.includes('\u0000')
+function isolated(){
+ const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+ if(!url||!key)throw Error('Auth environment unavailable')
+ return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
+}
+const generic='Si existe una cuenta y el servicio de correo está disponible, recibirás un código. Revisa también el correo no deseado.'
+const invalid=()=>reply({ok:false,message:'Datos no válidos. La contraseña debe tener al menos 12 caracteres y como máximo 72 bytes.'},400)
+const unauthorized=()=>reply({ok:false,message:'Sesión no válida. Inicia sesión nuevamente.'},401)
+export async function POST(request:Request){
+ if(!sameOrigin(request))return reply({ok:false,message:'Origen no permitido.'},403)
+ if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({ok:false,message:'Formato no admitido.'},415)
+ const len=Number(request.headers.get('content-length'))
+ if(!Number.isSafeInteger(len)||len<1||len>8192)return reply({ok:false,message:'Tamaño de solicitud no válido.'},413)
+ let p:Record<string,unknown>
+ try{p=await request.json();if(!p||typeof p!=='object'||Array.isArray(p))return invalid()}catch{return invalid()}
+ if(p.action==='request'){
+  if(!emailValid(p.email))return invalid()
+  // Do not disclose whether an account exists or provider delivery succeeded.
+  try{await isolated().auth.resetPasswordForEmail(p.email.toLowerCase())}catch{/* identical response */}
+  return reply({ok:true,message:generic},202)
+ }
+ if(p.action==='recover'){
+  if(!emailValid(p.email)||typeof p.code!=='string'||!/^\d{6}$/.test(p.code)||!passwordValid(p.password))return invalid()
+  let temp:ReturnType<typeof isolated>|null=null,changed=false
+  try{
+   temp=isolated()
+   const {data,error}=await temp.auth.verifyOtp({email:p.email.toLowerCase(),token:p.code,type:'recovery'})
+   if(error||!data.session)return reply({ok:false,message:'Código no válido, vencido o ya utilizado.'},400)
+   const update=await temp.auth.updateUser({password:p.password})
+   if(update.error)return reply({ok:false,message:'No se pudo cambiar la contraseña. Solicita un nuevo código e inténtalo nuevamente.'},400)
+   changed=true
+   const revocation=await temp.auth.signOut({scope:'global'})
+   return reply({ok:true,revoked:!revocation.error,message:revocation.error?'Contraseña actualizada, pero no se confirmó el cierre de todas las sesiones. Inicia sesión y ciérralas desde Seguridad.':'Contraseña actualizada y cierre global confirmado. Inicia sesión nuevamente.'})
+  }catch{return reply({ok:changed,revoked:false,message:changed?'Contraseña actualizada; no se confirmó la revocación.':'No se confirmó la operación. Solicita un nuevo código si es necesario.'},changed?200:503)}
+  finally{if(temp&&!changed){try{await temp.auth.signOut({scope:'local'})}catch{/* temporary client discarded */}}}
+ }
+ if(!['change','others','global'].includes(String(p.action)))return invalid()
+ try{
+  const client=await supabase(),{data:{user},error}=await client.auth.getUser()
+  if(error||!user)return unauthorized()
+  const access=await client.rpc('account_sessions')
+  if(access.error)return unauthorized()
+  if(p.action==='others'||p.action==='global'){
+   const r=await client.auth.signOut({scope:p.action})
+   if(r.error)return reply({ok:false,message:'No se confirmó el cierre de sesiones. Reintenta.'},503)
+   return reply({ok:true,revoked:true,message:p.action==='others'?'Las demás sesiones fueron cerradas.':'Todas las sesiones fueron cerradas.'})
+  }
+  if(!user.email||typeof p.current!=='string'||p.current.length<1||p.current.length>1024||!passwordValid(p.password)||p.current===p.password)return invalid()
+  const temp=isolated()
+  let changed=false
+  try{
+   const login=await temp.auth.signInWithPassword({email:user.email,password:p.current})
+   if(login.error||login.data.user?.id!==user.id)return reply({ok:false,message:'No se pudo verificar la contraseña actual.'},400)
+   const update=await temp.auth.updateUser({password:p.password})
+   if(update.error)return reply({ok:false,message:'No se confirmó el cambio de contraseña.'},400)
+   changed=true
+   const revoked=await temp.auth.signOut({scope:'global'})
+   return reply({ok:true,revoked:!revoked.error,message:revoked.error?'Contraseña cambiada; no se confirmó el cierre global.':'Contraseña cambiada y sesiones cerradas. Inicia sesión nuevamente.'})
+  }catch{return reply({ok:changed,revoked:false,message:changed?'Contraseña cambiada; cierre global no confirmado.':'Resultado no confirmado.'},changed?200:503)}
+  finally{if(!changed){try{await temp.auth.signOut({scope:'local'})}catch{/* temporary client discarded */}}}
+ }catch{return reply({ok:false,message:'No se confirmó la operación.'},503)}
+}
