@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../../../lib/supabase'
-import {ProviderConfiguration,ProviderReview,ProviderRetirement,capabilityLabels,type Profile} from '../../../../features/documents/providers/forms'
+import {ProviderConfiguration,ProviderReview,ProviderRetirement} from '../../../../features/documents/providers/forms'
+import {capabilityLabels,type Profile} from '../../../../features/documents/providers/model'
 import '../../../operations/operations.css'
 export const dynamic='force-dynamic'
 const statuses=[['all','Todos'],['draft','Borradores'],['reviewed','Revisados'],['rejected','Rechazados'],['retired','Retirados']] as const
