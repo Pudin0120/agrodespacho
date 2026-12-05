@@ -1,3 +1,4 @@
+import {sameOrigin} from '../../../lib/request-origin'
 import {createHash} from 'node:crypto'
 import {createClient} from '@supabase/supabase-js'
 import {supabase} from '../../../lib/supabase'
@@ -22,7 +23,7 @@ const success=(id:string)=>NextResponse.json({ok:true,id},{headers})
 const get=(data:FormData,key:string)=>String(data.get(key)??'').trim()
 export async function POST(request:Request){
  try{
-  if(request.headers.get('origin')!==new URL(request.url).origin)return fail('Origen no permitido.',403)
+  if(!sameOrigin(request))return fail('Origen no permitido.',403)
   const length=Number(request.headers.get('content-length'))
   if(!Number.isSafeInteger(length)||length<1||length>LIMIT+65536)return fail('Carga demasiado grande o longitud no disponible.',413)
   if(!request.headers.get('content-type')?.startsWith('multipart/form-data;'))return fail('Formato no permitido.',415)
