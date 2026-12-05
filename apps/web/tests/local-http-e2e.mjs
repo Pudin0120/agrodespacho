@@ -33,7 +33,7 @@ const operation=async(act,p)=>check(await owner.client.rpc('execute_operation',{
 const purchase=await operation('purchase.create',{branch_id:branch,supplier_id:supplier,modality:'direct',pricing:'fixed',business_date:today,lines:[{product_id:product,presentation_id:pres,quantity:'10',unit_price:'60000'}]})
 const lot=await operation('stock.receive',{purchase_line_id:purchase.line_ids[0],quantity:'10',weight_kg:'500',lot_code:'CI-LOT'})
 const sale=await operation('sale.create',{customer_id:customer,pricing:'fixed',business_date:today,lines:[{product_id:product,presentation_id:pres,quantity:'10',unit_price:'80000'}]})
-const dispatch=await operation('dispatch.create',{branch_id:branch,driver_id:driver,vehicle_id:vehicle,scheduled_date:today,stops:[{customer_id:customer,destination:'Destino CI',items:[{sale_line_id:sale.line_ids[0],lot_id:lot.id,quantity:'10',weight_kg:'500'}]}]})
+const dispatch=await operation('dispatch.create',{branch_id:branch,driver_id:driver,vehicle_id:vehicle,scheduled_date:today,stops:[{customer_id:customer,destination:'Destino CI',contact_name:'Contacto ficticio CI',contact_phone:'000',items:[{sale_line_id:sale.line_ids[0],lot_id:lot.id,quantity:'10',weight_kg:'500'}]}]})
 await operation('dispatch.depart',{id:dispatch.id})
 async function get(path,actor){return fetch(app+path,{headers:actor?{Cookie:actor.cookie()}:undefined,redirect:'manual'})}
 async function post(path,p,actor,origin=app){return fetch(app+path,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin,...(actor?{Cookie:actor.cookie()}:{})},body:JSON.stringify(p),redirect:'manual'})}
