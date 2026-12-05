@@ -15,7 +15,7 @@ async function user(role){
  const id=created.user.id,jar=new Map()
  const client=createServerClient(api,key,{cookies:{getAll:()=>Array.from(jar,([name,value])=>({name,value})),setAll:items=>{for(const {name,value} of items){if(value)jar.set(name,value);else jar.delete(name)}}}})
  check(await client.auth.signInWithPassword({email,password}),'login '+role)
- return {id,client,cookie:()=>Array.from(jar,([k,v])=>k+'='+v).join('; ')}
+ return {id,email,client,cookie:()=>Array.from(jar,([k,v])=>k+'='+v).join('; ')}
 }
 const owner=await user('owner'),logistics=await user('logistics'),accountant=await user('accountant'),outsider=await user('outsider')
 async function insert(table,rows){check(await service.from(table).insert(rows),'seed '+table)}
@@ -88,3 +88,47 @@ r=await get('/operations/catalog?org='+org,outsider)
 assert.ok([302,303,307,308].includes(r.status))
 r=await get('/field/sw.js');assert.equal(r.status,200);assert.equal(r.headers.get('service-worker-allowed'),'/field/');assert.doesNotMatch(r.headers.get('cache-control')??'',/immutable/)
 console.log('PASS: authenticated HTTP, tenant selection, field delivery replay and conflicts, CSV authorization, trace page, real synthetic upload/download integrity and evidence category isolation, catalog lifecycle, direct mutation denial and filtered pages')
+
+
+// Real Auth sessions and local-only recovery email. Never print codes or tokens.
+r=await get('/account',owner);assert.equal(r.status,200);assert.match(await r.text(),/Seguridad de cuenta/)
+const second=createClient(api,key,opts)
+const secondLogin=check(await second.auth.signInWithPassword({email:owner.email,password}),'second session')
+const staleToken=secondLogin.session.access_token
+const listed=check(await owner.client.rpc('account_sessions'),'own session list')
+assert.equal(listed.count,2)
+assert.equal(listed.sessions.filter(x=>x.current).length,1)
+assert.ok(listed.sessions.every(x=>!('id' in x)&&!('ip' in x)&&!('refresh_token' in x)))
+r=await post('/api/account',{action:'others'},owner,'https://example.invalid');assert.equal(r.status,403)
+r=await post('/api/account',{action:'others'},owner);assert.equal(r.status,200);assert.equal((await r.json()).revoked,true)
+assert.equal(check(await owner.client.rpc('account_sessions'),'remaining session').count,1)
+const revoked=await fetch(api+'/rest/v1/organizations?select=id',{headers:{apikey:key,Authorization:'Bearer '+staleToken}})
+if(revoked.ok)assert.deepEqual(await revoked.json(),[]);else assert.ok([401,403].includes(revoked.status))
+const denied=await fetch(api+'/rest/v1/rpc/account_sessions',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+staleToken,'Content-Type':'application/json'},body:'{}'})
+assert.ok([401,403].includes(denied.status))
+const changedPassword='CI-new-accountant-'+randomUUID()
+r=await post('/api/account',{action:'change',current:'wrong-password',password:changedPassword},accountant);assert.equal(r.status,400)
+r=await post('/api/account',{action:'change',current:password,password:changedPassword},accountant);assert.equal(r.status,200);assert.equal((await r.json()).revoked,true)
+const authCheck=createClient(api,key,opts)
+assert.ok((await authCheck.auth.signInWithPassword({email:accountant.email,password})).error)
+check(await authCheck.auth.signInWithPassword({email:accountant.email,password:changedPassword}),'new password login')
+await authCheck.auth.signOut({scope:'local'})
+r=await get('/recover');assert.equal(r.status,200);assert.match(await r.text(),/Recuperar contraseña/)
+r=await post('/api/account',{action:'request',email:logistics.email});assert.equal(r.status,202);const genericResponse=await r.json()
+r=await post('/api/account',{action:'request',email:'missing-'+randomUUID()+'@example.invalid'});assert.equal(r.status,202);assert.deepEqual(await r.json(),genericResponse)
+let code=null
+for(let i=0;i<15&&!code;i++){
+ const mail=await fetch('http://127.0.0.1:54324/view/latest.html?query='+encodeURIComponent('to:'+logistics.email))
+ if(mail.ok){const html=await mail.text();code=html.match(/letter-spacing:5px">\s*(\d{6})\s*<\/p>/)?.[1]??null}
+ if(!code)await new Promise(resolve=>setTimeout(resolve,1000))
+}
+assert.ok(code,'Expected recovery code in local SMTP test mailbox')
+const recoveredPassword='CI-recovered-'+randomUUID()
+r=await post('/api/account',{action:'recover',email:logistics.email,code:code==='000000'?'000001':'000000',password:recoveredPassword});assert.equal(r.status,400)
+r=await post('/api/account',{action:'recover',email:logistics.email,code,password:recoveredPassword});assert.equal(r.status,200);const recoveryResult=await r.json();assert.equal(recoveryResult.ok,true);assert.equal(recoveryResult.revoked,true)
+assert.equal(r.headers.has('set-cookie'),false)
+r=await post('/api/account',{action:'recover',email:logistics.email,code,password:'CI-replay-'+randomUUID()});assert.equal(r.status,400)
+assert.ok((await authCheck.auth.signInWithPassword({email:logistics.email,password})).error)
+check(await authCheck.auth.signInWithPassword({email:logistics.email,password:recoveredPassword}),'recovered password login')
+await authCheck.auth.signOut({scope:'local'})
+console.log('PASS: password recovery from local email, generic request response, one-time code, password change and real session revocation')
