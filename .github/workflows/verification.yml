@@ -55,6 +55,8 @@ jobs:
           pdftotext "$RUNNER_TEMP/agro-report-fixtures/sample.pdf" "$RUNNER_TEMP/agro-report-fixtures/sample.txt"
           grep -q 'Línea 92' "$RUNNER_TEMP/agro-report-fixtures/sample.txt"
           echo 'PASS: independent ZIP, XML and PDF reader checks'
+      - name: SIPSA normalized import tests
+        run: node --test tests/sipsa-csv.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
