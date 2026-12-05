@@ -64,6 +64,13 @@ function render(){
    else say(result.message??'No se confirmó la consulta.');
   },'secondary'));
   if(d.status==='draft')actions.append(button('Descartar borrador',async()=>{if(window.confirm('¿Descartar este borrador que aún no se envió?')){await persist(replaceDraft(d.req,null));say('Borrador descartado.');}},'secondary'));
+  if(d.status==='conflict')actions.append(button('Descartar conflicto revisado',async()=>{
+   if(!navigator.onLine)throw Error('Necesitas conexión para consultar el estado de este conflicto.');
+   const s=vault.state.snapshot,result=await api('/api/field',{action:'receipt',org:s.organization_id,actor:s.actor_id,req:d.req,item_id:d.item_id});
+   if(result.ok&&result.status==='committed'){await confirmCommitted(d);say('Entrega confirmada por el servidor.');return;}
+   if(!result.ok||result.status!=='unknown')throw Error(result.message??'No se pudo verificar el conflicto.');
+   if(window.confirm('¿Ya verificaste el despacho en el ERP? Descartar solo elimina el borrador local; no modifica ninguna entrega registrada.')){await persist(replaceDraft(d.req,null));say('Conflicto descartado localmente. Actualiza la lista antes de preparar otra entrega.');}
+  },'secondary'));
   article.append(actions);
   if(d.status!=='conflict'){
    const form=el('form');
@@ -112,7 +119,7 @@ const updateNetwork=()=>{$('network').textContent=navigator.onLine?'Conexión di
 addEventListener('online',updateNetwork);addEventListener('offline',updateNetwork);updateNetwork();
 for(const event of ['pointerdown','keydown'])addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
 setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>5*60*1000)lock();},15000);
-addEventListener('pagehide',()=>{vault=null;});
+addEventListener('pagehide',()=>{if(vault)lock();});
 addEventListener('pageshow',e=>{if(e.persisted)lock();});
 addEventListener('storage',e=>{if(e.key==='agro-field-vault-v1'&&vault&&!busy)lock();});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/field/sw.js',{scope:'/field/'}).catch(()=>say('No se pudo preparar el modo sin conexión. Revisa HTTPS y el navegador.'));
