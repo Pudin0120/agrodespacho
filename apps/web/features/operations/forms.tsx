@@ -7,7 +7,7 @@ const val=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 const opt=(f:FormData,k:string)=>val(f,k)||null
 const step=(unit:string)=>['bag','crate','unit'].includes(unit)?'1':'0.001'
 type Payload=Record<string,unknown>
-function CommandForm({org,action,build,children,label,disabled=false}:{org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean}){
+export function CommandForm({org,action,build,children,label,disabled=false}:{org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean}){
  const router=useRouter()
  const inFlight=useRef(false)
  const request=useRef<{key:string;payload:Payload}|null>(null)
