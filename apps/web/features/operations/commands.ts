@@ -6,8 +6,12 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
 for(const action of ['dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'invalid price observation':'Verifica la fecha, el mercado, la fuente y el valor decimal.',
+ 'positive observation required':'El precio observado debe ser positivo.',
+ 'invalid active product presentation':'Selecciona un producto y presentación activos que coincidan.',
  'receipt exceeds purchase':'La recepción supera la cantidad contratada.',
  'purchase has pending quantities':'La compra tiene cantidades pendientes de recibir.',
  'purchase already received':'La compra ya recibió mercancía.',
@@ -48,7 +52,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
   const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
   if(membershipError)return {ok:false,message:'No fue posible verificar los permisos.',retryable:true}
   if(!member||!allowed.includes(member.role))return {ok:false,message:'No tienes permiso para esta operación.',retryable:false}
-  const {data,error}=await client.rpc('execute_operation',{org,req,act,p:payload})
+  const {data,error}=act==='price.record'?await client.rpc('price_record',{org,req,p:payload}):await client.rpc('execute_operation',{org,req,act,p:payload})
   if(error){
    if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
    if(error.code==='23505')return {ok:false,message:messages[error.message]||'Registro duplicado o conductor/vehículo ya asignado.',retryable:false}
@@ -58,6 +62,8 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
   }
   if(!data||typeof data.id!=='string')return {ok:false,message:'Respuesta no confirmada. Reintenta con los mismos datos.',retryable:true}
   revalidatePath('/operations')
+  revalidatePath('/operations/prices')
+  revalidatePath('/analytics')
   revalidatePath('/')
   return {ok:true,id:data.id}
  }catch{return {ok:false,message:'Error de conexión. Reintenta con los mismos datos.',retryable:true}}
