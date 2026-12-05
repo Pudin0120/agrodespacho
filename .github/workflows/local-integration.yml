@@ -1,0 +1,73 @@
+name: AgroDespacho local integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/application-foundation]
+    paths:
+      - '.github/workflows/local-integration.yml'
+      - 'supabase/**'
+      - 'apps/web/tests/local-http-e2e.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: agro-local-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TZ: America/Bogota
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start disposable Supabase
+        run: |
+          npm install --no-audit --no-fund
+          npx supabase --version
+          npx supabase start --help
+          npx supabase start
+      - name: Replay every SQL suite against a clean local stack
+        run: |
+          set -euo pipefail
+          container=supabase_db_agrodespacho
+          docker exec "$container" pg_isready -U postgres
+          for file in supabase/tests/*.sql; do
+            echo "Suite: $file"
+            { echo "SET timezone = 'America/Bogota';"; cat "$file"; } | docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1
+          done
+      - name: Prepare local-only test credentials
+        run: |
+          set -euo pipefail
+          npx supabase status --help
+          npx supabase status -o json > "$RUNNER_TEMP/local-status.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const j=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/local-status.json','utf8'))
+          const url=j.API_URL, key=j.PUBLISHABLE_KEY??j.ANON_KEY, secret=j.SERVICE_ROLE_KEY??j.SECRET_KEY
+          if(url!=='http://127.0.0.1:54321'||!key||!secret)throw Error('Refusing nonlocal test target')
+          for(const v of [key,secret])console.log('::add-mask::'+v)
+          fs.appendFileSync(process.env.GITHUB_ENV,'NEXT_PUBLIC_SUPABASE_URL='+url+'\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY='+key+'\nSUPABASE_EVIDENCE_SERVER_KEY='+secret+'\n')
+          NODE
+      - name: Install frontend and run production server
+        working-directory: apps/web
+        run: |
+          if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts --no-audit --no-fund; fi
+          npm run build
+          npm run start > "$RUNNER_TEMP/agro-web.log" 2>&1 &
+          for n in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Authenticated local HTTP end-to-end test
+        working-directory: apps/web
+        run: node tests/local-http-e2e.mjs
+      - name: Stop disposable stack
+        if: always()
+        run: npx supabase stop --help && npx supabase stop
