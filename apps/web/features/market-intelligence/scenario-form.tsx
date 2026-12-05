@@ -1,0 +1,13 @@
+'use client'
+import {useState,type FormEvent} from 'react'
+import {scenario,type ScenarioInput,type ScenarioResult} from './engine.mjs'
+const fields:[keyof ScenarioInput,string,string][]=[['loadedKg','Peso adquirido (kg)','0.001'],['soldKg','Peso que se espera vender (kg)','0.001'],['buyPrice','Precio de compra (COP/kg)','0.0001'],['sellPrice','Precio de venta (COP/kg)','0.0001'],['freight','Flete total (COP)','0.01'],['unloading','Descargue total (COP)','0.01'],['other','Otros costos de esta operación (COP)','0.01'],['salesFeePct','Comisión sobre ingresos brutos (%)','0.01']]
+export function ScenarioForm(){
+ const [result,setResult]=useState<ScenarioResult|null>(null),[error,setError]=useState('')
+ function calculate(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();setError('');setResult(null)
+  const f=new FormData(e.currentTarget),p=Object.fromEntries(fields.map(([k])=>[k,String(f.get(k)??'')])) as ScenarioInput
+  try{setResult(scenario(p))}catch(e){setError(e instanceof Error?e.message:'No se pudo calcular.')}
+ }
+ return <section className="panel"><h2>Escenario comercial de compra directa</h2><p>Introduce tus propias hipótesis, sin aplicar automáticamente el precio SIPSA. Se supone que toda la mercancía no vendida tiene valor de recuperación cero, que los costos pertenecen a una sola operación y que la comisión se calcula sobre ingresos brutos.</p><form onSubmit={calculate} onChange={()=>{setResult(null);setError('')}}><div className="op-grid">{fields.map(([key,label,step])=><label key={key}>{label}<input name={key} type="number" required min={key==='loadedKg'||key==='buyPrice'?step:'0'} max={key==='salesFeePct'?'99.99':undefined} step={step} defaultValue={['freight','unloading','other','salesFeePct'].includes(key)?'0':undefined}/></label>)}</div><button>Calcular escenario</button></form>{error&&<p role="alert">{error}</p>}{result&&<div role="status"><h3>Resultado estimado (COP)</h3><dl>{[['Costo de compra',result.purchase],['Ingresos brutos',result.gross],['Comisión variable',result.commission],['Costos de compra y operación (sin comisión)',result.totalCost],['Contribución estimada',result.net],['Precio mínimo por kg vendido (redondeado hacia arriba)',result.breakEven??'No calculable sin venta'],['Mercancía no vendida (kg)',result.lossKg],['Contribución / ingresos brutos (%)',result.marginPct??'No calculable']].map(([label,v])=><div key={label}><dt>{label}</dt><dd><strong>{v}</strong></dd></div>)}</dl></div>}<p className="muted">No es una liquidación, valoración contable, cálculo tributario ni utilidad neta. No incluye costos no introducidos, crédito, impuestos ni valor residual. El cálculo no registra operaciones ni guarda datos.</p></section>
+}
