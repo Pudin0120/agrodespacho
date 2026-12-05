@@ -3,7 +3,7 @@ import {useRef,useState} from 'react'
 import {useRouter} from 'next/navigation'
 import {runSimulationBatch,type BatchItem,type BatchOutcome} from './batch-actions'
 type Candidate=BatchItem&{reference:string;state:string}
-const labels:Record<string,string>={simulated_accepted:'Aceptado en ensayo',simulated_rejected:'Rechazado en ensayo',retry_wait:'Espera de reintento',needs_reconciliation:'Pendiente de conciliación',exhausted:'Intentos agotados',skipped:'Omitido',not_available:'No disponible',state_changed:'El estado cambió',integrity_failed:'Error de integridad'}
+const labels:Record<string,string>={simulated_accepted:'Aceptado en ensayo',simulated_rejected:'Rechazado en ensayo',retry_wait:'Espera de reintento',needs_reconciliation:'Pendiente de conciliación',exhausted:'Intentos agotados',skipped:'Omitido',not_available:'No disponible',state_changed:'El estado cambió',integrity_failed:'Error de integridad',route_invalidated:'Vinculación invalidada'}
 export function SimulationBatch({org,candidates}:{org:string;candidates:Candidate[]}){
  const router=useRouter(),lock=useRef(false),pending=useRef<{key:string;items:BatchItem[];names:Record<string,string>}|null>(null)
  const [selected,setSelected]=useState<string[]>([]),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[confirm,setConfirm]=useState(false),[message,setMessage]=useState(''),[outcomes,setOutcomes]=useState<(BatchOutcome&{reference:string})[]>([])
