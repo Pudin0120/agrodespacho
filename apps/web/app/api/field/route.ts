@@ -1,0 +1,47 @@
+import {NextResponse} from 'next/server'
+import {supabase} from '../../../lib/supabase'
+export const dynamic='force-dynamic'
+export const runtime='nodejs'
+const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'}
+const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers})
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+const decimal=(v:unknown):v is string=>typeof v==='string'&&/^[0-9]{1,9}(\.[0-9]{1,3})?$/.test(v)
+const forbidden=()=>reply({ok:false,code:'permission',message:'Sesión o permisos no válidos. Ingresa con la cuenta que preparó la entrega.'},403)
+export async function GET(request:Request){
+ try{
+  const org=new URL(request.url).searchParams.get('org')
+  if(!uuid(org))return reply({ok:false,message:'Empresa no válida.'},400)
+  const client=await supabase(),{data:{user},error}=await client.auth.getUser()
+  if(error||!user)return forbidden()
+  const {data,error:rpcError}=await client.rpc('field_context',{org})
+  if(rpcError)return rpcError.code==='42501'?forbidden():reply({ok:false,message:'No se confirmó la consulta.'},503)
+  return reply({ok:true,snapshot:data})
+ }catch{return reply({ok:false,message:'No se pudo consultar el servidor.'},503)}
+}
+export async function POST(request:Request){
+ try{
+  if(request.headers.get('origin')!==new URL(request.url).origin)return forbidden()
+  if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({ok:false,message:'Formato inválido.'},415)
+  const length=Number(request.headers.get('content-length'))
+  if(!Number.isSafeInteger(length)||length<1||length>16384)return reply({ok:false,message:'Solicitud demasiado grande o sin longitud.'},413)
+  const p=await request.json()
+  if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!uuid(p.item_id)||!['receipt','submit'].includes(p.action))return reply({ok:false,message:'Solicitud inválida.'},400)
+  const client=await supabase(),{data:{user},error}=await client.auth.getUser()
+  if(error||!user||user.id!==p.actor)return forbidden()
+  const receipt=async()=>client.rpc('field_receipt',{org:p.org,req:p.req,expected_actor:p.actor,item_key:p.item_id})
+  // Reconcile a possibly committed request before another write.
+  const existing=await receipt()
+  if(existing.error)return existing.error.code==='42501'?forbidden():reply({ok:false,code:existing.error.code==='23505'?'conflict':'uncertain',message:'No se pudo verificar la solicitud.'},existing.error.code==='23505'?409:503)
+  if(existing.data?.status==='committed')return reply({ok:true,status:'committed',id:existing.data.id})
+  if(p.action==='receipt')return reply({ok:true,status:'unknown'})
+  if(!uuid(p.dispatch_id)||![p.quantity,p.accepted_qty,p.rejected_qty,p.missing_qty].every(decimal)||typeof p.receiver_name!=='string'||p.receiver_name.trim().length<1||p.receiver_name.trim().length>150||typeof p.notes!=='string'||p.notes.length>1000)return reply({ok:false,code:'invalid',message:'Revisa las cantidades, receptor y observaciones.'},400)
+  const {data,error:submitError}=await client.rpc('field_delivery',{org:p.org,req:p.req,expected_actor:p.actor,expected_quantity:p.quantity,p:{id:p.dispatch_id,item_id:p.item_id,accepted_qty:p.accepted_qty,rejected_qty:p.rejected_qty,missing_qty:p.missing_qty,receiver_name:p.receiver_name.trim(),notes:p.notes.trim()||null}})
+  if(submitError){
+   if(submitError.code==='42501')return forbidden()
+   if(['23505','P0002','P0001','23514','23502','22023','22P02'].includes(submitError.code))return reply({ok:false,code:'conflict',message:'El servidor rechazó el registro. Verifica el estado actual y las cantidades antes de continuar.'},409)
+   return reply({ok:false,code:'uncertain',message:'No se confirmó el resultado. Conserva la solicitud y consulta su estado.'},503)
+  }
+  if(typeof data?.id!=='string')return reply({ok:false,code:'uncertain',message:'Resultado no confirmado.'},503)
+  return reply({ok:true,status:'committed',id:data.id})
+ }catch{return reply({ok:false,code:'uncertain',message:'No se confirmó la operación. Consulta su estado antes de reenviar.'},503)}
+}
