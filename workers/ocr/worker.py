@@ -1,0 +1,174 @@
+"""Run a single explicitly scoped job using an authenticated user's token."""
+import argparse
+import getpass
+import hashlib
+import json
+import os
+import re
+import resource
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+from extraction import extract, read_tsv
+
+MAX_FILE = 5 * 1024 * 1024
+MAX_OUTPUT = 8 * 1024 * 1024
+BUCKET = "agro-evidence"
+
+class Failure(Exception):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+class Client:
+    def __init__(self, url, key, token, org):
+        parsed = urllib.parse.urlsplit(url)
+        if (parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("localhost","127.0.0.1","::1"))) or parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("","/"):
+            raise ValueError("Use HTTPS or a loopback Supabase URL")
+        self.url, self.key, self.token, self.org = url.rstrip("/"), key, token, str(uuid.UUID(org))
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    def request(self, path, payload=None, limit=MAX_OUTPUT):
+        headers = {"apikey":self.key,"Authorization":"Bearer "+self.token}
+        data = None
+        if payload is not None:
+            headers["Content-Type"]="application/json"
+            data=json.dumps(payload,ensure_ascii=False).encode()
+        req=urllib.request.Request(self.url+path,data=data,headers=headers)
+        with self.opener.open(req,timeout=30) as response:
+            result=response.read(limit+1)
+            if len(result)>limit:
+                raise Failure("limits")
+            return result
+    def rpc(self, act, payload):
+        request={"org":self.org,"req":str(uuid.uuid4()),"act":act,"p":payload}
+        # Only retry an identical request after transport failure.
+        for attempt in range(2):
+            try:
+                return json.loads(self.request("/rest/v1/rpc/ocr_command",request,160000))
+            except (TimeoutError, urllib.error.URLError) as exc:
+                if isinstance(exc,urllib.error.HTTPError) or attempt:
+                    raise
+    def download(self, job):
+        path=job["object_path"]
+        if not re.fullmatch(re.escape(self.org)+r"/[0-9a-f-]{36}",path):
+            raise Failure("integrity")
+        try:
+            content=self.request("/storage/v1/object/authenticated/"+BUCKET+"/"+urllib.parse.quote(path,safe="/"),limit=MAX_FILE)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (400,404):
+                raise Failure("missing_file") from None
+            raise Failure("engine") from None
+        if len(content)!=job["byte_size"] or hashlib.sha256(content).hexdigest()!=job["sha256"]:
+            raise Failure("integrity")
+        return content
+
+def limits():
+    resource.setrlimit(resource.RLIMIT_AS,(1024**3,1024**3))
+    resource.setrlimit(resource.RLIMIT_FSIZE,(64*1024**2,64*1024**2))
+    resource.setrlimit(resource.RLIMIT_CPU,(90,95))
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+
+def sandbox(work, args, timeout=60):
+    # Linux only. Fail closed without bubblewrap; no host credential environment or network.
+    if not shutil.which("bwrap"):
+        raise Failure("engine")
+    cmd=["bwrap","--unshare-all","--die-with-parent","--new-session",
+         "--ro-bind","/usr","/usr","--proc","/proc","--dev","/dev",
+         "--tmpfs","/tmp","--dir","/etc","--bind",str(work),"/work","--chdir","/work"]
+    for path in ("/lib","/lib64","/bin","/sbin","/etc/ld.so.cache","/etc/fonts"):
+        if os.path.exists(path):
+            cmd.extend(["--ro-bind",path,path])
+    cmd+=["--clearenv","--setenv","PATH","/usr/bin:/bin","--setenv","LANG","C.UTF-8",
+          "--setenv","HOME","/tmp","--setenv","OMP_THREAD_LIMIT","1","--"]+args
+    try:
+        result=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                              timeout=timeout,check=False,preexec_fn=limits,env={"PATH":"/usr/bin:/bin"})
+    except subprocess.TimeoutExpired:
+        raise Failure("timeout") from None
+    except OSError:
+        raise Failure("engine") from None
+    if result.returncode:
+        raise Failure("engine")
+    if len(result.stdout)>MAX_OUTPUT:
+        raise Failure("limits")
+    return result.stdout.decode("utf-8",errors="replace")
+
+def process(content, mime):
+    extensions={"image/png":"png","image/jpeg":"jpg","image/webp":"webp","application/pdf":"pdf"}
+    if mime not in extensions:
+        raise Failure("unsupported")
+    with tempfile.TemporaryDirectory(prefix="agro-ocr-") as folder:
+        work=Path(folder)
+        name="input."+extensions[mime]
+        (work/name).write_bytes(content)
+        version=sandbox(work,["/usr/bin/tesseract","--version"],10).splitlines()[0][:100]
+        if mime=="application/pdf":
+            info=sandbox(work,["/usr/bin/pdfinfo",name],15)
+            found=re.search(r"^Pages:\s*(\d+)\s*$",info,re.M)
+            if not found:
+                raise Failure("unsupported")
+            pages=int(found.group(1))
+            if not 1<=pages<=5:
+                raise Failure("limits")
+            sandbox(work,["/usr/bin/pdftoppm","-f","1","-l",str(pages),"-scale-to","2200","-png",name,"page"],80)
+            inputs=sorted(work.glob("page-*.png"))
+            if len(inputs)!=pages:
+                raise Failure("engine")
+        else:
+            inputs=[work/name]
+            pages=1
+        lines=[]
+        for source in inputs:
+            tsv=sandbox(work,["/usr/bin/tesseract",source.name,"stdout","-l","spa","--psm","6","tsv"],60)
+            lines.extend(read_tsv(tsv))
+        raw="\n".join(t for t,_,_ in lines).strip()
+        if not raw:
+            raise Failure("empty")
+        if len(raw.encode("utf-8"))>48000:
+            raise Failure("limits")
+        proposals,warnings=extract(lines)
+        mean=round(sum(c*n for _,c,n in lines)/sum(n for _,_,n in lines),2)
+        return {"engine_version":version,"page_count":pages,"mean_word_confidence":mean,
+                "raw_text":raw,"proposals":proposals,"warnings":warnings}
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--organization",required=True)
+    args=parser.parse_args()
+    client=Client(os.environ["SUPABASE_URL"],os.environ["SUPABASE_PUBLISHABLE_KEY"],
+                  getpass.getpass("Token de acceso de usuario autorizado: "),args.organization)
+    job=client.rpc("ocr.claim",{})
+    if job.get("status")=="empty":
+        print("Sin trabajos disponibles.")
+        return 0
+    if job.get("status")!="running":
+        return 1
+    base={"id":job["id"],"lease_token":job["lease_token"]}
+    try:
+        result=process(client.download(job),job["mime_type"])
+    except Failure as exc:
+        client.rpc("ocr.fail",dict(base,failure_code=exc.code))
+        print("Procesamiento no completado:",exc.code)
+        return 1
+    # Do not turn a lost completion response into a failure command.
+    client.rpc("ocr.complete",dict(base,sha256=job["sha256"],**result))
+    print("Extracción presentada para revisión humana.")
+    return 0
+
+if __name__=="__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        # No token, file contents, remote error bodies or personal information in logs.
+        print("Operación no confirmada. Revisa la configuración y el estado de la cola.",file=sys.stderr)
+        sys.exit(1)
