@@ -132,3 +132,9 @@ assert.ok((await authCheck.auth.signInWithPassword({email:logistics.email,passwo
 check(await authCheck.auth.signInWithPassword({email:logistics.email,password:recoveredPassword}),'recovered password login')
 await authCheck.auth.signOut({scope:'local'})
 console.log('PASS: password recovery from local email, generic request response, one-time code, password change and real session revocation')
+
+if(process.env.AGRO_RECOVERY_FIXTURE==='synthetic-ci'){
+ const {writeFile}=await import('node:fs/promises')
+ if(process.env.GITHUB_ACTIONS!=='true'||!process.env.RUNNER_TEMP)throw Error('Recovery probe requires isolated CI')
+ await writeFile(process.env.RUNNER_TEMP+'/agro-recovery-probe.json',JSON.stringify({email:owner.email,password,org,otherOrg,evidence,sha256:createHash('sha256').update(image).digest('hex')}),{mode:0o600,flag:'wx'})
+}
