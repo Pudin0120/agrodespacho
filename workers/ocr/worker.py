@@ -91,17 +91,21 @@ def sandbox(work, args, timeout=60):
     cmd+=["--clearenv","--setenv","PATH","/usr/bin:/bin","--setenv","LANG","C.UTF-8",
           "--setenv","HOME","/tmp","--setenv","OMP_THREAD_LIMIT","1","--"]+args
     try:
-        result=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                              timeout=timeout,check=False,preexec_fn=limits,env={"PATH":"/usr/bin:/bin"})
+        # File-backed output is bounded by RLIMIT_FSIZE; avoid an unbounded stdout pipe.
+        with tempfile.TemporaryFile(dir=work) as output:
+            result=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=output,stderr=subprocess.DEVNULL,
+                                  timeout=timeout,check=False,preexec_fn=limits,env={"PATH":"/usr/bin:/bin"})
+            output.seek(0)
+            captured=output.read(MAX_OUTPUT+1)
     except subprocess.TimeoutExpired:
         raise Failure("timeout") from None
     except OSError:
         raise Failure("engine") from None
     if result.returncode:
         raise Failure("engine")
-    if len(result.stdout)>MAX_OUTPUT:
+    if len(captured)>MAX_OUTPUT:
         raise Failure("limits")
-    return result.stdout.decode("utf-8",errors="replace")
+    return captured.decode("utf-8",errors="replace")
 
 def process(content, mime):
     extensions={"image/png":"png","image/jpeg":"jpg","image/webp":"webp","application/pdf":"pdf"}
