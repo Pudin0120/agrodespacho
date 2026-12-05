@@ -27,12 +27,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Resolve pinned direct dependencies
-        run: |
-          if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts --no-audit --no-fund; fi
-      - name: Export dependency lock for initial review
-        run: |
-          node -e 'const fs=require("node:fs");const b=fs.readFileSync("package-lock.json").toString("base64");for(let i=0;i<b.length;i+=2000)console.log("AGRO_LOCK:"+i+":"+b.slice(i,i+2000))'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Field vault unit tests
         run: node --test tests/field-vault.test.mjs
       - name: TypeScript validation
