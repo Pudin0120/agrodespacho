@@ -220,8 +220,13 @@ def restore_drill(root,m):
         raise ValueError("Restore target is not empty")
     if [(x["schema"],x["table"]) for x in before]!=[(x["schema"],x["table"]) for x in m["tables"]]:
         raise ValueError("Restore target relation list differs")
+    # Local stack only: managed Auth relations are owned by Supabase, not postgres.
+    # Refuse unless the isolated container exposes its actual administrative superuser.
+    role=db(["psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","supabase_admin","-d","postgres","-c","select rolsuper from pg_roles where rolname=current_user"],stdout=subprocess.PIPE,text=True).stdout.strip()
+    if role!="t":
+        raise ValueError("Local restore administrator is not a superuser")
     with (root/"database.dump").open("rb") as f:
-        db(["pg_restore","-U","postgres","-d","postgres","--data-only","--no-owner","--no-privileges","--disable-triggers","--single-transaction","--exit-on-error"],stdin=f)
+        db(["pg_restore","-U","supabase_admin","-d","postgres","--data-only","--no-owner","--no-privileges","--disable-triggers","--single-transaction","--exit-on-error"],stdin=f)
     if inventory()!=m["tables"] or sequences()!=m["sequences"]:
         raise ValueError("Restored table counts or contents differ")
     if int(query("select count(*) from auth.sessions")):
