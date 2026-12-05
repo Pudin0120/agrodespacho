@@ -11,6 +11,8 @@ insert into public.memberships(organization_id,user_id,role) values
 ('b5000000-0000-4000-8000-000000000001','a5000000-0000-4000-8000-000000000001','owner'),
 ('b5000000-0000-4000-8000-000000000001','a5000000-0000-4000-8000-000000000002','admin'),
 ('b5000000-0000-4000-8000-000000000002','a5000000-0000-4000-8000-000000000004','owner');
+insert into public.organization_invitations(organization_id,email,role,token_digest,created_by,created_at,expires_at) values
+('b5000000-0000-4000-8000-000000000001','invite@example.invalid','viewer',encode(sha256(convert_to(repeat('c',64),'UTF8')),'hex'),'a5000000-0000-4000-8000-000000000001',now()-interval '3 days',now()-interval '1 day');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a5000000-0000-4000-8000-000000000002',true);
 do $$
@@ -26,6 +28,7 @@ begin
  failed:=false;begin perform public.accept_invitation(token);exception when insufficient_privilege then failed:=true;end;if not failed then raise exception 'FAIL wrong account';end if;
  if exists(select 1 from public.organization_invitations where organization_id=org) then raise exception 'FAIL tenant invitation leak';end if;
  perform set_config('request.jwt.claim.sub',invitee::text,true);
+ failed:=false;begin perform public.accept_invitation(repeat('c',64));exception when insufficient_privilege then failed:=true;end;if not failed then raise exception 'FAIL expired invitation';end if;
  r:=public.accept_invitation(token);
  if r->>'id'<>org::text or not exists(select 1 from public.memberships where organization_id=org and user_id=invitee and role='logistics' and active) then raise exception 'FAIL invite acceptance';end if;
  if public.accept_invitation(token) is distinct from r then raise exception 'FAIL accepted retry';end if;
@@ -43,7 +46,10 @@ begin
  r:=public.admin_command(org,gen_random_uuid(),'branch.create',jsonb_build_object('name','Bodega '||n));bid:=(r->>'id')::uuid;
  end loop;
  failed:=false;begin perform public.admin_command(org,gen_random_uuid(),'branch.create','{"name":"Exceso"}');exception when raise_exception then if sqlerrm='active branch quota reached' then failed:=true;else raise;end if;end;if not failed then raise exception 'FAIL branch quota';end if;
- perform public.admin_command(org,gen_random_uuid(),'branch.change',jsonb_build_object('id',bid,'name','Bodega 10','active',false));
+ perform public.treasury_command(org,gen_random_uuid(),'cash.create',jsonb_build_object('name','Caja prueba','account_kind','cash','branch_id',bid));
+ failed:=false;begin perform public.admin_command(org,gen_random_uuid(),'branch.change',jsonb_build_object('id',bid,'name','Bodega 10','active',false));exception when raise_exception then if sqlerrm='branch has active operations' then failed:=true;else raise;end if;end;if not failed then raise exception 'FAIL active branch deactivation';end if;
+ select id into strict bid from public.branches where organization_id=org and name='Bodega 9';
+ perform public.admin_command(org,gen_random_uuid(),'branch.change',jsonb_build_object('id',bid,'name','Bodega 9','active',false));
  perform public.admin_command(org,gen_random_uuid(),'branch.create','{"name":"Reemplazo"}');
  r:=public.admin_overview(org);
  if (r->>'active_members')::int<>2 or (r->>'active_branches')::int<>10 or (r->>'low_stock_kg')::numeric<>250 or (r->>'overdue_alert_days')::int<>15 or (r->>'pending_invitations')::int<>0 then raise exception 'FAIL overview %',r;end if;
@@ -57,5 +63,5 @@ begin
  if not exists(select 1 from public.organization_invitations where id=iid and status='revoked') then raise exception 'FAIL revoke';end if;
 end $$;
 reset role;
-select 'PASS: verified invitations, wrong account, replay, privilege boundaries, member suspension, branch quotas, organization preferences and audit' as result;
+select 'PASS: verified invitations, wrong account, replay, privilege boundaries, member suspension, expired invitation, branch quotas and operational guard, organization preferences and audit' as result;
 rollback;
