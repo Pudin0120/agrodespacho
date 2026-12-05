@@ -27,6 +27,7 @@ begin
  perform public.evidence_command(org,gen_random_uuid(),'evidence.approve',jsonb_build_object('id',fixture));
  if not exists(select 1 from public.evidence_expiration_queue where id=fixture and validity='expired') then raise exception 'FAIL expiry';end if;
  r:=public.evidence_command(org,gen_random_uuid(),'evidence.reserve',payload||jsonb_build_object('previous_id',fixture));eid:=(r->>'id')::uuid;
+ perform set_config('test.evidence_id',eid::text,true);
  if not exists(select 1 from public.evidence_files where id=eid and previous_id=fixture and status='reserved') or not exists(select 1 from public.evidence_current where id=fixture) then raise exception 'FAIL replacement';end if;
  failed:=false;begin update public.evidence_files set status='submitted' where id=eid;exception when insufficient_privilege then failed:=true;end;if not failed then raise exception 'FAIL direct mutation';end if;
  perform set_config('request.jwt.claim.sub','a2000000-0000-4000-8000-000000000003',true);
@@ -35,9 +36,15 @@ begin
  if exists(select 1 from public.evidence_files where organization_id=org) or exists(select 1 from public.evidence_current where organization_id=org) then raise exception 'FAIL tenant isolation';end if;
 end $$;
 reset role;
+set local role service_role;
+do $$ declare failed boolean:=false;begin
+ begin perform public.evidence_verify_upload('b2000000-0000-4000-8000-000000000001',current_setting('test.evidence_id')::uuid,'a2000000-0000-4000-8000-000000000001',repeat('b',64),100,'application/pdf');exception when no_data_found then failed:=true;end;
+ if not failed then raise exception 'FAIL missing object accepted';end if;
+end $$;
+reset role;
 do $$ begin
  if not exists(select 1 from storage.buckets where id='agro-evidence' and not public and file_size_limit=5242880) then raise exception 'FAIL private bucket';end if;
  if not exists(select 1 from pg_policies where schemaname='storage' and policyname='agro_evidence_no_update' and permissive='RESTRICTIVE') then raise exception 'FAIL overwrite guard';end if;
 end $$;
-select 'PASS: private vault, category isolation, tenant FK, idempotency, duplicate digest, verification privilege, review, expiry and version reservation (synthetic metadata only)' as result;
+select 'PASS: private vault, category isolation, tenant FK, idempotency, duplicate digest, verification privilege, missing object rejection, review, expiry and version reservation (synthetic metadata only)' as result;
 rollback;
