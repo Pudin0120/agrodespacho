@@ -1,7 +1,6 @@
 'use client'
 import {FinanceForm} from '../../finance/forms'
-export const capabilityLabels={sale_invoice:'Factura de venta',commission_invoice:'Factura de comisión',support_document:'Documento soporte',credit_note:'Nota crédito',debit_note:'Nota débito',support_adjustment:'Nota de ajuste'} as const
-export type Profile={id:string;provider_code:string;display_name:string;environment:'sandbox'|'production';capabilities:string[];contract_reference:string;adapter_key:string;timeout_seconds:number;status:string;revision:number;created_by:string;created_at:string;review_note:string|null;retirement_reason:string|null}
+import {capabilityLabels,type Profile} from './model'
 const field=(f:FormData,key:string)=>String(f.get(key)??'').trim()
 export function ProviderConfiguration({org,profile}:{org:string;profile?:Profile}){
  return <FinanceForm org={org} action={profile?'provider.revise':'provider.create'} label={profile?'Guardar revisión':'Registrar configuración'} build={f=>({...(profile?{id:profile.id,revision:profile.revision}:{}),provider_code:field(f,'code'),display_name:field(f,'name'),environment:field(f,'environment'),capabilities:f.getAll('capabilities').map(String),contract_reference:field(f,'contract'),adapter_key:field(f,'adapter'),timeout_seconds:Number(field(f,'timeout'))})}>
