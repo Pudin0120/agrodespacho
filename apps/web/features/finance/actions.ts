@@ -6,6 +6,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
 const ocrActions=new Set(['ocr.enqueue','ocr.review','ocr.cancel'])
 const evidenceActions=new Set(['evidence.abandon','evidence.approve','evidence.reject'])
+const incidentActions=new Set(['incident.open','incident.assign','incident.note','incident.propose','incident.review'])
 const adapterActions=new Set(['adapter.route'])
 const preflightActions=new Set(['preflight.create','preflight.decide','preflight.cancel'])
 const providerActions=new Set(['provider.create','provider.revise','provider.review','provider.retire'])
@@ -18,6 +19,13 @@ const ledgerActions=new Set(['ledger.account','ledger.center','ledger.period','l
 const treasuryActions=new Set(['cash.create','cash.opening','cash.transfer','cash.link_producer','cash.link_transport','receivable.create','receivable.approve','receivable.reject','customer.receive','advance.create','advance.apply','advance.refund','bank.add','bank.match'])
 const producerActions=new Set(['valuation.propose','valuation.approve','valuation.reject','terms.propose','terms.approve','terms.reject','producer.create','producer.approve','producer.reject','producer.pay'])
 const messages:Record<string,string>={
+ 'incident source not eligible':'El estado del ensayo ya no permite abrir esta incidencia.',
+ 'incident already recorded for source':'Ya se registró una incidencia para este resultado.',
+ 'incident revision changed or closed':'La incidencia cambió o fue cerrada. Actualiza la consulta.',
+ 'incident source still unresolved':'Resuelve o documenta primero el estado real del ensayo.',
+ 'assigned investigator required':'La propuesta corresponde al responsable asignado.',
+ 'independent incident administrator required':'Se requiere otro administrador para revisar el cierre.',
+ 'incident assignee unavailable':'El responsable no tiene una membresía financiera activa.',
  'adapter route invalidated':'El manifiesto o proveedor dejó de estar vigente. No se ejecutó el ensayo.',
  'adapter not installed':'No existe un adaptador instalado para este perfil.',
  'reviewed manifest required':'Se requiere un manifiesto revisado y vigente.',
@@ -125,7 +133,7 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con otros datos.'
 }
 export async function financeOperation(org:string,req:string,act:string,p:Record<string,unknown>):Promise<FinanceResult>{
- if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act)||fiscalActions.has(act)||documentActions.has(act)||simulationActions.has(act)||providerActions.has(act)||preflightActions.has(act)||adapterActions.has(act)||evidenceActions.has(act)||ocrActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
+ if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act)||fiscalActions.has(act)||documentActions.has(act)||simulationActions.has(act)||providerActions.has(act)||preflightActions.has(act)||adapterActions.has(act)||incidentActions.has(act)||evidenceActions.has(act)||ocrActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
  try{
   const client=await supabase()
   const {data:{user},error:authError}=await client.auth.getUser()
@@ -134,7 +142,7 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
   if(membershipError)return{ok:false,message:'No se pudieron verificar permisos.',retryable:true}
   const roles=providerActions.has(act)?['owner','admin']:(evidenceActions.has(act)||ocrActions.has(act))?['owner','admin','accountant','logistics']:act==='correction.create'?['owner','admin','logistics']:act.startsWith('correction.')?['owner','admin']:['owner','admin','accountant']
   if(!member||!roles.includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
-  const {data,error}=await client.rpc(adapterActions.has(act)?'fiscal_adapter_route_command':preflightActions.has(act)?'fiscal_preflight_command':providerActions.has(act)?'fiscal_provider_command':simulationActions.has(act)?'fiscal_simulation_command':ocrActions.has(act)?'ocr_command':evidenceActions.has(act)?'evidence_command':documentActions.has(act)?'document_command':fiscalActions.has(act)?'fiscal_execution_command':taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
+  const {data,error}=await client.rpc(incidentActions.has(act)?'fiscal_incident_command':adapterActions.has(act)?'fiscal_adapter_route_command':preflightActions.has(act)?'fiscal_preflight_command':providerActions.has(act)?'fiscal_provider_command':simulationActions.has(act)?'fiscal_simulation_command':ocrActions.has(act)?'ocr_command':evidenceActions.has(act)?'evidence_command':documentActions.has(act)?'document_command':fiscalActions.has(act)?'fiscal_execution_command':taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
   if(error){
    const message=error.message.startsWith('missing ledger mapping:')?'Falta parametrizar la cuenta: '+error.message.split(':')[1].trim():messages[error.message]
    if(message)return{ok:false,message,retryable:false}
@@ -142,6 +150,6 @@ export async function financeOperation(org:string,req:string,act:string,p:Record
    return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
   }
   if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/finance/tax');revalidatePath('/finance/tax/obligations');revalidatePath('/finance/documents');revalidatePath('/finance/documents/simulation');revalidatePath('/finance/documents/providers');revalidatePath('/finance/documents/preflight');revalidatePath('/finance/documents/simulation/worklist');revalidatePath('/evidence');revalidatePath('/evidence/ocr');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
+  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/finance/tax');revalidatePath('/finance/tax/obligations');revalidatePath('/finance/documents');revalidatePath('/finance/documents/simulation');revalidatePath('/finance/documents/providers');revalidatePath('/finance/documents/preflight');revalidatePath('/finance/documents/incidents');revalidatePath('/finance/documents/simulation/worklist');revalidatePath('/evidence');revalidatePath('/evidence/ocr');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
  }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
 }
