@@ -2,6 +2,8 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
 export async function proxy(request: NextRequest) {
+  // The isolated field shell is anonymous and must never refresh auth or set cookies.
+  if (request.nextUrl.pathname.startsWith('/field/')) return NextResponse.next()
   let response = NextResponse.next({request})
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
