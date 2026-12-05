@@ -1,3 +1,4 @@
+import {sameOrigin} from '../../../lib/request-origin'
 import {NextResponse} from 'next/server'
 import {supabase} from '../../../lib/supabase'
 export const dynamic='force-dynamic'
@@ -20,7 +21,7 @@ export async function GET(request:Request){
 }
 export async function POST(request:Request){
  try{
-  if(request.headers.get('origin')!==new URL(request.url).origin)return forbidden()
+  if(!sameOrigin(request))return reply({ok:false,code:'origin',message:'Origen de solicitud no permitido.'},403)
   if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({ok:false,message:'Formato inválido.'},415)
   const length=Number(request.headers.get('content-length'))
   if(!Number.isSafeInteger(length)||length<1||length>16384)return reply({ok:false,message:'Solicitud demasiado grande o sin longitud.'},413)
