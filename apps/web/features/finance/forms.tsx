@@ -1,22 +1,10 @@
 'use client'
-import {useRef,useState,type ReactNode,type FormEvent} from 'react'
-import {useRouter} from 'next/navigation'
+import {useState} from 'react'
+import {MutationForm,type MutationFormProps} from '../../lib/mutation-form'
 import {financeOperation} from './actions'
 import type {Contract,Trip,Stop,Beneficiary,VehicleOwner} from './types'
 const field=(f:FormData,k:string)=>String(f.get(k)??'').trim()
-type Payload=Record<string,unknown>
-export function FinanceForm({org,action,build,children,label,disabled=false}:{org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean}){
- const router=useRouter(),pending=useRef<{key:string;payload:Payload}|null>(null),locked=useRef(false)
- const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[message,setMessage]=useState<{ok:boolean;text:string}|null>(null)
- async function send(){if(locked.current||!pending.current)return;locked.current=true;setBusy(true);setMessage(null)
- try{const r=await financeOperation(org,pending.current.key,action,pending.current.payload)
- if(r.ok){pending.current=null;setUncertain(false);setMessage({ok:true,text:'Movimiento registrado y confirmado.'});router.refresh()}
- else{setMessage({ok:false,text:r.message});setUncertain(r.retryable);if(!r.retryable)pending.current=null}}
- catch{setUncertain(true);setMessage({ok:false,text:'Resultado incierto. Reintenta esta misma solicitud.'})}
- finally{locked.current=false;setBusy(false)}}
- function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(locked.current||disabled||uncertain)return;pending.current={key:crypto.randomUUID(),payload:build(new FormData(e.currentTarget))};void send()}
- return <form className="operation-form" onSubmit={submit}><fieldset disabled={busy||uncertain}>{children}<button disabled={busy||disabled}>{busy?'Procesando…':label}</button></fieldset>{uncertain&&<button type="button" disabled={busy} onClick={()=>void send()}>Reintentar misma solicitud</button>}{message&&<p role={message.ok?'status':'alert'} className={message.ok?'success':'error'}>{message.text}</p>}</form>
-}
+export function FinanceForm(props:MutationFormProps){return <MutationForm {...props} execute={financeOperation}/>}
 const units=[['trip','Viaje'],['bag','Bulto'],['crate','Canastilla'],['unit','Unidad'],['kg','Kilogramo'],['tonne','Tonelada']]
 export function AgreementForm({org,trips,stops,parties,owners}:{org:string;trips:Trip[];stops:Stop[];parties:Beneficiary[];owners:VehicleOwner[]}){
  const [tripId,setTrip]=useState(''),[kind,setKind]=useState('freight'),[stopId,setStop]=useState('')
