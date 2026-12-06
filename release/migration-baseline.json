@@ -638,6 +638,10 @@
     {
       "version": "20261206225943",
       "name": "audit_live_mfa_and_price_membership"
+    },
+    {
+      "version": "20261206230642",
+      "name": "audit_financial_commands_recheck_after_lock"
     }
   ]
 }
