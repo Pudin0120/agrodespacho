@@ -27,3 +27,18 @@ test('only registered paths and valid organization IDs generate links',()=>{
  assert.throws(()=>moduleHref('https://example.invalid',org))
  assert.throws(()=>moduleHref('/operations','invalid&org=other'))
 })
+
+test('every business page is represented in the module directory',async()=>{
+ const {readdirSync,existsSync}=await import('node:fs')
+ const {fileURLToPath}=await import('node:url')
+ const {join}=await import('node:path')
+ const root=fileURLToPath(new URL('../app/',import.meta.url))
+ const exemptions=new Set(['/account','/join','/modules','/provision','/recover'])
+ const routes=[]
+ function walk(dir,parts=[]){for(const item of readdirSync(dir,{withFileTypes:true})){if(item.isDirectory())walk(join(dir,item.name),[...parts,item.name]);else if(item.name==='page.tsx')routes.push('/'+parts.join('/'))}}
+ walk(root)
+ const catalog=new Set(flatten(groups).map(e=>e.path))
+ for(const route of routes)if(!exemptions.has(route))assert.ok(catalog.has(route),'Unlisted workspace: '+route)
+ for(const route of catalog)if(route!=='/field/index.html')assert.ok(routes.includes(route),'Missing workspace: '+route)
+ assert.ok(existsSync(fileURLToPath(new URL('../public/field/index.html',import.meta.url))))
+})
