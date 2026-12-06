@@ -156,11 +156,10 @@ begin
  if not exists(select 1 from public.lot_cost_reconciliation where lot_id=lot and quantity_difference=0 and delivery_loss_qty=2 and stock_value is null) then raise exception 'FAIL consigned quantity reconciliation';end if;
 
  
- insert into public.daily_prices(organization_id,product_id,presentation_id,market,price_date,price_type,amount,currency_code,source,created_by) values
- (org,product,presentation,'Prueba',current_date,'purchase',60000,'COP','Ficticio',owner_id),
- (org,product,presentation,'Prueba',current_date,'purchase',61000,'COP','Ficticio corregido',owner_id),
- (org,product,presentation,'Prueba',current_date,'sale',80000,'COP','Ficticio',owner_id),
- (org,product,presentation,'Prueba',current_date,'reference',75000,'COP','Referencia ficticia',owner_id);
+ perform public.price_record(org,gen_random_uuid(),jsonb_build_object('product_id',product,'presentation_id',presentation,'market','Prueba','price_date',current_date,'price_type','purchase','amount','60000','source','Ficticio'));
+ perform public.price_record(org,gen_random_uuid(),jsonb_build_object('product_id',product,'presentation_id',presentation,'market','Prueba','price_date',current_date,'price_type','purchase','amount','61000','source','Ficticio corregido'));
+ perform public.price_record(org,gen_random_uuid(),jsonb_build_object('product_id',product,'presentation_id',presentation,'market','Prueba','price_date',current_date,'price_type','sale','amount','80000','source','Ficticio'));
+ perform public.price_record(org,gen_random_uuid(),jsonb_build_object('product_id',product,'presentation_id',presentation,'market','Prueba','price_date',current_date,'price_type','reference','amount','75000','source','Referencia ficticia'));
  if not exists(select 1 from public.bi_price_history where organization_id=org and market='Prueba' and purchase_price=61000 and sale_price=80000 and reference_price=75000 and price_spread=19000 and markup_percent=31.15) then raise exception 'FAIL latest price and spread';end if;
  report:=public.bi_report(org,current_date,current_date,'dispatch',30);
  if (report->'overview'->>'items')::int<>3 or (report->'overview'->>'dispatches')::int<>2 or (report->'overview'->>'known_contribution')::numeric<>202998.99 or (report->'overview'->>'commissions')::numeric<>32000 or (report->'overview'->>'third_party_sales')::numeric<>640000 or (report->'overview'->>'incomplete_items')::int<>1 then raise exception 'FAIL analytics overview: %',report->'overview';end if;
