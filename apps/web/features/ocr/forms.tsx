@@ -20,3 +20,13 @@ export function RejectExtraction({org,id,disabled}:{org:string;id:string;disable
 export function EnqueueExtraction({org,id}:{org:string;id:string}){
  return <FinanceForm org={org} action="ocr.enqueue" label="Solicitar extracción local" build={()=>({evidence_id:id})}><label className="confirm"><input type="checkbox" required/>Confirmo que es necesario extraer los datos de este archivo y que el procesamiento en el equipo autorizado está permitido.</label></FinanceForm>
 }
+
+export function EnqueueBatch({org,files}:{org:string;files:{id:string;original_name:string;category:string}[]}){
+ return <FinanceForm org={org} action="ocr.enqueue_batch" label="Solicitar OCR de archivos seleccionados" disabled={!files.length} build={f=>({evidence_ids:f.getAll('evidence').map(String)})}>
+ <p>Selecciona hasta 25 archivos aprobados. La solicitud es atómica: si uno ya está en cola o no está autorizado, no se agregará ninguno.</p>
+ {files.map(f=><label className="confirm" key={f.id}><input type="checkbox" name="evidence" value={f.id}/>{f.original_name} · {f.category}</label>)}
+ <label className="confirm"><input type="checkbox" required/>Confirmo que los archivos seleccionados requieren extracción local autorizada.</label></FinanceForm>
+}
+export function RecoverQueue({org}:{org:string}){
+ return <FinanceForm org={org} action="ocr.recover" label="Recuperar trabajos con sesión vencida" build={()=>({})}><p>Los intentos agotados se marcan como fallidos; los restantes vuelven a la cola. No se interrumpen trabajos con un permiso vigente.</p><label className="confirm"><input type="checkbox" required/>Confirmo la recuperación de trabajos vencidos.</label></FinanceForm>
+}
