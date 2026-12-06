@@ -293,7 +293,12 @@ def settings():
     key = os.environ["AGRO_SIPSA_SERVICE_KEY"]
     if not key or len(key)>8192 or any(ch.isspace() for ch in key):
         raise ContractError("invalid service credential")
-    return org,actor,profile,base,{"apikey":key,"Authorization":"Bearer "+key,"Content-Type":"application/json","Accept":"application/json"}
+    headers={"apikey":key,"Content-Type":"application/json","Accept":"application/json"}
+    if key.count(".")==2:  # legacy JWT service role only; modern secret key uses apikey
+        headers["Authorization"]="Bearer "+key
+    elif not key.startswith("sb_secret_"):
+        raise ContractError("unsupported service credential format")
+    return org,actor,profile,base,headers
 
 def run():
     p = argparse.ArgumentParser()
