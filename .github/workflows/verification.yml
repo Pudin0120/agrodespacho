@@ -81,7 +81,7 @@ jobs:
         working-directory: workers/ocr
         run: |
           python -m compileall -q .
-          python -m unittest -v test_extraction
+          python -m unittest -v test_extraction test_consensus
 
   sipsa-acquisition:
     runs-on: ubuntu-latest
