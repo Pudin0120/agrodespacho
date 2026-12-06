@@ -86,3 +86,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:360px){.workspace .metrics{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media print{.workspace-topbar,.shell>aside,.workspace button,.workspace .op-buttons{display:none!important}.shell{display:block}.workspace{padding:0}.panel{break-inside:avoid;box-shadow:none!important}body{background:white;color:black}}
+
+.workspace-loading{max-width:960px;margin:0 auto}
+.loading-track{height:7px;border-radius:999px;overflow:hidden;background:var(--surface);margin-top:18px}
+.loading-track span{display:block;width:35%;height:100%;border-radius:inherit;background:#31835b;animation:workspace-loading 1.4s ease-in-out infinite alternate}
+@keyframes workspace-loading{from{transform:translateX(0)}to{transform:translateX(185%)}}
+@media(prefers-reduced-motion:reduce){.loading-track span{width:100%;opacity:.65}}
