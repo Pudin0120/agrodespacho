@@ -83,3 +83,38 @@ test('vault change and erasure guards prevent committing when photo storage cann
  await eraseVault(v,async()=>{})
  assert.equal(store.size,0)
 })
+
+const {validateDispatchContext,validateDispatchAgainstContext}=await import(vaultModule)
+const driver='d2000000-0000-4000-8000-000000000001',vehicle='d2000000-0000-4000-8000-000000000002',dest='d2000000-0000-4000-8000-000000000003',customer='d2000000-0000-4000-8000-000000000004',branch='d2000000-0000-4000-8000-000000000005',lot='d2000000-0000-4000-8000-000000000006',product='d2000000-0000-4000-8000-000000000007',presentation='d2000000-0000-4000-8000-000000000008',sale='d2000000-0000-4000-8000-000000000009'
+const commercialContext={version:1,organization_id:org,actor_id:actor,captured_at:snapshot.captured_at,today:'2026-12-05',can_trade:true,branches:[{id:branch,name:'Bodega'}],drivers:[{id:driver,label:'Operador ficticio',revision:'1',party_revision:'2',license_expires_on:'2027-12-05',document_number:'secret'}],vehicles:[{id:vehicle,label:'TEST123',revision:'1',capacity_kg:'500'}],destinations:[{id:dest,label:'Mercado',customer_id:customer,revision:'1',contact_phone:'secret'}],lots:[{id:lot,branch_id:branch,product_id:product,presentation_id:presentation,lot_code:'L-1',product_name:'Papa',presentation_name:'Bulto',unit:'bag',available_qty:'10',available_kg:'500',review_due_on:'2026-12-07'}],sales:[{id:sale,customer_id:customer,product_id:product,presentation_id:presentation,available_qty:'5'}]}
+const commercialDraft={branch_id:branch,driver_id:driver,driver_revision:'1',party_revision:'2',vehicle_id:vehicle,vehicle_revision:'1',destination_id:dest,destination_revision:'1',scheduled_date:'2026-12-05',mode:'new',pricing:'fixed',items:[{lot_id:lot,quantity:'2',weight_kg:'100',unit_price:'80000'}]}
+test('commercial snapshot allowlist and exact cargo aggregation',()=>{
+ const ctx=validateDispatchContext(commercialContext)
+ assert.equal(ctx.drivers[0].document_number,undefined)
+ assert.equal(ctx.destinations[0].contact_phone,undefined)
+ assert.deepEqual(validateDispatchAgainstContext(commercialDraft,ctx),commercialDraft)
+ assert.throws(()=>validateDispatchAgainstContext({...commercialDraft,destination_revision:'2'},ctx))
+ assert.throws(()=>validateDispatchAgainstContext({...commercialDraft,scheduled_date:'2026-12-08'},ctx))
+ assert.throws(()=>validateDispatchAgainstContext(commercialDraft,{...ctx,can_trade:false}))
+ assert.throws(()=>validateDispatchAgainstContext({...commercialDraft,items:Array(6).fill(commercialDraft.items[0])},ctx))
+ const existing={...commercialDraft,mode:'existing',pricing:null,items:[{lot_id:lot,sale_line_id:sale,quantity:'3',weight_kg:'150'}]}
+ assert.deepEqual(validateDispatchAgainstContext(existing,{...ctx,can_trade:false}),existing)
+ assert.throws(()=>validateDispatchAgainstContext({...existing,items:Array(2).fill(existing.items[0])},ctx))
+})
+test('commercial drafts survive encrypted vault reopening and cannot switch scope',async()=>{
+ const store=new Map()
+ Object.defineProperty(globalThis,'window',{value:{isSecureContext:true},configurable:true})
+ Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true})
+ Object.defineProperty(globalThis,'navigator',{value:{locks:{request:async(_k,fn)=>fn()}},configurable:true})
+ Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},configurable:true})
+ const v=await openVault('commercial-test-only')
+ const draft={req:'e2000000-0000-4000-8000-000000000001',status:'attempted',payload:commercialDraft}
+ await saveVault(v,{version:1,snapshot,drafts:[],dispatch_context:commercialContext,dispatch_drafts:[draft]})
+ const raw=v.raw
+ assert.ok(!raw.includes('80000')||!raw.includes('Operador ficticio'))
+ const reopened=await openVault('commercial-test-only')
+ assert.deepEqual(reopened.state.dispatch_drafts,[draft])
+ assert.equal(reopened.state.dispatch_context.drivers[0].document_number,undefined)
+ await assert.rejects(()=>saveVault(reopened,{...reopened.state,snapshot:{...snapshot,actor_id:customer}}))
+ assert.equal(reopened.raw,raw)
+})
