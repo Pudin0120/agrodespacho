@@ -107,7 +107,7 @@ def sandbox(work, args, timeout=60):
         raise Failure("limits")
     return captured.decode("utf-8",errors="replace")
 
-def process(content, mime):
+def process(content, mime, category=None):
     extensions={"image/png":"png","image/jpeg":"jpg","image/webp":"webp","application/pdf":"pdf"}
     if mime not in extensions:
         raise Failure("unsupported")
@@ -140,7 +140,7 @@ def process(content, mime):
             raise Failure("empty")
         if len(raw.encode("utf-8"))>48000:
             raise Failure("limits")
-        proposals,warnings=extract(lines)
+        proposals,warnings=extract(lines, category)
         mean=round(sum(c*n for _,c,n in lines)/sum(n for _,_,n in lines),2)
         return {"engine_version":version,"page_count":pages,"mean_word_confidence":mean,
                 "raw_text":raw,"proposals":proposals,"warnings":warnings}
@@ -159,7 +159,7 @@ def main():
         return 1
     base={"id":job["id"],"lease_token":job["lease_token"]}
     try:
-        result=process(client.download(job),job["mime_type"])
+        result=process(client.download(job),job["mime_type"],job["category"])
     except Failure as exc:
         client.rpc("ocr.fail",dict(base,failure_code=exc.code))
         print("Procesamiento no completado:",exc.code)
