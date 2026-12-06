@@ -15,7 +15,7 @@ export default async function Refunds({searchParams}:{searchParams:Promise<{org?
  if(!member)redirect('/')
  const org=member.organization_id,tab=p.tab==='history'?'history':'pending',n=Number(p.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=25
  const href=(t=tab,pg=1)=>'/finance/ledger/customer-refunds?'+new URLSearchParams({org,tab:t,page:String(pg)})
- const empty=Promise.resolve({data:[],error:null,count:0})
+ const empty={data:[],error:null,count:0}
  const [company,positions,history,cash,maps,rule]=await Promise.all([
  client.from('organizations').select('timezone,currency_code').eq('id',org).single(),
  tab==='pending'?client.from('customer_refund_balances').select('*',{count:'exact'}).eq('organization_id',org).gt('amount_due',0).order('business_date').order('posting_id').range((page-1)*size,page*size-1):empty,
