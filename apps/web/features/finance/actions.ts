@@ -1,8 +1,6 @@
 'use server'
-import { revalidatePath } from 'next/cache'
-import { supabase } from '../../lib/supabase'
-export type FinanceResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import {executeMutation,type MutationResult} from '../../lib/command-execution'
+export type FinanceResult=MutationResult
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
 const ocrActions=new Set(['ocr.enqueue','ocr.review','ocr.cancel'])
 const evidenceActions=new Set(['evidence.abandon','evidence.approve','evidence.reject'])
@@ -150,23 +148,14 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con otros datos.'
 }
 export async function financeOperation(org:string,req:string,act:string,p:Record<string,unknown>):Promise<FinanceResult>{
- if(!uuid.test(org)||!uuid.test(req)||!(allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act)||fiscalActions.has(act)||documentActions.has(act)||simulationActions.has(act)||providerActions.has(act)||preflightActions.has(act)||adapterActions.has(act)||incidentActions.has(act)||automationActions.has(act)||workflowActions.has(act)||processActions.has(act)||evidenceActions.has(act)||ocrActions.has(act))||!p||typeof p!=='object'||Array.isArray(p)||JSON.stringify(p).length>60000)return{ok:false,message:'Solicitud inválida.',retryable:false}
- try{
-  const client=await supabase()
-  const {data:{user},error:authError}=await client.auth.getUser()
-  if(authError||!user)return{ok:false,message:'Sesión no válida.',retryable:false}
-  const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
-  if(membershipError)return{ok:false,message:'No se pudieron verificar permisos.',retryable:true}
-  const roles=(['process.publish','process.retire','process.cancel','process.review'].includes(act)||providerActions.has(act)||(automationActions.has(act)&&act!=='automation.acknowledge'))?['owner','admin']:(evidenceActions.has(act)||ocrActions.has(act))?['owner','admin','accountant','logistics']:act==='correction.create'?['owner','admin','logistics']:act.startsWith('correction.')?['owner','admin']:['owner','admin','accountant']
-  if(!member||!roles.includes(member.role))return{ok:false,message:'Acceso financiero no autorizado.',retryable:false}
-  const {data,error}=await client.rpc(processActions.has(act)?'workflow_process_command':workflowActions.has(act)?'workflow_command':automationActions.has(act)?'automation_command':incidentActions.has(act)?'fiscal_incident_command':adapterActions.has(act)?'fiscal_adapter_route_command':preflightActions.has(act)?'fiscal_preflight_command':providerActions.has(act)?'fiscal_provider_command':simulationActions.has(act)?'fiscal_simulation_command':ocrActions.has(act)?'ocr_command':evidenceActions.has(act)?'evidence_command':documentActions.has(act)?'document_command':fiscalActions.has(act)?'fiscal_execution_command':taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command',{org,req,act,p})
-  if(error){
-   const message=error.message.startsWith('missing ledger mapping:')?'Falta parametrizar la cuenta: '+error.message.split(':')[1].trim():messages[error.message]
-   if(message)return{ok:false,message,retryable:false}
-   if(['42501','23505','23503','23514','23502','22023','22P02','P0001','P0002','22003'].includes(error.code))return{ok:false,message:error.code==='23505'?'Acuerdo, referencia de pago o solicitud duplicada.':'La operación no cumple las condiciones financieras.',retryable:false}
-   return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
-  }
-  if(!data||typeof data.id!=='string')return{ok:false,message:'Respuesta no confirmada.',retryable:true}
-  revalidatePath('/finance');revalidatePath('/finance/producers');revalidatePath('/finance/treasury');revalidatePath('/finance/ledger');revalidatePath('/finance/ledger/inventory');revalidatePath('/finance/tax');revalidatePath('/finance/tax/obligations');revalidatePath('/finance/documents');revalidatePath('/finance/documents/simulation');revalidatePath('/finance/documents/providers');revalidatePath('/finance/documents/preflight');revalidatePath('/finance/documents/incidents');revalidatePath('/integration/automation');revalidatePath('/integration/workflow');revalidatePath('/integration/processes');revalidatePath('/finance/documents/simulation/worklist');revalidatePath('/evidence');revalidatePath('/evidence/ocr');revalidatePath('/operations/costing');revalidatePath('/operations');return{ok:true,id:data.id}
- }catch{return{ok:false,message:'Error de conexión. Reintenta sin modificar los datos.',retryable:true}}
+ const admitted=allowed.has(act)||producerActions.has(act)||treasuryActions.has(act)||ledgerActions.has(act)||stockActions.has(act)||taxActions.has(act)||fiscalActions.has(act)||documentActions.has(act)||simulationActions.has(act)||providerActions.has(act)||preflightActions.has(act)||adapterActions.has(act)||incidentActions.has(act)||automationActions.has(act)||workflowActions.has(act)||processActions.has(act)||evidenceActions.has(act)||ocrActions.has(act)
+ if(!admitted)return{ok:false,message:'Operación no admitida.',retryable:false}
+ const roles=(['process.publish','process.retire','process.cancel','process.review'].includes(act)||providerActions.has(act)||(automationActions.has(act)&&act!=='automation.acknowledge'))?['owner','admin']:(evidenceActions.has(act)||ocrActions.has(act))?['owner','admin','accountant','logistics']:act==='correction.create'?['owner','admin','logistics']:act.startsWith('correction.')?['owner','admin']:['owner','admin','accountant']
+ const rpc=processActions.has(act)?'workflow_process_command':workflowActions.has(act)?'workflow_command':automationActions.has(act)?'automation_command':incidentActions.has(act)?'fiscal_incident_command':adapterActions.has(act)?'fiscal_adapter_route_command':preflightActions.has(act)?'fiscal_preflight_command':providerActions.has(act)?'fiscal_provider_command':simulationActions.has(act)?'fiscal_simulation_command':ocrActions.has(act)?'ocr_command':evidenceActions.has(act)?'evidence_command':documentActions.has(act)?'document_command':fiscalActions.has(act)?'fiscal_execution_command':taxActions.has(act)?'tax_command':stockActions.has(act)?'stock_cost_command':ledgerActions.has(act)?'ledger_command':treasuryActions.has(act)?'treasury_command':producerActions.has(act)?'producer_command':'finance_command'
+ return executeMutation({org,req,act,payload:p,maxBytes:60000,roles,invoke:(client,payload)=>client.rpc(rpc,{org,req,act,p:payload}),classify:error=>{
+ const message=error.message.startsWith('missing ledger mapping:')?'Falta parametrizar la cuenta: '+error.message.split(':')[1].trim():Object.hasOwn(messages,error.message)?messages[error.message]:undefined
+ if(message)return{ok:false,message,retryable:false}
+ if(['42501','23505','23503','23514','23502','22023','22P02','P0001','P0002','22003'].includes(error.code))return{ok:false,message:error.code==='23505'?'Acuerdo, referencia de pago o solicitud duplicada.':'La operación no cumple las condiciones financieras.',retryable:false}
+ return{ok:false,message:'No se confirmó el resultado. Reintenta la misma solicitud.',retryable:true}
+ },paths:['/finance','/finance/producers','/finance/treasury','/finance/ledger','/finance/ledger/inventory','/finance/tax','/finance/tax/obligations','/finance/documents','/finance/documents/simulation','/finance/documents/providers','/finance/documents/preflight','/finance/documents/incidents','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance/documents/simulation/worklist','/evidence','/evidence/ocr','/operations/costing','/operations','/analytics','/']})
 }
