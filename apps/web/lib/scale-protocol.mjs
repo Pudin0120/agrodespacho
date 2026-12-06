@@ -26,7 +26,8 @@ export function addScaleSample(window,raw,at,config){
  const weight=parseScaleFrame(config.protocol,raw),capacity=Math.round(Number(config.capacity_kg)*1000),division=Math.round(Number(config.division_kg)*1000)
  if(weight===null||!Number.isSafeInteger(at)||!Number.isSafeInteger(capacity)||!Number.isSafeInteger(division)||division<=0||weight>capacity||weight%division!==0)return {frames:[],weight:null,stable:false}
  const last=window.at(-1)
- if(last&&(at<=last.at_ms||at-last.at_ms>3000||parseScaleFrame(config.protocol,last.raw)!==weight))window=[]
+ if(last&&(at<last.at_ms||at-last.at_ms>3000||parseScaleFrame(config.protocol,last.raw)!==weight))window=[]
+ else if(last&&at-last.at_ms<100)return {frames:window,weight,stable:window.length>=3&&last.at_ms-window[0].at_ms>=500}
  const frames=[...window,{raw,at_ms:at}].filter(f=>at-f.at_ms<=10000).slice(-10)
  return {frames,weight,stable:frames.length>=3&&at-frames[0].at_ms>=500}
 }
