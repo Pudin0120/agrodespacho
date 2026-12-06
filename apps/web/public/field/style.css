@@ -2,3 +2,25 @@
 input[type=checkbox]{display:inline-block;width:1.15rem;height:1.15rem;margin-right:8px;vertical-align:middle;}
 
 select{display:block;width:100%;font:inherit;border:1px solid #aabcb0;border-radius:7px;padding:10px;margin-top:4px;color:inherit;background:transparent}select option{color:CanvasText;background:Canvas}input[type=file]{max-width:100%;padding:8px}
+
+/* Align field controls with the shared ERP visual vocabulary. */
+:root{--field-bg:#f3f6f5;--field-panel:#fff;--field-text:#172b25;--field-line:#d6e1dc;--field-surface:#e8efeb;--field-accent:#186348;--field-focus:#a96c08}
+@media(prefers-color-scheme:dark){:root{--field-bg:#121e1b;--field-panel:#1b2b25;--field-text:#e8f1ec;--field-line:#3b5147;--field-surface:#263c33;--field-accent:#9cdbb5;--field-focus:#ffd07e}}
+body{background:var(--field-bg);color:var(--field-text);font-size:15px}
+header{background:#133c30;padding:max(16px,env(safe-area-inset-top)) 18px 16px}
+header h1{font-weight:750;letter-spacing:-.015em}
+main,footer{max-width:880px;padding-inline:clamp(12px,3vw,24px)}
+section,article{background:var(--field-panel);border-color:var(--field-line)}
+article{background:var(--field-bg)}
+#workspace{border:0;background:transparent;padding:0}
+#syncCenter{border:1px solid var(--field-line);background:var(--field-panel)}
+#syncCenter h2{margin-top:0}
+#syncCenter details{margin-top:16px;border-top:1px solid var(--field-line);padding-top:12px}
+#syncCenter summary{cursor:pointer;font-weight:650}
+#offlineReady:not(:empty){border:1px solid var(--field-line);border-radius:9px;padding:12px;background:var(--field-surface)}
+input:not([type=checkbox]),select,textarea{min-height:44px;background:var(--field-bg);border-color:var(--field-line)}
+button.secondary{background:var(--field-surface);color:var(--field-text);border:1px solid var(--field-line)}
+:focus-visible{outline:3px solid var(--field-focus);outline-offset:3px}
+a{color:var(--field-accent);text-underline-offset:3px}
+@media(max-width:480px){header span{margin-left:0;flex-basis:100%}.actions button{flex:1 1 auto}button{max-width:100%;overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
