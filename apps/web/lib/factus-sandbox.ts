@@ -48,7 +48,7 @@ export function normalizeFactusRanges(data:unknown,today:string):{ranges:FactusR
  })
  return {ranges,lastPage:pagination.last_page}
 }
-function outcome(status:number,auth=false):FactusCheck['state']{return status===401||status===403||auth&&status===400?'authentication_failed':status===429?'rate_limited':status>=500?'remote_unavailable':'contract_mismatch'}
+function outcome(status:number,auth=false):Exclude<FactusCheck['state'],'reachable'>{return status===401||status===403||auth&&status===400?'authentication_failed':status===429?'rate_limited':status>=500?'remote_unavailable':'contract_mismatch'}
 export async function checkFactus(p:GatewayProfile):Promise<FactusCheck>{
  const binding=resolve(p),fail=(state:FactusCheck['state'],http_status:number|null=null):FactusCheck=>({state,http_status,range_count:null,eligible_count:null,response_sha256:null,ranges:[]})
  if(binding.state!=='configured')return fail('uncertain')
@@ -83,7 +83,55 @@ export function syntheticFactusInvoice(reference:string,rangeId:number){
  return {reference_code:reference,document:'01',operation_type:'10',numbering_range_id:rangeId,send_email:false,observation:'AGRODESPACHO - PRUEBA SINTETICA SIN VALOR COMERCIAL',payment_details:[{payment_form:'1',payment_method_code:'10',reference_code:reference,amount:'11900.00'}],customer:{identification_document_code:'13',identification:'222222222222',names:'Consumidor final',legal_organization_code:'2',tribute_code:'ZZ',country_code:'CO'},items:[{code_reference:'AGRO-TEST-001',name:'Articulo ficticio de prueba',quantity:'1.00',discount_rate:'0.00',price:'10000.00',unit_measure_code:'94',standard_code:'999',taxes:[{code:'01',rate:'19.00'}]}]}
 }
 export function normalizeFactusInvoice(raw:unknown,reference:string,digest:string,status:number):FactusInvoiceResult{
- const body=object(raw),data=object(body.data)
+ const body=object(raw),data=object(body.data),totals=object(data.totals)
+ const exact=(v:unknown,n:string)=>typeof v==='string'&&new RegExp('^'+n+'(?:\\.0{1,2})?!==reference||typeof data.number!=='string'||!/^[A-Za-z0-9-]{1,64}$/.test(data.number)||typeof data.is_validated!=='boolean')throw Error('contract')
+ if(data.is_validated&&(typeof data.cufe!=='string'||!/^[0-9a-f]{96}$/i.test(data.cufe)))throw Error('contract')
+ return {state:data.is_validated?'validated':'pending',http_status:status,number:data.number,cufe:data.is_validated?String(data.cufe).toLowerCase():null,response_sha256:digest}
+}
+export async function executeFactusInvoice(profile:GatewayProfile,claim:{reference_code:string;range_id:number;kind:'submit'|'lookup'}):Promise<FactusInvoiceResult>{
+ const binding=resolve(profile),fail=(state:FactusInvoiceResult['state'],http_status:number|null=null):FactusInvoiceResult=>({state,http_status,number:null,cufe:null,response_sha256:null})
+ if(binding.state!=='configured')return fail('not_sent')
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000)
+ const send=(path:string,init:RequestInit)=>fetch(ORIGIN+path,{...init,redirect:'error',cache:'no-store',signal:controller.signal})
+ let sent=false
+ try{
+  const auth=await send('/oauth/token',{method:'POST',headers:{accept:'application/json','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password',...binding.credentials})})
+  if(auth.status!==200){await auth.body?.cancel().catch(()=>{});return fail(outcome(auth.status,true),auth.status)}
+  const {data}=await read(auth)
+  if(typeof data.access_token!=='string'||data.access_token.length<16||data.access_token.length>16384||/[^\x21-\x7e]/.test(data.access_token)||typeof data.token_type!=='string'||data.token_type.toLowerCase()!=='bearer')return fail('contract_mismatch',200)
+  const headers={accept:'application/json',authorization:'Bearer '+data.access_token}
+  if(claim.kind==='submit'){
+   // Recheck the exact range immediately before the only POST.
+   const query=new URLSearchParams({'filter[id]':String(claim.range_id),'filter[document]':'01','filter[is_active]':'1'})
+   const range=await send('/v2/numbering-ranges?'+query,{method:'GET',headers})
+   if(range.status!==200){await range.body?.cancel().catch(()=>{});return fail(outcome(range.status),range.status)}
+   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+   const parsed=normalizeFactusRanges((await read(range)).data,today)
+   if(parsed.lastPage!==1||!parsed.ranges.some(r=>r.id===claim.range_id&&r.eligible))return fail('not_sent')
+   const payload=syntheticFactusInvoice(claim.reference_code,claim.range_id)
+   sent=true
+   const response=await send('/v2/bills/validate',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(payload)})
+   if(response.status!==200&&response.status!==201){await response.body?.cancel().catch(()=>{});return fail('uncertain',response.status)}
+   const body=await read(response)
+   return normalizeFactusInvoice(body.data,claim.reference_code,body.digest,response.status)
+  }
+  // A lost submission response is resolved only by GET. Never reissue a POST or DELETE.
+  const query=new URLSearchParams({'filter[reference_code]':claim.reference_code,'filter[per_page]':'10',page:'1'})
+  const response=await send('/v2/bills?'+query,{method:'GET',headers})
+  if(response.status!==200){await response.body?.cancel().catch(()=>{});return fail(outcome(response.status),response.status)}
+  const result=await read(response),root=object(result.data.data),rows=root.data
+  if(!Array.isArray(rows)||rows.length>10)throw Error('contract')
+  const matches=rows.map(object).filter(r=>r.reference_code===claim.reference_code)
+  if(matches.length===0)return {...fail('not_found',200),response_sha256:result.digest}
+  if(matches.length!==1||typeof matches[0].number!=='string'||!/^[A-Za-z0-9-]{1,64}$/.test(matches[0].number))throw Error('contract')
+  const detail=await send('/v2/bills/'+encodeURIComponent(matches[0].number),{method:'GET',headers})
+  if(detail.status!==200){await detail.body?.cancel().catch(()=>{});return fail(outcome(detail.status),detail.status)}
+  const body=await read(detail)
+  return normalizeFactusInvoice(body.data,claim.reference_code,body.digest,detail.status)
+ }catch{return fail(sent||controller.signal.aborted?'uncertain':'contract_mismatch')}finally{clearTimeout(timer)}
+}
+).test(v)
+ if(!exact(totals.gross_amount,'10000')||!exact(totals.tax_amount,'1900')||!exact(totals.total,'11900'))throw Error('contract')
  if(data.reference_code!==reference||typeof data.number!=='string'||!/^[A-Za-z0-9-]{1,64}$/.test(data.number)||typeof data.is_validated!=='boolean'||String(data.total)!=='11900.00'&&String(data.total)!=='11900')throw Error('contract')
  if(data.is_validated&&(typeof data.cufe!=='string'||!/^[0-9a-f]{96}$/i.test(data.cufe)))throw Error('contract')
  return {state:data.is_validated?'validated':'pending',http_status:status,number:data.number,cufe:data.is_validated?String(data.cufe).toLowerCase():null,response_sha256:digest}
