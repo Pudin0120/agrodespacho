@@ -2,7 +2,7 @@ name: AgroDespacho local integration
 on:
   workflow_dispatch:
   push:
-    branches: [feature/application-foundation]
+    branches: [feature/application-foundation, develop, main]
     paths:
       - '.github/workflows/**'
       - 'supabase/**'
