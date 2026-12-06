@@ -4,6 +4,10 @@ export type CommandResult=MutationResult
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
 for(const action of ['dispatch.quick','dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+const externalFiscalActions=new Set(['external_fiscal.prepare','external_fiscal.review'])
+for(const a of externalFiscalActions)roles[a]=['owner','admin','accountant']
+const fiscalContinuityActions=new Set(['fiscal_identity.prepare','fiscal_identity.review','fiscal_outage.prepare','fiscal_outage.review','fiscal_outage.restore'])
+for(const a of fiscalContinuityActions)roles[a]=a.startsWith('fiscal_identity.')||a==='fiscal_outage.restore'?['owner','admin']:['owner','admin','accountant']
 const costActions=new Set(['transport_cost.prepare','transport_cost.review','transport_cost.supersede'])
 for(const a of costActions)roles[a]=['owner','admin','accountant']
 const contingencyActions=new Set(['rndc_contingency.open','rndc_contingency.review','rndc_contingency.restore','rndc_contingency.report','rndc_contingency.report_review'])
@@ -47,6 +51,12 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'external fiscal counterparty differs':'El tercero no coincide con el documento interno.',
+ 'external fiscal amount mismatch':'Los valores externos no coinciden con el cálculo aprobado.',
+ 'external fiscal original mismatch':'Comprueba el identificador, número, fecha y partes del documento original.',
+ 'external fiscal calculation changed':'El cálculo fiscal cambió o dejó de estar aprobado.',
+ 'reviewed restored fiscal outage required':'Revisa la contingencia y registra el restablecimiento antes de conciliar.',
+ 'overlapping approved issuer identity':'Ya existe una identidad fiscal aprobada para el período.',
  'required source header missing':'Completa todos los encabezados requeridos del archivo oficial.',
  'ambiguous source header mapping':'Los encabezados deben ser distintos y los códigos deben configurarse en pareja.',
  'approved acquisition profile required':'El perfil debe estar aprobado.',
@@ -206,7 +216,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
  return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
- invoke:(client,p)=>communicationActions.has(act)?client.rpc('communication_command',{org,req,act,p}):contingencyActions.has(act)?client.rpc('rndc_contingency_command',{org,req,act,p}):costActions.has(act)?client.rpc('transport_cost_command',{org,req,act,p}):rndcActions.has(act)?client.rpc('transport_compliance_command',{org,req,act,p}):scaleActions.has(act)?client.rpc('scale_device_command',{org,req,act,p}):weighingActions.has(act)?client.rpc('weighing_command',{org,req,act,p}):transformActions.has(act)?client.rpc('lot_transform',{org,req,act,p}):qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaProfileActions.has(act)?client.rpc('sipsa_profile_command',{org,req,act,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ invoke:(client,p)=>externalFiscalActions.has(act)?client.rpc('external_fiscal_command',{org,req,act,p}):fiscalContinuityActions.has(act)?client.rpc('fiscal_contingency_command',{org,req,act,p}):communicationActions.has(act)?client.rpc('communication_command',{org,req,act,p}):contingencyActions.has(act)?client.rpc('rndc_contingency_command',{org,req,act,p}):costActions.has(act)?client.rpc('transport_cost_command',{org,req,act,p}):rndcActions.has(act)?client.rpc('transport_compliance_command',{org,req,act,p}):scaleActions.has(act)?client.rpc('scale_device_command',{org,req,act,p}):weighingActions.has(act)?client.rpc('weighing_command',{org,req,act,p}):transformActions.has(act)?client.rpc('lot_transform',{org,req,act,p}):qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaProfileActions.has(act)?client.rpc('sipsa_profile_command',{org,req,act,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
  classify:error=>{
  const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
  if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
@@ -214,5 +224,5 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
  if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
  return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
- },paths:['/operations','/operations/prices','/operations/sipsa','/operations/sipsa-acquisition','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/rndc','/operations/rndc-contingencies','/integration/communications','/operations/transport-costs','/operations/fleet','/operations/warehouse','/operations/quality','/operations/transformations','/operations/weighing','/operations/scales','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/sipsa-acquisition','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/rndc','/operations/rndc-contingencies','/integration/communications','/operations/transport-costs','/operations/fleet','/operations/warehouse','/operations/quality','/operations/transformations','/operations/weighing','/operations/scales','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance','/finance/documents/external']})
 }
