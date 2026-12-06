@@ -1,0 +1,16 @@
+export type Branch={id:string;name:string;municipality:string|null}
+export type Party={id:string;display_name:string}
+export type PartyRole={party_id:string;role:string}
+export type Product={id:string;name:string;sku:string}
+export type Presentation={id:string;product_id:string;name:string;unit:string;nominal_kg:number|null}
+export type PendingReceipt={id:string;purchase_id:string;branch_id:string;supplier_name:string;product_name:string;presentation_name:string;unit:string;pending_qty:number;business_date:string}
+export type PendingSale={id:string;sale_id:string;customer_id:string;customer_name:string;product_id:string;presentation_id:string;product_name:string;presentation_name:string;unit:string;pending_qty:number;business_date:string}
+export type Lot={review_due_on?:string|null;quality_state?:string;operable?:boolean;is_opening?:boolean;id:string;branch_id:string;product_id:string;presentation_id:string;lot_code:string;on_hand_qty:number;reserved_qty:number;on_hand_kg:number;reserved_kg:number;received_at:string}
+export type Driver={party_id:string;license_category:string|null;license_expires_on:string|null}
+export type Vehicle={id:string;plate:string;vehicle_type:string;capacity_kg:number|null}
+export type Dispatch={id:string;status:string;scheduled_date:string;driver_name_snapshot:string;vehicle_plate_snapshot:string;reference:string|null}
+export type DispatchStop={id:string;dispatch_id:string;sequence_no:number;destination:string;contact_name:string;contact_phone:string}
+export type DispatchItem={id:string;dispatch_id:string;stop_id:string;lot_id:string;product_id:string;presentation_id:string;quantity:number;weight_kg:number}
+export type Delivery={item_id:string;dispatch_id:string;accepted_qty:number;rejected_qty:number;missing_qty:number}
+export type OrderSummary={id:string;reference:string|null;status:string;pricing:string;business_date:string}
+export type Context={pending_receipts:PendingReceipt[];pending_sales:PendingSale[]}

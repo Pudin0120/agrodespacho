@@ -1,0 +1,29 @@
+{
+  "name": "agrodespacho",
+  "version": "0.1.0",
+  "description": "ERP integral de gestión agrocomercial, logística, documental, financiera y contable",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
+    "db:migrate": "supabase migration up --local"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pudin0120/agrodespacho.git"
+  },
+  "keywords": [],
+  "author": "Joseff Antonio Laverde Avendaño",
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/Pudin0120/agrodespacho/issues"
+  },
+  "homepage": "https://github.com/Pudin0120/agrodespacho#readme",
+  "devDependencies": {
+    "supabase": "3.4.0"
+  },
+  "private": true
+}

@@ -1,0 +1,1 @@
+export default function Loading(){return <main className="workspace workspace-loading" aria-busy="true"><section className="panel" role="status"><h1>Cargando espacio de trabajo</h1><p className="muted">Consultando la información y los permisos de acceso.</p><div className="loading-track" aria-hidden="true"><span/></div></section></main>}

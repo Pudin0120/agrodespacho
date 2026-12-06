@@ -1,0 +1,2 @@
+export const capabilityLabels={sale_invoice:'Factura de venta',commission_invoice:'Factura de comisión',support_document:'Documento soporte',credit_note:'Nota crédito',debit_note:'Nota débito',support_adjustment:'Nota de ajuste'} as const
+export type Profile={id:string;provider_code:string;display_name:string;environment:'sandbox'|'production';capabilities:string[];contract_reference:string;adapter_key:string;timeout_seconds:number;status:string;revision:number;created_by:string;created_at:string;review_note:string|null;retirement_reason:string|null}

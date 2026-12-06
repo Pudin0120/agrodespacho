@@ -1,0 +1,11 @@
+'use client'
+import {FinanceForm} from '../finance/forms'
+type Account={id:string;name:string;balance:number|string}
+const field=(f:FormData,k:string)=>String(f.get(k)??'').trim()
+export function RefundPayment({org,posting,accounts,available,date,today}:{org:string;posting:string;accounts:Account[];available:number;date:string;today:string}){
+ return <FinanceForm org={org} action="customer_refund.propose" label="Proponer registro de devolución realizada" disabled={!accounts.length||available<=0} build={f=>({posting_id:posting,account_id:field(f,'account'),amount:field(f,'amount'),business_date:field(f,'date'),external_reference:field(f,'reference'),evidence_reference:field(f,'evidence'),payment_confirmed:true})}>
+ <p>Solo registra dinero que ya se devolvió al cliente por fuera de AgroDespacho. Este formulario no ordena ni ejecuta transferencias.</p><label>Cuenta utilizada<select name="account" required defaultValue=""><option value="">Seleccionar</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name} · Saldo registrado {a.balance} COP</option>)}</select></label><label>Importe devuelto<input name="amount" type="number" min="0.01" max={available} step="0.01" required/></label><label>Fecha efectiva<input name="date" type="date" min={date} max={today} defaultValue={today} required/></label><label>Referencia única del pago<input name="reference" required minLength={3} maxLength={150}/></label><label>Referencia del soporte<input name="evidence" required minLength={5} maxLength={300}/></label><label className="confirm"><input type="checkbox" required/>Confirmo que el dinero fue devuelto y existe evidencia del pago.</label></FinanceForm>
+}
+export function RefundReview({org,id,decision}:{org:string;id:string;decision:'approved'|'rejected'}){
+ return <FinanceForm org={org} action="customer_refund.review" label={decision==='approved'?'Confirmar devolución y contabilizar':'Rechazar registro'} build={f=>({id,decision,note:field(f,'note')})}><label>Justificación de revisión<textarea name="note" required minLength={5} maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Revisé el soporte, la cuenta, el beneficiario y el importe. No ejecuto una transferencia externa.</label></FinanceForm>
+}

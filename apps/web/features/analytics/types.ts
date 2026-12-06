@@ -1,0 +1,10 @@
+export type Money=number|string|null
+export type Overview={items:number;dispatches:number;incomplete_items:number;unvalued_items:number;direct_sales:Money;third_party_sales:Money;commissions:Money;approved_logistics_cost:Money;known_contribution:Money;complete_inputs_contribution:Money;shipped_kg:Money}
+export type Group={dimension_key:string;label:string|null;item_count:number;incomplete_items:number;unvalued_items:number;direct_sales:Money;third_party_sales:Money;commissions:Money;approved_logistics_cost:Money;known_contribution:Money;complete_inputs_contribution:Money;shipped_kg:Money;known_logistics_per_shipped_kg:Money}
+export type Daily={completion_date:string;item_count:number;incomplete_items:number;direct_sales:Money;commissions:Money;known_contribution:Money}
+export type DeliveryUnit={unit:string;items:number;shipped:Money;accepted:Money;rejected:Money;missing:Money;returned:Money;loss:Money;unresolved:Money;acceptance_percent:Money;known_cost_per_bag:Money}
+export type Aging={aging_bucket:string;items:number;amount:Money}
+export type Stock={product_id:string;presentation_id:string;unit:string;modality:string;lots:number;quantity:Money;available_qty:Money;kg:Money;oldest_days:number;known_stock_value:Money;unvalued_lots:number}
+export type CashDay={day_value:string;incoming:Money;outgoing:Money}
+export type Report={currency:string;today:string;from:string;to:string;dimension:string;horizon:number;overview:Overview;group_count:number;groups:Group[];daily:Daily[];delivery_units:DeliveryUnit[];aging:Aging[];stock_group_count:number;stock:Stock[];cash:{registered_balance:Money};cash_schedule:CashDay[];undated_producer_payables:Money;undated_transport_payables:Money;unposted_cash_count:number;other_currency_items:number}
+export type Price={product_id:string;presentation_id:string;market:string;price_date:string;currency_code:string;purchase_price:Money;sale_price:Money;reference_price:Money;reference_source:string|null;price_spread:Money;markup_percent:Money}

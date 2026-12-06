@@ -1,0 +1,13 @@
+'use client'
+import {MutationForm} from '../../lib/mutation-form'
+import {legacyOperation} from './legacy-actions'
+const value=(f:FormData,k:string)=>String(f.get(k)??'').trim()
+export function LegacyActivate({org,id,revision}:{org:string;id:string;revision:number}){
+ return <MutationForm org={org} action="legacy.activate" execute={legacyOperation} label="Incorporar saldos históricos" build={f=>({id,revision,note:value(f,'note')})}><label>Justificación<textarea name="note" required minLength={10} maxLength={500}/></label><p>Se crearán saldos y comprobantes de apertura en borrador, sin generar compras, ventas ni facturas. Los cobros y pagos se habilitan al contabilizar la apertura.</p><label className="confirm"><input type="checkbox" required/>Confirmo que estos saldos no están duplicados en la operación nueva.</label></MutationForm>
+}
+export function LegacySettle({org,id,kind,today,cutoff,accounts}:{org:string;id:string;kind:string;today:string;cutoff:string;accounts:{id:string;name:string}[]}){
+ return <MutationForm org={org} action="legacy.settle" execute={legacyOperation} label={kind==='receivable'?'Registrar cobro histórico':'Registrar pago histórico'} disabled={!accounts.length} build={f=>({id,account_id:value(f,'account'),amount:value(f,'amount'),business_date:value(f,'date'),reference:value(f,'reference'),note:value(f,'note')})}><label>Cuenta de caja o banco<select name="account" required defaultValue=""><option value="">Seleccionar</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>Valor<input name="amount" required inputMode="decimal" pattern="[0-9]{1,12}(\\.[0-9]{1,2})?"/></label><label>Fecha posterior a {cutoff}<input name="date" type="date" required max={today} defaultValue={today}/></label><label>Referencia del movimiento<input name="reference" required minLength={3} maxLength={150}/></label><label>Justificación<textarea name="note" required minLength={10} maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Confirmo el movimiento efectivamente realizado; no ordena una transferencia bancaria.</label></MutationForm>
+}
+export function LegacyReissue({org,sourceKind,sourceId}:{org:string;sourceKind:'legacy_opening'|'treasury';sourceId:string}){
+ return <MutationForm org={org} action="legacy.reissue" execute={legacyOperation} label="Regenerar comprobante rechazado" build={f=>({source_kind:sourceKind,source_id:sourceId,note:value(f,'note')})}><label>Justificación<textarea name="note" required minLength={10} maxLength={500}/></label><p>No se repite el movimiento de tesorería. Se conserva el comprobante rechazado.</p></MutationForm>
+}

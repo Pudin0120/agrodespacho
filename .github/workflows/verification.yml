@@ -1,0 +1,106 @@
+name: AgroDespacho verification
+on:
+  push:
+    branches: [feature/application-foundation, develop, main]
+  workflow_dispatch:
+  pull_request:
+    branches: [develop, main]
+permissions:
+  contents: read
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      # Build-only placeholder; no connection to the hosted project or secrets.
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: build-placeholder
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Field vault unit tests
+        run: node --test tests/field-vault.test.mjs
+      - name: Native report unit tests
+        env:
+          AGRO_REPORT_TEST_DIR: ${{ runner.temp }}/agro-report-fixtures
+        run: node --test tests/report-formats.test.mjs
+      - name: Independently parse synthetic report files
+        run: |
+          python3 - <<'PY'
+          import os, zipfile, xml.etree.ElementTree as ET
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"agro-report-fixtures"
+          with zipfile.ZipFile(p/"sample.xlsx") as z:
+              assert z.testzip() is None
+              for name in z.namelist():
+                  ET.fromstring(z.read(name))
+              ns={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+              sheet=ET.fromstring(z.read("xl/worksheets/sheet1.xml"))
+              assert sheet.find(".//s:f",ns) is None
+              assert sheet.find(".//s:c[@r='A2']/s:is/s:t",ns).text=="=1+1"
+              assert sheet.find(".//s:c[@r='B2']/s:is/s:t",ns).text=="1234567890123456.01"
+          PY
+          if ! command -v pdftotext >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y poppler-utils; fi
+          pdftotext "$RUNNER_TEMP/agro-report-fixtures/sample.pdf" "$RUNNER_TEMP/agro-report-fixtures/sample.txt"
+          grep -q 'Línea 92' "$RUNNER_TEMP/agro-report-fixtures/sample.txt"
+          echo 'PASS: independent ZIP, XML and PDF reader checks'
+      - name: SIPSA normalized import tests
+        run: node --test tests/sipsa-csv.test.mjs
+      - name: Market intelligence tests
+        run: node --test tests/market-intelligence.test.mjs
+      - name: Electronic scale protocol tests
+        run: node --test tests/scale-protocol.test.mjs
+      - name: WhatsApp adapter and signed webhook tests
+        run: node --test tests/whatsapp-adapter.test.mjs
+      - name: Role-aware module directory checks
+        run: node --test tests/navigation.test.mjs
+      - name: Bounded HTTP request security checks
+        run: node --test tests/bounded-body.test.mjs
+      - name: TypeScript validation
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build
+  ocr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python syntax and extraction tests
+        working-directory: workers/ocr
+        run: |
+          python -m compileall -q .
+          python -m unittest -v test_extraction test_consensus
+
+  sipsa-acquisition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate acquisition parser without network or hosted credentials
+        working-directory: workers/sipsa
+        run: |
+          python -m compileall -q .
+          python -m unittest -v test_acquire

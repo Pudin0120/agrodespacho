@@ -1,0 +1,647 @@
+{
+  "format": 1,
+  "source": "hosted-migration-history",
+  "captured_on": "2026-12-06",
+  "versions": [
+    {
+      "version": "20261130150640",
+      "name": "foundation_master_data"
+    },
+    {
+      "version": "20261130150707",
+      "name": "foundation_hardening"
+    },
+    {
+      "version": "20261130155226",
+      "name": "commercial_stock_contracts"
+    },
+    {
+      "version": "20261130155403",
+      "name": "dispatch_delivery_lifecycle"
+    },
+    {
+      "version": "20261130155543",
+      "name": "operational_read_models"
+    },
+    {
+      "version": "20261130160326",
+      "name": "transport_settlements_subledger"
+    },
+    {
+      "version": "20261130160910",
+      "name": "producer_settlement_valuation"
+    },
+    {
+      "version": "20261130160957",
+      "name": "producer_review_variable_fix"
+    },
+    {
+      "version": "20261130161110",
+      "name": "producer_finance_read_models"
+    },
+    {
+      "version": "20261130161809",
+      "name": "treasury_receivables_schema"
+    },
+    {
+      "version": "20261130161905",
+      "name": "treasury_transaction_gateway"
+    },
+    {
+      "version": "20261130162007",
+      "name": "treasury_read_models"
+    },
+    {
+      "version": "20261130162717",
+      "name": "general_ledger_schema"
+    },
+    {
+      "version": "20261130162847",
+      "name": "general_ledger_commands"
+    },
+    {
+      "version": "20261130162921",
+      "name": "ledger_period_source_guards"
+    },
+    {
+      "version": "20261130163016",
+      "name": "ledger_account_alias_fix"
+    },
+    {
+      "version": "20261130163046",
+      "name": "ledger_reporting_models"
+    },
+    {
+      "version": "20261130163857",
+      "name": "stock_corrections_and_lot_costs"
+    },
+    {
+      "version": "20261130163933",
+      "name": "managerial_inventory_profitability"
+    },
+    {
+      "version": "20261130164107",
+      "name": "stock_cost_reconciliation_rollups"
+    },
+    {
+      "version": "20261130164307",
+      "name": "stock_correction_weight_and_queue_guards"
+    },
+    {
+      "version": "20261130165555",
+      "name": "inventory_accounting_and_commission_schema"
+    },
+    {
+      "version": "20261130165635",
+      "name": "inventory_cost_posting_gateway"
+    },
+    {
+      "version": "20261130165749",
+      "name": "inventory_accounting_reports"
+    },
+    {
+      "version": "20261130170702",
+      "name": "reviewed_tax_profiles_rules_sources"
+    },
+    {
+      "version": "20261130170806",
+      "name": "fiscal_calculation_review_gateway"
+    },
+    {
+      "version": "20261130175446",
+      "name": "fiscal_obligations_subledger"
+    },
+    {
+      "version": "20261130175527",
+      "name": "fiscal_execution_accounting_gateway"
+    },
+    {
+      "version": "20261130175640",
+      "name": "fiscal_execution_read_models"
+    },
+    {
+      "version": "20261130180325",
+      "name": "business_document_preparation_schema"
+    },
+    {
+      "version": "20261130180427",
+      "name": "business_document_review_gateway"
+    },
+    {
+      "version": "20261130180551",
+      "name": "business_document_immutability_and_queries"
+    },
+    {
+      "version": "20261205044605",
+      "name": "private_evidence_vault"
+    },
+    {
+      "version": "20261205044701",
+      "name": "evidence_review_integrity_gateway"
+    },
+    {
+      "version": "20261205044738",
+      "name": "evidence_generated_column_guard"
+    },
+    {
+      "version": "20261205051403",
+      "name": "local_ocr_review_queue"
+    },
+    {
+      "version": "20261205052129",
+      "name": "field_offline_delivery_sync"
+    },
+    {
+      "version": "20261205053148",
+      "name": "management_analytics_read_models"
+    },
+    {
+      "version": "20261205053249",
+      "name": "price_revision_timestamp"
+    },
+    {
+      "version": "20261205053647",
+      "name": "daily_price_observation_gateway"
+    },
+    {
+      "version": "20261205054843",
+      "name": "tenant_administration_and_invitations"
+    },
+    {
+      "version": "20261205151632",
+      "name": "cross_module_trace_and_work_queue"
+    },
+    {
+      "version": "20261205151718",
+      "name": "trace_accounting_and_pending_sources"
+    },
+    {
+      "version": "20261205152803",
+      "name": "account_status_role_hardening"
+    },
+    {
+      "version": "20261205153837",
+      "name": "atomic_operational_catalog"
+    },
+    {
+      "version": "20261205155142",
+      "name": "catalog_lifecycle_and_revision_guards"
+    },
+    {
+      "version": "20261205155321",
+      "name": "catalog_owner_alias_fix"
+    },
+    {
+      "version": "20261205155442",
+      "name": "driver_license_revision_guard"
+    },
+    {
+      "version": "20261205160202",
+      "name": "live_session_authorization"
+    },
+    {
+      "version": "20261205163516",
+      "name": "reviewed_sipsa_reference_imports"
+    },
+    {
+      "version": "20261205163605",
+      "name": "sipsa_review_order"
+    },
+    {
+      "version": "20261205171017",
+      "name": "local_fiscal_adapter_simulation"
+    },
+    {
+      "version": "20261205180718",
+      "name": "fiscal_simulation_operational_worklist"
+    },
+    {
+      "version": "20261205180924",
+      "name": "fiscal_simulation_batch_execution"
+    },
+    {
+      "version": "20261205181207",
+      "name": "fiscal_provider_configuration_registry"
+    },
+    {
+      "version": "20261205181320",
+      "name": "fiscal_provider_capability_coverage"
+    },
+    {
+      "version": "20261205181543",
+      "name": "fiscal_provider_preflight_manifest"
+    },
+    {
+      "version": "20261205181859",
+      "name": "fiscal_adapter_routing_and_execution_guard"
+    },
+    {
+      "version": "20261205181923",
+      "name": "fiscal_batch_route_invalidation"
+    },
+    {
+      "version": "20261205182232",
+      "name": "fiscal_gateway_probe_and_normalized_responses"
+    },
+    {
+      "version": "20261205182516",
+      "name": "fiscal_incident_lifecycle"
+    },
+    {
+      "version": "20261205182648",
+      "name": "fiscal_incident_assignment_guard"
+    },
+    {
+      "version": "20261206054540",
+      "name": "enterprise_automation_rules_and_alerts"
+    },
+    {
+      "version": "20261206054609",
+      "name": "enterprise_automation_scheduler"
+    },
+    {
+      "version": "20261206055859",
+      "name": "enterprise_workflow_tasks_and_notifications"
+    },
+    {
+      "version": "20261206060559",
+      "name": "enterprise_versioned_process_templates_and_approvals"
+    },
+    {
+      "version": "20261206061023",
+      "name": "shared_command_receipt_recovery"
+    },
+    {
+      "version": "20261206061600",
+      "name": "cross_module_integrity_reconciliation"
+    },
+    {
+      "version": "20261206062116",
+      "name": "controlled_company_provisioning_and_setup_readiness"
+    },
+    {
+      "version": "20261206062703",
+      "name": "transactional_catalog_import_batches"
+    },
+    {
+      "version": "20261206062732",
+      "name": "catalog_import_digest_receipt_recovery"
+    },
+    {
+      "version": "20261206063523",
+      "name": "reviewed_legacy_opening_register_and_cash_application"
+    },
+    {
+      "version": "20261206063542",
+      "name": "opening_receipt_digest_recovery"
+    },
+    {
+      "version": "20261206063809",
+      "name": "opening_cutoff_finance_access"
+    },
+    {
+      "version": "20261206064402",
+      "name": "legacy_receivable_payable_subledger"
+    },
+    {
+      "version": "20261206145525",
+      "name": "native_inventory_opening_lots_and_cost_accounting"
+    },
+    {
+      "version": "20261206145635",
+      "name": "opening_lot_operability_read_model"
+    },
+    {
+      "version": "20261206155250",
+      "name": "atomic_quick_dispatch_composition"
+    },
+    {
+      "version": "20261206155746",
+      "name": "quick_dispatch_unloading_basis_guard"
+    },
+    {
+      "version": "20261206160105",
+      "name": "reusable_dispatch_destinations_and_route_templates"
+    },
+    {
+      "version": "20261206160433",
+      "name": "frequent_destination_visit_ranking"
+    },
+    {
+      "version": "20261206160726",
+      "name": "daily_logistics_agenda_and_resource_blocks"
+    },
+    {
+      "version": "20261206160804",
+      "name": "logistics_resource_availability_read_model"
+    },
+    {
+      "version": "20261206161445",
+      "name": "fleet_maintenance_odometer_and_technical_readiness"
+    },
+    {
+      "version": "20261206161808",
+      "name": "fleet_open_work_deactivation_guard_and_profile_audit"
+    },
+    {
+      "version": "20261206162124",
+      "name": "warehouse_whole_lot_transfers_and_physical_counts"
+    },
+    {
+      "version": "20261206162405",
+      "name": "warehouse_count_movement_snapshot"
+    },
+    {
+      "version": "20261206162451",
+      "name": "warehouse_count_remove_redundant_transfer_lookup"
+    },
+    {
+      "version": "20261206162910",
+      "name": "lot_quality_inspection_quarantine_and_review_dates"
+    },
+    {
+      "version": "20261206163544",
+      "name": "lot_genealogy_shared_capital_and_transformations"
+    },
+    {
+      "version": "20261206164825",
+      "name": "weighing_tickets_tolerances_and_independent_reconciliation"
+    },
+    {
+      "version": "20261206165215",
+      "name": "weighing_source_role_boundary_and_policy_audit"
+    },
+    {
+      "version": "20261206165502",
+      "name": "ocr_document_profiles_and_weighing_comparison"
+    },
+    {
+      "version": "20261206170103",
+      "name": "ocr_batch_queue_recovery_and_attempt_history"
+    },
+    {
+      "version": "20261206170259",
+      "name": "ocr_queue_consistent_wall_clock"
+    },
+    {
+      "version": "20261206171152",
+      "name": "protected_driver_identity_checks"
+    },
+    {
+      "version": "20261206171301",
+      "name": "identity_receipt_minimization_and_boolean_review"
+    },
+    {
+      "version": "20261206172216",
+      "name": "field_verified_photo_receipt_recovery"
+    },
+    {
+      "version": "20261206182816",
+      "name": "field_offline_dispatch_context_and_atomic_replay"
+    },
+    {
+      "version": "20261206185441",
+      "name": "reviewed_group_bank_reconciliation"
+    },
+    {
+      "version": "20261206185730",
+      "name": "atomic_bank_statement_import_batches"
+    },
+    {
+      "version": "20261206190124",
+      "name": "consolidated_financial_positions_and_reviewed_cash_plans"
+    },
+    {
+      "version": "20261206190146",
+      "name": "cash_liquidity_forecast_without_double_counting"
+    },
+    {
+      "version": "20261206190404",
+      "name": "cash_forecast_daily_curve_alias"
+    },
+    {
+      "version": "20261206190710",
+      "name": "ledger_auxiliary_reconciliation_and_close_readiness"
+    },
+    {
+      "version": "20261206190755",
+      "name": "immutable_ledger_close_snapshots_and_monthly_contribution"
+    },
+    {
+      "version": "20261206191111",
+      "name": "exclude_refunds_from_advance_application_posting_queue"
+    },
+    {
+      "version": "20261206191449",
+      "name": "factus_sandbox_authenticated_range_checks"
+    },
+    {
+      "version": "20261206191751",
+      "name": "factus_sandbox_synthetic_invoice_lifecycle"
+    },
+    {
+      "version": "20261206192011",
+      "name": "factus_nontransmission_and_unique_reference_guards"
+    },
+    {
+      "version": "20261206192926",
+      "name": "reviewed_product_tax_rules_and_invoice_breakdowns"
+    },
+    {
+      "version": "20261206193331",
+      "name": "reviewed_factus_commercial_invoice_preparation"
+    },
+    {
+      "version": "20261206193532",
+      "name": "factus_unit_mapping_json_operator_precedence"
+    },
+    {
+      "version": "20261206193956",
+      "name": "fiscal_support_and_adjustment_breakdowns"
+    },
+    {
+      "version": "20261206194037",
+      "name": "stable_fiscal_adjustment_preparation_order"
+    },
+    {
+      "version": "20261206194303",
+      "name": "sandbox_fiscal_artifact_download_audit"
+    },
+    {
+      "version": "20261206194921",
+      "name": "reviewed_sales_vat_reclassification_and_receivable_adjustments"
+    },
+    {
+      "version": "20261206195027",
+      "name": "sales_vat_reconciliation_and_review_queue"
+    },
+    {
+      "version": "20261206195555",
+      "name": "customer_credit_excess_and_reviewed_refund_payments"
+    },
+    {
+      "version": "20261206195619",
+      "name": "customer_refunds_liquidity_and_auxiliary_reconciliation"
+    },
+    {
+      "version": "20261206195923",
+      "name": "refund_review_close_guard_and_split_reporting"
+    },
+    {
+      "version": "20261206200317",
+      "name": "potato_levy_reviewed_collection_register_and_monthly_packets"
+    },
+    {
+      "version": "20261206200409",
+      "name": "potato_packet_remittance_reconciliation_and_submission_evidence"
+    },
+    {
+      "version": "20261206200712",
+      "name": "potato_configured_purchase_coverage_gate"
+    },
+    {
+      "version": "20261206201237",
+      "name": "reviewed_transport_compliance_manifest_remesa_and_completion"
+    },
+    {
+      "version": "20261206201516",
+      "name": "transport_policy_audit_and_cross_dispatch_remesa_guard"
+    },
+    {
+      "version": "20261206202806",
+      "name": "reviewed_transport_cost_reference_and_logistics_times"
+    },
+    {
+      "version": "20261206203056",
+      "name": "transport_planned_actual_variance"
+    },
+    {
+      "version": "20261206203318",
+      "name": "municipal_transport_document_scope"
+    },
+    {
+      "version": "20261206203439",
+      "name": "reviewed_rndc_contingencies_and_regularization"
+    },
+    {
+      "version": "20261206203855",
+      "name": "reviewed_direct_agro_transport_scope"
+    },
+    {
+      "version": "20261206204416",
+      "name": "electronic_scale_registry_and_atomic_capture"
+    },
+    {
+      "version": "20261206205014",
+      "name": "consented_transactional_communications_outbox"
+    },
+    {
+      "version": "20261206205120",
+      "name": "communication_live_contact_and_cancelled_requeue"
+    },
+    {
+      "version": "20261206205320",
+      "name": "whatsapp_outbox_reservation_and_attempt_fencing"
+    },
+    {
+      "version": "20261206205347",
+      "name": "communication_worker_private_scope_and_pending_attempt_guard"
+    },
+    {
+      "version": "20261206205618",
+      "name": "whatsapp_verified_status_receipts"
+    },
+    {
+      "version": "20261206210121",
+      "name": "sipsa_reviewed_acquisition_profiles_and_atomic_batches"
+    },
+    {
+      "version": "20261206210329",
+      "name": "sipsa_acquisition_publication_and_freshness_guard"
+    },
+    {
+      "version": "20261206210524",
+      "name": "sipsa_profile_json_operator_precedence"
+    },
+    {
+      "version": "20261206210646",
+      "name": "sipsa_source_revision_publication"
+    },
+    {
+      "version": "20261206211101",
+      "name": "reviewed_external_fiscal_reconciliation"
+    },
+    {
+      "version": "20261206211220",
+      "name": "fiscal_issuer_and_contingency_tracking"
+    },
+    {
+      "version": "20261206211256",
+      "name": "fiscal_transmission_evidence_and_original_references"
+    },
+    {
+      "version": "20261206211511",
+      "name": "external_fiscal_status_transmission_projection"
+    },
+    {
+      "version": "20261206211740",
+      "name": "fiscal_contingency_type_and_distinct_deadlines"
+    },
+    {
+      "version": "20261206212407",
+      "name": "authenticated_document_attestations"
+    },
+    {
+      "version": "20261206212438",
+      "name": "attestation_access_and_canonical_envelope"
+    },
+    {
+      "version": "20261206220308",
+      "name": "field_batch_receipt_reconciliation"
+    },
+    {
+      "version": "20261206221455",
+      "name": "cross_module_trace_opening_and_derived_lots"
+    },
+    {
+      "version": "20261206221537",
+      "name": "cross_module_integrity_review_extensions"
+    },
+    {
+      "version": "20261206221631",
+      "name": "cross_module_operational_followup_queue"
+    },
+    {
+      "version": "20261206221703",
+      "name": "cross_module_dispatch_evidence_summary"
+    },
+    {
+      "version": "20261206221951",
+      "name": "cross_module_fiscal_voucher_lineage"
+    },
+    {
+      "version": "20261206222014",
+      "name": "cross_module_trace_reversal_alias_fix"
+    },
+    {
+      "version": "20261206222355",
+      "name": "security_performance_fk_and_attestation_policy"
+    },
+    {
+      "version": "20261206222435",
+      "name": "tenant_operational_health_snapshot"
+    },
+    {
+      "version": "20261206225907",
+      "name": "audit_guard_catalog_and_price_writes"
+    },
+    {
+      "version": "20261206225943",
+      "name": "audit_live_mfa_and_price_membership"
+    },
+    {
+      "version": "20261206230642",
+      "name": "audit_financial_commands_recheck_after_lock"
+    }
+  ]
+}

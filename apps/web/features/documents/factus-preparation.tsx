@@ -1,0 +1,21 @@
+'use client'
+import {useState} from 'react'
+import {FinanceForm} from '../finance/forms'
+type Provider={id:string;display_name:string;revision:number}
+const field=(f:FormData,k:string)=>String(f.get(k)??'').trim()
+const unitChoices:Record<string,[string,string][]>={
+ bag:[['BG','Bolsa'],['94','Unidad de presentación (bulto)']],crate:[['CR','Caja'],['94','Unidad de presentación (canastilla)']],unit:[['94','Unidad']],kg:[['KGM','Kilogramo']],tonne:[['TNE','Tonelada métrica']]
+}
+export function FactusPreparationForm({org,calculation,providers,units}:{org:string;calculation:string;providers:Provider[];units:string[]}){
+ const [selected,setSelected]=useState(''),provider=providers.find(p=>p.id===selected)
+ return <FinanceForm org={org} action="factus_prepare.create" label="Preparar representación interna Factus v2" disabled={!provider||!units.length||units.some(u=>!unitChoices[u])} build={f=>({calculation_id:calculation,provider_id:selected,provider_revision:provider?.revision,mapping:{municipality_code:field(f,'municipality'),tribute_code:field(f,'tribute'),responsibilities:f.getAll('responsibilities').map(String),payment_form:field(f,'form'),payment_method_code:field(f,'method'),unit_mapping:Object.fromEntries(units.map(u=>[u,field(f,'unit_'+u)])),no_other_taxes_confirmed:true}})}>
+ <p>Los datos de identificación y el nombre se toman del documento comercial y se comparan con el tercero vigente. Los códigos seleccionados deben verificarse con el RUT, las tablas del proveedor y el acuerdo de venta. No se envían datos a Factus.</p>
+ <div className="op-grid"><label>Proveedor sandbox revisado<select required value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Seleccionar</option>{providers.map(p=><option key={p.id} value={p.id}>{p.display_name} · v{p.revision}</option>)}</select></label><label>Código DANE del municipio<input name="municipality" required inputMode="numeric" pattern="[0-9]{5}" maxLength={5}/></label><label>Tributo del adquirente<select name="tribute" required defaultValue=""><option value="">Seleccionar</option><option value="01">IVA (01)</option><option value="ZZ">No aplica (ZZ)</option></select></label><label>Forma de pago acordada<select name="form" required defaultValue=""><option value="">Seleccionar</option><option value="1">Contado</option><option value="2">Crédito</option></select></label><label>Medio de pago acordado<select name="method" required defaultValue=""><option value="">Seleccionar</option><option value="10">Efectivo</option><option value="42">Consignación</option><option value="ZZZ">Otro</option></select></label></div>
+ <fieldset><legend>Responsabilidades fiscales según RUT</legend>{['O-13','O-15','O-23','O-47','R-99-PN'].map(code=><label className="confirm" key={code}><input type="checkbox" name="responsibilities" value={code}/>{code}</label>)}</fieldset>
+ <fieldset><legend>Unidad fiscal por presentación</legend>{units.map(u=><label key={u}>{u}<select name={'unit_'+u} required defaultValue=""><option value="">Seleccionar unidad</option>{(unitChoices[u]??[]).map(([code,l])=><option key={code} value={code}>{code} · {l}</option>)}</select></label>)}</fieldset>
+ <p>Se bloquean cantidades, precios o impuestos cuyo redondeo no reproduce exactamente los totales comerciales. Aún faltan la verificación del emisor, el rango, la contabilización fiscal y la validación externa.</p><label className="confirm"><input type="checkbox" required/>Confirmo los códigos seleccionados, los términos pactados y que no hay otros impuestos o autorretenciones por incluir en esta preparación.</label>
+ </FinanceForm>
+}
+export function FactusPreparationReview({org,id,decision}:{org:string;id:string;decision:'approved'|'rejected'|'cancelled'}){
+ return <FinanceForm org={org} action={decision==='cancelled'?'factus_prepare.cancel':'factus_prepare.review'} label={decision==='approved'?'Aprobar representación interna':decision==='rejected'?'Rechazar preparación':'Cancelar preparación'} build={f=>({id,...(decision==='cancelled'?{}:{decision}),note:field(f,'note')})}><label>Justificación<textarea name="note" required minLength={5} maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Confirmo la revisión; no autorizo transmisión fiscal.</label></FinanceForm>
+}

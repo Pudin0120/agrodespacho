@@ -1,0 +1,54 @@
+import Link from 'next/link'
+import {redirect} from 'next/navigation'
+import {supabase} from '../../../lib/supabase'
+import {DestinationForm,RouteForm,RouteFromTrip,ArchiveRouteRecord,type Destination,type Route,type RouteStop} from '../../../features/operations/route-forms'
+import type {Branch,Party} from '../../../features/operations/types'
+import '../operations.css'
+export const dynamic='force-dynamic'
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export default async function Routes({searchParams}:{searchParams:Promise<{org?:string;tab?:string;id?:string;state?:string;page?:string}>}){
+ const params=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()
+ if(!user)redirect('/')
+ const {data:members,error:memberError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','logistics'])
+ if(memberError)return <main className="workspace"><p role="alert">No se pudieron verificar los permisos.</p></main>
+ const member=members?.find(m=>m.organization_id===params.org)||(!params.org?members?.[0]:undefined)
+ if(!member)redirect('/')
+ const org=member.organization_id,tab=params.tab==='destinations'||params.tab==='history'?params.tab:'routes',state=params.state==='archived'?'archived':'active',id=params.id&&uuid.test(params.id)?params.id:''
+ const n=Number(params.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=25
+ const href=(t=tab,s=state,p=1,detail='')=>'/operations/routes?'+new URLSearchParams({org,tab:t,state:s,page:String(p),...(detail?{id:detail}:{})})
+ const empty=Promise.resolve({data:[],error:null,count:0})
+ const [branches,parties,roles,destinations,routes,options,history,selectedRoute,selectedDestination]=await Promise.all([
+ client.from('branches').select('id,name,municipality').eq('organization_id',org).eq('active',true).order('name').limit(500),
+ client.from('parties').select('id,display_name').eq('organization_id',org).eq('active',true).order('display_name').limit(1000),
+ client.from('party_roles').select('party_id').eq('organization_id',org).eq('role','customer').limit(2000),
+ tab==='destinations'?client.from('dispatch_destination_status').select('*',{count:'exact'}).eq('organization_id',org).eq('active',state==='active').order('label').order('id').range((page-1)*size,page*size-1):empty,
+ tab==='routes'?client.from('dispatch_route_status').select('*',{count:'exact'}).eq('organization_id',org).eq('active',state==='active').order('name').order('id').range((page-1)*size,page*size-1):empty,
+ client.from('dispatch_destination_usage').select('*').eq('organization_id',org).order('completed_visits_90d',{ascending:false}).order('label').order('id').limit(1000),
+ tab==='history'?client.from('dispatches').select('id,reference,scheduled_date,vehicle_plate_snapshot,status',{count:'exact'}).eq('organization_id',org).in('status',['reserved','in_transit','delivered','delivered_with_exceptions']).order('scheduled_date',{ascending:false}).order('id').range((page-1)*size,page*size-1):empty,
+ tab==='routes'&&id?client.from('dispatch_route_status').select('*').eq('organization_id',org).eq('id',id).maybeSingle():Promise.resolve({data:null,error:null}),
+ tab==='destinations'&&id?client.from('dispatch_destination_status').select('*').eq('organization_id',org).eq('id',id).maybeSingle():Promise.resolve({data:null,error:null})
+ ])
+ const route=selectedRoute.data as Route|null,dest=selectedDestination.data as Destination|null
+ const detail=route?await client.from('dispatch_route_stops').select('route_id,sequence_no,destination_id').eq('organization_id',org).eq('route_id',route.id).order('sequence_no'):await empty
+ const routeStops=(detail.data??[]) as RouteStop[],destIds=routeStops.map(s=>s.destination_id)
+ const selectedStops=destIds.length?await client.from('dispatch_destination_status').select('*').eq('organization_id',org).in('id',destIds):await empty
+ const stopMap=new Map(((selectedStops.data??[]) as Destination[]).map(d=>[d.id,d]))
+ const customers=(parties.data??[]).filter(p=>(roles.data??[]).some(r=>r.party_id===p.id)) as Party[]
+ const errors=[branches,parties,roles,destinations,routes,options,history,selectedRoute,selectedDestination,detail,selectedStops].some(r=>r.error)
+ const count=(tab==='routes'?routes.count:tab==='destinations'?destinations.count:history.count)??0
+ return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>ITINERARIOS REUTILIZABLES</small><nav><Link href={'/operations/quick?'+new URLSearchParams({org})}>Despacho rápido</Link><Link href={href('routes','active')}>Rutas frecuentes</Link><Link href={href('destinations','active')}>Destinos y contactos</Link><Link href={href('history','active')}>Reutilizar viajes</Link><Link href={'/operations?'+new URLSearchParams({org,tab:'dispatch'})}>Control de despachos</Link></nav></aside><main className="workspace"><header><div><h1>{tab==='routes'?'Rutas frecuentes':tab==='destinations'?'Destinos y contactos':'Reutilización de viajes'}</h1><p>Planificación de itinerarios sin duplicar operaciones comerciales.</p></div><Link href={href(tab,state,page,id)}>Actualizar</Link></header>
+ {errors?<section className="panel"><p role="alert">No se pudieron verificar los catálogos. Registro deshabilitado.</p></section>:<>
+ {tab==='destinations'&&<section className="panel"><h2>Registrar destino</h2><DestinationForm org={org} customers={customers}/></section>}
+ {tab==='routes'&&<section className="panel"><h2>Nueva plantilla</h2><RouteForm org={org} branches={(branches.data??[]) as Branch[]} destinations={(options.data??[]) as Destination[]}/>{!options.data?.length&&<Link href={href('destinations','active')}>Registrar un destino primero</Link>}</section>}
+ <section className="panel"><h2>{tab==='history'?'Viajes reutilizables':state==='active'?'Registros activos':'Registros archivados'} ({count})</h2>{tab!=='history'&&<nav className="op-buttons"><Link href={href(tab,'active')}>Activos</Link><Link href={href(tab,'archived')}>Archivados</Link></nav>}
+ {tab==='routes'&&((routes.data??[]) as Route[]).map(r=><div className="op-record" key={r.id}><strong>{r.name}</strong><p>{r.branch_name??'Sucursal no disponible'} · {r.stop_count} paradas · {r.usable?'Disponible':'No utilizable'}</p><div className="op-buttons"><Link href={href(tab,state,page,r.id)}>Consultar y editar</Link>{r.usable&&<Link href={'/operations/quick?'+new URLSearchParams({org,route:r.id})}>Usar en nuevo despacho</Link>}</div></div>)}
+ {tab==='destinations'&&((destinations.data??[]) as Destination[]).map(d=><div className="op-record" key={d.id}><strong>{d.label} · {d.customer_name}</strong><p>{d.destination} · {d.contact_name} · {d.usable?'Disponible':'No utilizable'}</p><Link href={href(tab,state,page,d.id)}>Consultar y editar</Link></div>)}
+ {tab==='history'&&(history.data??[]).map(t=><details className="op-record" key={t.id}><summary>{t.reference??t.id.slice(0,8)} · {t.vehicle_plate_snapshot} · {t.scheduled_date} · {t.status}</summary><RouteFromTrip org={org} dispatchId={t.id}/></details>)}
+ {count===0&&<p>No hay registros en esta consulta.</p>}<div className="op-buttons">{page>1&&<Link href={href(tab,state,page-1)}>Anterior</Link>}<span>Página {page}</span>{page*size<count&&<Link href={href(tab,state,page+1)}>Siguiente</Link>}</div></section>
+ {dest&&<section className="panel" key={dest.id+':'+dest.revision}><h2>{dest.label}</h2><p>{dest.destination} · {dest.contact_name} · {dest.contact_phone}</p>{dest.active&&<><DestinationForm org={org} destination={dest} customers={customers}/><details><summary>Archivar destino</summary><ArchiveRouteRecord org={org} id={dest.id} revision={dest.revision} kind="destination"/></details></>}</section>}
+ {route&&<section className="panel" key={route.id+':'+route.revision}><h2>{route.name}</h2><p>{route.description??'Sin descripción'} · versión {route.revision}</p>{route.source_dispatch_id&&<p>Viaje de origen: <Link href={'/operations/quick?'+new URLSearchParams({org,id:route.source_dispatch_id})}>Consultar</Link></p>}
+ <h3>Orden actual de paradas</h3>{routeStops.map(s=>{const d=stopMap.get(s.destination_id);return <div className="op-record" key={s.sequence_no}><strong>{s.sequence_no}. {d?.label??'Destino no disponible'}</strong><p>{d?.destination} · {d?.customer_name} · {d?.usable?'Disponible':'No utilizable'}</p></div>})}
+ {route.active&&<><RouteForm org={org} route={route} initial={destIds} branches={(branches.data??[]) as Branch[]} destinations={(options.data??[]) as Destination[]}/><details><summary>Archivar plantilla</summary><ArchiveRouteRecord org={org} id={route.id} revision={route.revision} kind="route"/></details></>}{route.usable&&<Link href={'/operations/quick?'+new URLSearchParams({org,route:route.id})}>Preparar despacho con esta ruta</Link>}</section>}
+ </>}
+ </main></div>
+}

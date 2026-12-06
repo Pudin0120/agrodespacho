@@ -1,0 +1,26 @@
+*{box-sizing:border-box}html{color-scheme:light dark}body{margin:0;background:#f3f5f1;color:#172b22;font:16px system-ui,sans-serif;line-height:1.5}header{display:flex;align-items:center;gap:12px;background:#174c37;color:white;padding:16px 18px;flex-wrap:wrap}header h1{font-size:1.15rem;margin:0}header p{font-size:.85rem;margin:0}header span{margin-left:auto;font-size:.83rem}main{max-width:760px;margin:auto;padding:16px}section,article{background:white;border:1px solid #dce5dd;border-radius:12px;padding:16px;margin:12px 0}article{background:#f8faf7}h2{font-size:1.15rem}h3{font-size:1rem;margin:.2rem 0}label{display:block;margin:10px 0}input,textarea{display:block;width:100%;font:inherit;border:1px solid #aabcb0;border-radius:7px;padding:10px;margin-top:4px;color:inherit;background:transparent}button,a{font:inherit}button{border:0;background:#174c37;color:white;padding:12px 15px;min-height:44px;border-radius:8px;font-weight:600;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}.secondary{background:#dce8de;color:#174c37}.danger{background:#9a382d;color:white}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.muted,small{color:#53665a}p{overflow-wrap:anywhere}#status:not(:empty){padding:12px;background:#fff2d7;border-radius:7px}footer{max-width:760px;margin:auto;padding:16px;font-size:.85rem}a{color:#174c37}[hidden]{display:none!important}@media(prefers-color-scheme:dark){body{background:#17231c;color:#e4eee5}section,article{background:#203129;border-color:#466052}a{color:#afe7bf}.muted,small{color:#b4c9ba}#status:not(:empty){background:#4d3b1f}}
+input[type=checkbox]{display:inline-block;width:1.15rem;height:1.15rem;margin-right:8px;vertical-align:middle;}
+
+select{display:block;width:100%;font:inherit;border:1px solid #aabcb0;border-radius:7px;padding:10px;margin-top:4px;color:inherit;background:transparent}select option{color:CanvasText;background:Canvas}input[type=file]{max-width:100%;padding:8px}
+
+/* Align field controls with the shared ERP visual vocabulary. */
+:root{--field-bg:#f3f6f5;--field-panel:#fff;--field-text:#172b25;--field-line:#d6e1dc;--field-surface:#e8efeb;--field-accent:#186348;--field-focus:#a96c08}
+@media(prefers-color-scheme:dark){:root{--field-bg:#121e1b;--field-panel:#1b2b25;--field-text:#e8f1ec;--field-line:#3b5147;--field-surface:#263c33;--field-accent:#9cdbb5;--field-focus:#ffd07e}}
+body{background:var(--field-bg);color:var(--field-text);font-size:15px}
+header{background:#133c30;padding:max(16px,env(safe-area-inset-top)) 18px 16px}
+header h1{font-weight:750;letter-spacing:-.015em}
+main,footer{max-width:880px;padding-inline:clamp(12px,3vw,24px)}
+section,article{background:var(--field-panel);border-color:var(--field-line)}
+article{background:var(--field-bg)}
+#workspace{border:0;background:transparent;padding:0}
+#syncCenter{border:1px solid var(--field-line);background:var(--field-panel)}
+#syncCenter h2{margin-top:0}
+#syncCenter details{margin-top:16px;border-top:1px solid var(--field-line);padding-top:12px}
+#syncCenter summary{cursor:pointer;font-weight:650}
+#offlineReady:not(:empty){border:1px solid var(--field-line);border-radius:9px;padding:12px;background:var(--field-surface)}
+input:not([type=checkbox]),select,textarea{min-height:44px;background:var(--field-bg);border-color:var(--field-line)}
+button.secondary{background:var(--field-surface);color:var(--field-text);border:1px solid var(--field-line)}
+:focus-visible{outline:3px solid var(--field-focus);outline-offset:3px}
+a{color:var(--field-accent);text-underline-offset:3px}
+@media(max-width:480px){header span{margin-left:0;flex-basis:100%}.actions button{flex:1 1 auto}button{max-width:100%;overflow-wrap:anywhere}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

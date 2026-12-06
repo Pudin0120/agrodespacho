@@ -1,0 +1,133 @@
+name: AgroDespacho local integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/application-foundation, develop, main]
+    paths:
+      - '.github/workflows/**'
+      - 'supabase/**'
+      - 'apps/web/**'
+      - 'scripts/**'
+      - 'release/**'
+      - 'package-lock.json'
+      - 'package.json'
+  pull_request:
+    branches: [develop, main]
+permissions:
+  contents: read
+concurrency:
+  group: agro-local-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TZ: America/Bogota
+      AGRODESPACHO_APP_ORIGIN: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify migration baseline
+        run: node scripts/check-migrations.mjs
+      - name: Start disposable Supabase
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx supabase --version
+          npx supabase start --help
+          npx supabase start
+      - name: Replay every SQL suite against a clean local stack
+        run: |
+          set -euo pipefail
+          container=supabase_db_agrodespacho
+          docker exec "$container" pg_isready -U postgres
+          failed=0
+          total=0
+          for file in supabase/tests/*.sql; do
+            total=$((total+1))
+            echo "Suite: $file"
+            if ! { echo "SET timezone = 'America/Bogota';"; cat "$file"; } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1; then
+              failed=$((failed+1))
+              echo "::error file=$file::SQL suite failed"
+            fi
+          done
+          echo "SQL suites: $total; failures: $failed" >> "$GITHUB_STEP_SUMMARY"
+          test "$total" -gt 0 && test "$failed" -eq 0
+      - name: Prepare local-only test credentials
+        run: |
+          set -euo pipefail
+          npx supabase status --help
+          npx supabase status -o json > "$RUNNER_TEMP/local-status.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const j=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/local-status.json','utf8'))
+          const url=j.API_URL, key=j.PUBLISHABLE_KEY??j.ANON_KEY, secret=j.SERVICE_ROLE_KEY??j.SECRET_KEY
+          if(url!=='http://127.0.0.1:54321'||!key||!secret)throw Error('Refusing nonlocal test target')
+          for(const v of [key,secret])console.log('::add-mask::'+v)
+          fs.appendFileSync(process.env.GITHUB_ENV,'NEXT_PUBLIC_SUPABASE_URL='+url+'\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY='+key+'\nSUPABASE_EVIDENCE_SERVER_KEY='+secret+'\n')
+          NODE
+      - name: Install frontend and run production server
+        working-directory: apps/web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm run start > "$RUNNER_TEMP/agro-web.log" 2>&1 &
+          for n in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Authenticated local HTTP end-to-end test
+        env:
+          AGRO_RECOVERY_FIXTURE: synthetic-ci
+        working-directory: apps/web
+        run: node tests/local-http-e2e.mjs
+      - name: Capture and verify encrypted synthetic backup
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          umask 077
+          dir="$RUNNER_TEMP/agro-recovery"
+          mkdir -m 700 "$dir"
+          age-keygen -o "$dir/identity.key" 2>/dev/null
+          recipient="$(age-keygen -y "$dir/identity.key")"
+          python3 scripts/recovery.py backup --quiesced --recipient "$recipient" --output "$dir/snapshot.age"
+          python3 scripts/recovery.py verify --archive "$dir/snapshot.age" --identity "$dir/identity.key"
+          age-keygen -o "$dir/wrong.key" 2>/dev/null
+          if python3 scripts/recovery.py verify --archive "$dir/snapshot.age" --identity "$dir/wrong.key"; then exit 1; fi
+          cp "$dir/snapshot.age" "$dir/tampered.age"
+          truncate -s -32 "$dir/tampered.age"
+          if python3 scripts/recovery.py verify --archive "$dir/tampered.age" --identity "$dir/identity.key"; then exit 1; fi
+          echo 'PASS: wrong identity and truncated archive rejected'
+      - name: Recreate empty disposable stack for recovery drill
+        run: |
+          set -euo pipefail
+          test "$CI" = true
+          test "$GITHUB_ACTIONS" = true
+          npx supabase stop --help
+          npx supabase stop --no-backup
+          npx supabase start
+      - name: Restore only to fresh isolated local stack
+        env:
+          AGRO_RESTORE_DRILL: fresh-local-ci
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agro-recovery"
+          python3 scripts/recovery.py restore-drill --archive "$dir/snapshot.age" --identity "$dir/identity.key"
+          if python3 scripts/recovery.py restore-drill --archive "$dir/snapshot.age" --identity "$dir/identity.key"; then exit 1; fi
+          echo 'PASS: nonempty target refused'
+      - name: Verify restored authentication and storage authorization
+        working-directory: apps/web
+        run: node tests/recovery-probe.mjs
+      - name: Remove temporary test backup and keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/agro-recovery" "$RUNNER_TEMP/agro-recovery-probe.json"
+      - name: Stop disposable stack
+        if: always()
+        run: npx supabase stop --help && npx supabase stop
