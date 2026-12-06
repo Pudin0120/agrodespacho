@@ -85,18 +85,54 @@ LABELS = {
     "reference": r"referencia\s*:\s*(.{1,160})",
 }
 
-def extract(lines):
+# Additional fields require a known document category. Keep the original
+# generic labels for backward-compatible extraction of existing documents.
+EXTRA_LABELS = {
+    "gross_kg": r"peso bruto(?:\s*\(?kg\)?)?\s*:\s*([0-9][0-9., ]*)\s*(?:kg)?",
+    "tare_kg": r"(?:peso tara|tara)(?:\s*\(?kg\)?)?\s*:\s*([0-9][0-9., ]*)\s*(?:kg)?",
+    "net_kg": r"peso neto(?:\s*\(?kg\)?)?\s*:\s*([0-9][0-9., ]*)\s*(?:kg)?",
+    "scale_name": r"(?:bascula|identificacion de bascula)\s*:\s*(.{1,160})",
+    "ticket_reference": r"(?:ticket|tiquete|comprobante de pesaje)(?:\s+(?:n(?:o|ro)?\.?|numero))?\s*:\s*(.{1,160})",
+    "subtotal_amount": r"subtotal\s*:\s*\$?\s*([0-9][0-9., ]*)",
+    "tax_amount": r"(?:total impuestos|iva|valor iva)\s*:\s*\$?\s*([0-9][0-9., ]*)",
+    "discount_amount": r"(?:descuento|total descuentos)\s*:\s*\$?\s*([0-9][0-9., ]*)",
+    "freight_amount": r"(?:flete|valor flete|valor del flete)\s*:\s*\$?\s*([0-9][0-9., ]*)",
+    "unloading_amount": r"(?:valor descargue|costo descargue|valor de descargue)\s*:\s*\$?\s*([0-9][0-9., ]*)",
+    "transport_reference": r"(?:remesa|manifiesto|orden de transporte)(?:\s+(?:n(?:o|ro)?\.?|numero))?\s*:\s*(.{1,160})",
+}
+WEIGHING_FIELDS = ("gross_kg", "tare_kg", "net_kg", "scale_name", "ticket_reference")
+INVOICE_FIELDS = ("subtotal_amount", "tax_amount", "discount_amount", "freight_amount", "unloading_amount")
+TRANSPORT_FIELDS = ("transport_reference", "freight_amount", "unloading_amount")
+MONEY_FIELDS = {"unit_price", "total_amount", *INVOICE_FIELDS}
+NUMBER_FIELDS = {"quantity", "weight_kg", "gross_kg", "tare_kg", "net_kg", *MONEY_FIELDS}
+
+def profile_labels(category):
+    labels = dict(LABELS)
+    extras = set()
+    if category in ("lot_receipt", "dispatch_photo", "delivery_proof", "unloading_proof"):
+        extras.update(WEIGHING_FIELDS)
+        # Avoid duplicate net and generic weight proposals from a single label.
+        labels["weight_kg"] = r"peso\s*(?:\(?kg\)?|kilogramos)\s*:\s*([0-9][0-9., ]*)"
+    if category == "invoice_original":
+        extras.update(INVOICE_FIELDS)
+    if category in ("dispatch_photo", "delivery_proof", "unloading_proof"):
+        extras.update(TRANSPORT_FIELDS)
+    labels.update((key, EXTRA_LABELS[key]) for key in EXTRA_LABELS if key in extras)
+    return labels
+
+def extract(lines, category=None):
     candidates = defaultdict(list)
     warnings = []
+    labels = profile_labels(category)
     for original, confidence, _ in lines:
         normalized = fold(original)
-        for key, pattern in LABELS.items():
+        for key, pattern in labels.items():
             match = re.fullmatch(pattern, normalized.strip(), re.I)
             if not match:
                 continue
             value = match.group(1).strip()
-            if key in ("quantity", "weight_kg", "unit_price", "total_amount"):
-                value = decimal_value(value, key in ("unit_price", "total_amount"))
+            if key in NUMBER_FIELDS:
+                value = decimal_value(value, key in MONEY_FIELDS)
             elif key == "document_date":
                 value = date_value(value)
             elif key in ("document_number", "plate"):
@@ -119,6 +155,19 @@ def extract(lines):
         q, u, t = (Decimal(proposals[k]["value"]) for k in ("quantity", "unit_price", "total_amount"))
         if abs(q*u-t) > Decimal("0.01"):
             warnings.append("Cantidad por precio no coincide con total; revisar descuentos e impuestos.")
+    # Explicit arithmetic checks are warnings, not invented values.
+    weights = {key: Decimal(proposals[key]["value"]) for key in ("gross_kg", "tare_kg", "net_kg") if key in proposals}
+    if ("gross_kg" in weights and (weights["gross_kg"] <= 0
+            or weights.get("tare_kg", 0) > weights["gross_kg"]
+            or weights.get("net_kg", 0) > weights["gross_kg"])):
+        warnings.append("Peso bruto, tara o neto incompatibles; revisar comprobante.")
+    if len(weights) == 3 and weights["gross_kg"] - weights["tare_kg"] != weights["net_kg"]:
+        warnings.append("Peso bruto menos tara no coincide con neto.")
+    if all(k in proposals for k in ("subtotal_amount", "tax_amount", "discount_amount", "total_amount")):
+        subtotal, tax, discount, total = (Decimal(proposals[k]["value"]) for k in
+                                         ("subtotal_amount", "tax_amount", "discount_amount", "total_amount"))
+        if subtotal + tax - discount != total:
+            warnings.append("Subtotal más impuestos menos descuentos no coincide con total; verificar otros cargos.")
     if not proposals:
         warnings.append("Sin campos inequívocos; requiere transcripción humana.")
     if any(p["confidence"] < 80 for p in proposals.values()):
