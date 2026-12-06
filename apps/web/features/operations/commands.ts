@@ -4,6 +4,8 @@ export type CommandResult=MutationResult
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
 for(const action of ['dispatch.quick','dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+const scheduleActions=new Set(['schedule.block','schedule.release','schedule.reschedule'])
+for(const a of scheduleActions)roles[a]=['owner','admin','logistics']
 const routeActions=new Set(['destination.create','destination.edit','destination.archive','route.create','route.from_dispatch','route.edit','route.archive'])
 for(const a of routeActions)roles[a]=['owner','admin','logistics']
 const maintenanceActions=new Set(['party.edit','party.status','driver.status','vehicle.edit','presentation.status'])
@@ -21,6 +23,15 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'dispatch resource blocked':'El conductor o vehículo tiene un bloqueo para esa fecha.',
+ 'dispatch resource schedule conflict':'El conductor o vehículo ya tiene un viaje incompatible.',
+ 'dispatch departure before scheduled date':'No puedes confirmar una salida antes de la fecha programada. Reprograma primero.',
+ 'resource has scheduled dispatch':'El recurso tiene un viaje reservado o en tránsito. Resuelve el conflicto antes de bloquearlo.',
+ 'overlapping resource block':'El período coincide con otro bloqueo activo.',
+ 'schedule revision changed':'La programación cambió. Actualiza la página.',
+ 'schedule date unchanged':'Selecciona una fecha diferente.',
+ 'invalid block dates':'El bloqueo debe estar entre hoy y los próximos 365 días.',
+ 'invalid schedule date':'Selecciona una fecha entre hoy y los próximos 90 días.',
  'destination revision changed':'El destino cambió o está archivado. Actualiza la página.',
  'destination customer immutable':'No se puede cambiar el cliente de un destino; registra uno nuevo.',
  'route revision changed':'La ruta cambió o está archivada. Actualiza la página.',
@@ -83,7 +94,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
  return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
- invoke:(client,p)=>routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ invoke:(client,p)=>scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
  classify:error=>{
  const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
  if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
@@ -91,5 +102,5 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
  if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
  return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
- },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
 }
