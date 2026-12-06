@@ -85,6 +85,9 @@ begin
  if not exists(select 1 from public.inventory_ledger_sources where dispatch_item_id=item and lot_id=merged and amount=20000) then raise exception 'incorrect merged cost';end if;
  if (select sum(on_hand_qty) from public.stock_lots where organization_id=org)<>5 or (select sum(stock_value) from public.lot_valuation where organization_id=org)<>50000 or exists(select 1 from public.integrity_findings where organization_id=org) then raise exception 'remaining inventory integrity mismatch';end if;
  if (select count(*) from public.lot_transformations where organization_id=org)<>3 or (select count(*) from public.lot_transformation_inputs where organization_id=org)<>4 then raise exception 'genealogy missing';end if;
+ r:=public.dispatch_integration_summary(org,trip);
+ if r->'trace'->>'item_count'<>'1' or r->'trace'->>'trace_item_count'<>'1' or r->'trace'->'items'->0->>'lot_origin'<>'derived' or r->'trace'->'items'->0->>'lot_id'<>merged::text or r->'trace'->'items'->0->>'root_lot_id'<>lot_key::text or r->'trace'->'items'->0->>'opening_batch_id'<>batch_key::text or r->'trace'->'items'->0->>'purchase_id' is not null then raise exception 'opening/derived dispatch trace mismatch';end if;
+ if jsonb_array_length(r->'trace'->'receivables')<0 then raise exception 'receivable omitted from trace';end if;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
  if exists(select 1 from public.lot_transformations where organization_id=org) or exists(select 1 from public.lot_transformation_status where organization_id=org) then raise exception 'tenant leak';end if;
 end $check$;
