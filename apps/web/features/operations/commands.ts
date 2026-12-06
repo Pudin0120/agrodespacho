@@ -1,8 +1,6 @@
 'use server'
-import { revalidatePath } from 'next/cache'
-import { supabase } from '../../lib/supabase'
-export type CommandResult={ok:true;id:string}|{ok:false;message:string;retryable:boolean}
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import {executeMutation,type MutationResult} from '../../lib/command-execution'
+export type CommandResult=MutationResult
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
 for(const action of ['dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
@@ -70,31 +68,16 @@ const messages:Record<string,string>={
  'idempotency key conflict':'La solicitud ya existe con información diferente.'
 }
 export async function runOperation(org:string,req:string,act:string,payload:Record<string,unknown>):Promise<CommandResult>{
- if(!uuid.test(org)||!uuid.test(req)||!payload||Array.isArray(payload)||typeof payload!=='object'||JSON.stringify(payload).length>240000) return {ok:false,message:'Solicitud inválida.',retryable:false}
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
- try{
-  const client=await supabase()
-  const {data:{user},error:authError}=await client.auth.getUser()
-  if(authError||!user)return {ok:false,message:'Sesión no válida. Ingresa nuevamente.',retryable:false}
-  const {data:member,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
-  if(membershipError)return {ok:false,message:'No fue posible verificar los permisos.',retryable:true}
-  if(!member||!allowed.includes(member.role))return {ok:false,message:'No tienes permiso para esta operación.',retryable:false}
-  const {data,error}=sipsaActions.has(act)?await client.rpc('sipsa_command',{org,req,act,p:payload}):maintenanceActions.has(act)?await client.rpc('catalog_maintain',{org,req,act,p:payload}):catalogActions.has(act)?await client.rpc('catalog_command',{org,req,act,p:payload}):act==='price.record'?await client.rpc('price_record',{org,req,p:payload}):await client.rpc('execute_operation',{org,req,act,p:payload})
-  if(error){
-   if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
-   if(error.code==='23505')return {ok:false,message:messages[error.message]||'Registro duplicado o conductor/vehículo ya asignado.',retryable:false}
-   if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
-   if(['23514','23502','22P02','22023','P0001'].includes(error.code))return {ok:false,message:messages[error.message]||'Los datos no cumplen las reglas de esta operación.',retryable:false}
-   return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
-  }
-  if(!data||typeof data.id!=='string')return {ok:false,message:'Respuesta no confirmada. Reintenta con los mismos datos.',retryable:true}
-  revalidatePath('/operations')
-  revalidatePath('/operations/prices')
-  revalidatePath('/operations/sipsa')
-  revalidatePath('/operations/catalog')
-  revalidatePath('/analytics')
-  revalidatePath('/')
-  return {ok:true,id:data.id}
- }catch{return {ok:false,message:'Error de conexión. Reintenta con los mismos datos.',retryable:true}}
+ return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
+ invoke:(client,p)=>sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ classify:error=>{
+ const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
+ if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
+ if(error.code==='23505')return {ok:false,message:message||'Registro duplicado o conductor/vehículo ya asignado.',retryable:false}
+ if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
+ if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
+ return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
 }
