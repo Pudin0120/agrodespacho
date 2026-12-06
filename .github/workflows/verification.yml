@@ -65,6 +65,8 @@ jobs:
         run: node --test tests/whatsapp-adapter.test.mjs
       - name: Role-aware module directory checks
         run: node --test tests/navigation.test.mjs
+      - name: Bounded HTTP request security checks
+        run: node --test tests/bounded-body.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
