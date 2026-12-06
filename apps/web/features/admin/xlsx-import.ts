@@ -52,7 +52,7 @@ class Archive{
   if(e.method===0){chunks.push(compressed);size=compressed.length}
   else{
    if(typeof DecompressionStream==='undefined')throw Error('Este navegador no admite lectura XLSX. Exporta la hoja como CSV.')
-   const reader=new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
+   const reader=new Blob([compressed.buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
    try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>e.size||size>MAX_XML)throw Error('Descompresión excede el límite declarado.');chunks.push(value)}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
   }
   if(size!==e.size)throw Error('Tamaño descomprimido incorrecto.')
