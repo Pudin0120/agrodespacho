@@ -132,6 +132,7 @@ export async function saveVault(vault,next,beforeSave=async()=>{}){
   const state=validateState(next);
   await beforeSave(state);
   const raw=await seal(vault.key,vault.salt,state);
+  if(raw.length>1000000)throw Error('El catálogo y los borradores superan el límite del espacio cifrado. Conserva los datos anteriores.');
   localStorage.setItem(KEY,raw);vault.raw=raw;vault.state=state;
  });
 }
