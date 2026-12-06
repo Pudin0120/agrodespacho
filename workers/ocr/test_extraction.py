@@ -2,6 +2,7 @@ import unittest
 import contextlib
 import io
 from worker import run_batch, Failure
+from identity import classification, compare_identity, normalize_number
 from extraction import decimal_value, date_value, extract, read_tsv
 
 class ExtractionTest(unittest.TestCase):
@@ -61,6 +62,42 @@ class ExtractionTest(unittest.TestCase):
     def test_tsv(self):
         tsv="level\tpage_num\tblock_num\tpar_num\tline_num\tconf\ttext\n5\t1\t1\t1\t1\t90\tCantidad:\n5\t1\t1\t1\t1\t80\t100\n"
         self.assertEqual(read_tsv(tsv),[("Cantidad: 100",85.0,2)])
+
+class ProtectedIdentityTest(unittest.TestCase):
+    def test_license_minimized_output(self):
+        job={"category":"driver_license","expected_number":"0000000042","expected_license_category":"C2","expected_expiry":"2030-12-01"}
+        result=compare_identity("LICENCIA DE CONDUCCIÓN\nIdentificación: 0000000042\nCategoría: C2\nVencimiento: 01/12/2030\nNombres: Persona ficticia",job)
+        self.assertEqual(result,{"classification":"license","number_match":"match","category_match":"match","expiry_match":"match"})
+        self.assertNotIn("0000000042",str(result))
+        self.assertNotIn("Persona ficticia",str(result))
+    def test_conflicting_numbers_remain_uncertain(self):
+        result=compare_identity("CÉDULA DE CIUDADANÍA\nIdentificación: 0000000042\nCédula: 0000000043",{"category":"driver_identity","expected_number":"0000000042"})
+        self.assertEqual(result["number_match"],"uncertain")
+        self.assertEqual(result["category_match"],"not_applicable")
+        self.assertEqual(result["expiry_match"],"not_applicable")
+    def test_classification_and_number_conservatism(self):
+        self.assertEqual(classification("FACTURA ELECTRÓNICA DE VENTA\nTiquete de pesaje"),"conflict")
+        self.assertEqual(classification("MANIFIESTO DE CARGA"),"transport")
+        self.assertEqual(classification("Cédula: 0000000042"),"uncertain")
+        self.assertEqual(normalize_number("0000000042"),"0000000042")
+        self.assertIsNone(normalize_number("O000000042"))
+    def test_protected_worker_submits_only_flags(self):
+        client=WorkerBatchTest.Client([{"status":"running","id":"one","lease_token":"test","mime_type":"image/png","category":"driver_identity","sha256":"test","expected_number":"0000000042"}])
+        # This mock accepts the separate identity endpoint, not the commercial endpoint.
+        original=client.rpc
+        def rpc(act,payload):
+            if act=="identity.claim":
+                client.calls.append((act,payload))
+                return next(client.jobs,{"status":"empty"})
+            if act=="identity.complete":
+                client.calls.append((act,payload))
+                return {"status":"review"}
+            return original(act,payload)
+        client.rpc=rpc
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_batch(client,max_jobs=1,identity_mode=True,processor=lambda data,mime,category,identity_job:compare_identity("CÉDULA DE CIUDADANÍA\nIdentificación: 0000000042",identity_job)),(1,1,0))
+        self.assertEqual([a for a,p in client.calls],["identity.claim","identity.complete"])
+        self.assertNotIn("0000000042",str(client.calls[-1][1]))
 
 class WorkerBatchTest(unittest.TestCase):
     class Client:
