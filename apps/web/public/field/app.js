@@ -1,4 +1,4 @@
-import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid} from './vault.js';
+import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid,recordFieldReceipt} from './vault.js';
 import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
 import {renderCommercial} from './commercial.js';
 const $=id=>document.getElementById(id),status=$('status');
@@ -19,8 +19,56 @@ async function api(path,body){
  finally{clearTimeout(timer);}
 }
 function lock(){
- vault=null;photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();
+ vault=null;photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();$('syncCenter').replaceChildren();
  say('Espacio local bloqueado.');
+}
+function renderSyncCenter(){
+ const host=$('syncCenter');host.replaceChildren();if(!vault)return;
+ const state=vault.state,dispatches=state.dispatch_drafts??[],pending=state.drafts.length+dispatches.length+photoList.length;
+ const heading=el('h2','Centro de sincronización');host.append(heading,el('p',pending+' pendientes · '+(state.receipts??[]).length+' confirmaciones conservadas.'));
+ if(state.snapshot&&Date.now()-Date.parse(state.snapshot.captured_at)>86400000)host.append(el('p','La lista de entregas tiene más de 24 horas. Verifica los datos al recuperar conexión.'));
+ if(photoProblem)host.append(el('p','No se pudieron abrir las fotografías. La consulta no eliminará archivos inaccesibles.'));
+ if(pending)host.append(button('Conciliar pendientes con el servidor',reconcilePending,'secondary'));
+ host.append(button('Solicitar almacenamiento persistente',async()=>{
+  if(!navigator.storage?.persist)throw Error('Este navegador no ofrece esta opción.');
+  const granted=await navigator.storage.persist();
+  say(granted?'El navegador concedió almacenamiento persistente. No sustituye una copia de seguridad.':'El navegador no concedió persistencia; evita limpiar sus datos y sincroniza cuanto antes.');
+ },'secondary'));
+ const history=el('details'),summary=el('summary','Historial local de confirmaciones (últimas 100)');history.append(summary);
+ for(const r of state.receipts??[]){
+  const kind={delivery:'Entrega',dispatch:'Despacho',photo:'Fotografía'}[r.kind];
+  history.append(el('p',kind+' · '+r.id+' · '+new Date(r.confirmed_at).toLocaleString('es-CO')));
+ }
+ if(!(state.receipts??[]).length)history.append(el('p','Sin confirmaciones registradas.'));
+ host.append(history);
+}
+async function reconcilePending(){
+ const current=vault,s=current?.state.snapshot;
+ if(!s||!navigator.onLine)throw Error('Necesitas conexión y la cuenta original.');
+ const requests=[
+  ...current.state.drafts.map(d=>({kind:'delivery',req:d.req,item_id:d.item_id})),
+  ...(current.state.dispatch_drafts??[]).map(d=>({kind:'dispatch',req:d.req,payload:d.payload})),
+  ...photoList.map(m=>({kind:'photo',req:m.req,dispatch_id:m.dispatch_id,category:m.category,sha256:m.sha256,size:m.size,captured_on:m.captured_on}))
+ ];
+ let confirmed=0,unresolved=0;
+ for(let i=0;i<requests.length;i+=10){
+  const batch=requests.slice(i,i+10);
+  if(vault!==current||!navigator.onLine)break;
+  const result=await api('/api/field',{action:'reconcile_batch',org:s.organization_id,actor:s.actor_id,req:crypto.randomUUID(),requests:batch});
+  if(!result.ok||!Array.isArray(result.results)||result.results.length!==batch.length)throw Error(result.message??'Consulta incompleta; no se descartaron los pendientes no confirmados.');
+  for(let j=0;j<batch.length;j++){
+   const r=result.results[j],q=batch[j];
+   if(!r||r.req!==q.req||r.kind!==q.kind||!['committed','unknown','reserved','expired','invalid','conflict','uncertain'].includes(r.status)||r.status==='committed'&&!isUuid(r.id))throw Error('Respuesta de conciliación inválida.');
+  }
+  for(const r of result.results){
+   if(vault!==current)throw Error('Espacio bloqueado.');
+   if(r.status!=='committed'){unresolved++;continue;}
+   await persist(recordFieldReceipt(current.state,r.kind,r.req,r.id));
+   if(r.kind==='photo'){await removePhoto(current,r.req,true);await refreshPhotos(current);}
+   confirmed++;
+  }
+ }
+ say('Conciliación: '+confirmed+' confirmados, '+unresolved+' sin confirmación. No se hizo ningún envío nuevo.');
 }
 function quantityInput(form,label,value,unit){
  const l=el('label',label),input=el('input');input.type='text';input.inputMode=['bag','crate','unit'].includes(unit)?'numeric':'decimal';input.value=value;input.required=true;input.maxLength=13;input.pattern='[0-9]{1,9}(\\.[0-9]{1,3})?';l.append(input);form.append(l);return input;
@@ -61,7 +109,7 @@ function render(){
   actions.append(button('Consultar confirmación',async()=>{
    const s=vault.state.snapshot;
    const result=await api('/api/field',{action:'receipt',org:s.organization_id,actor:s.actor_id,req:d.req,item_id:d.item_id});
-   if(result.ok&&result.status==='committed'){await confirmCommitted(d);say('Entrega confirmada por el servidor.');}
+   if(result.ok&&result.status==='committed'){await confirmCommitted(d,result.id);say('Entrega confirmada por el servidor.');}
    else if(result.ok&&result.status==='unknown'){say('El servidor aún no confirma esta solicitud. Si hubo un intento previo, conserva el mismo identificador.');}
    else say(result.message??'No se confirmó la consulta.');
   },'secondary'));
@@ -69,7 +117,7 @@ function render(){
   if(d.status==='conflict')actions.append(button('Descartar conflicto revisado',async()=>{
    if(!navigator.onLine)throw Error('Necesitas conexión para consultar el estado de este conflicto.');
    const s=vault.state.snapshot,result=await api('/api/field',{action:'receipt',org:s.organization_id,actor:s.actor_id,req:d.req,item_id:d.item_id});
-   if(result.ok&&result.status==='committed'){await confirmCommitted(d);say('Entrega confirmada por el servidor.');return;}
+   if(result.ok&&result.status==='committed'){await confirmCommitted(d,result.id);say('Entrega confirmada por el servidor.');return;}
    if(!result.ok||result.status!=='unknown')throw Error(result.message??'No se pudo verificar el conflicto.');
    if(window.confirm('¿Ya verificaste el despacho en el ERP? Descartar solo elimina el borrador local; no modifica ninguna entrega registrada.')){await persist(replaceDraft(d.req,null));say('Conflicto descartado localmente. Actualiza la lista antes de preparar otra entrega.');}
   },'secondary'));
@@ -83,10 +131,15 @@ function render(){
     if(!navigator.onLine)throw Error('Necesitas conexión para confirmar la entrega.');
     const s=vault.state.snapshot,receiverName=receiver.value.trim(),note=notes.value.trim();
     if(!receiverName||(notes.required&&!note))throw Error('Completa el receptor y las observaciones.');
+    if(d.status==='attempted'){
+     const prior=await api('/api/field',{action:'receipt',org:s.organization_id,actor:s.actor_id,req:d.req,item_id:d.item_id});
+     if(prior.ok&&prior.status==='committed'){await confirmCommitted(d,prior.id);say('Entrega ya confirmada.');return;}
+     if(!prior.ok||prior.status!=='unknown')throw Error(prior.message??'No se confirmó el intento anterior.');
+    }
     // Persist the same request ID before making any write; never persist name or observations.
     await persist(replaceDraft(d.req,{...d,status:'attempted'}));
     const result=await api('/api/field',{action:'submit',org:s.organization_id,actor:s.actor_id,req:d.req,item_id:d.item_id,dispatch_id:d.dispatch_id,quantity:d.quantity,accepted_qty:d.accepted_qty,rejected_qty:d.rejected_qty,missing_qty:d.missing_qty,receiver_name:receiverName,notes:note});
-    if(result.ok&&result.status==='committed'){await confirmCommitted(d);say('Entrega registrada y confirmada.');}
+    if(result.ok&&result.status==='committed'){await confirmCommitted(d,result.id);say('Entrega registrada y confirmada.');}
     else if(result.code==='conflict'){await persist(replaceDraft(d.req,{...d,status:'conflict'}));say(result.message);}
     else say(result.message??'No se confirmó el envío. Consulta el estado antes de reintentar.');
    });});
@@ -95,7 +148,7 @@ function render(){
   $('drafts').append(article);
  }
  if(!drafts.length)$('drafts').append(el('p','No hay borradores pendientes.','muted'));
- renderPhotos();renderCommercial({getVault:()=>vault,persist,api,run,say});
+ renderSyncCenter();renderPhotos();renderCommercial({getVault:()=>vault,persist,api,run,say});
 }
 async function refreshPhotos(current=vault){
  try{
@@ -103,7 +156,7 @@ async function refreshPhotos(current=vault){
   if(vault!==current)return;
   photoList=list;photoProblem=false;
  }catch{if(vault!==current)return;photoList=[];photoProblem=true;}
- renderPhotos();
+ renderSyncCenter();renderPhotos();
 }
 async function photoReceipt(m){
  const result=await api('/api/field',{action:'photo_receipt',org:m.organization_id,actor:m.actor_id,req:m.req,dispatch_id:m.dispatch_id,category:m.category,sha256:m.sha256,size:m.size,captured_on:m.captured_on});
@@ -114,6 +167,7 @@ async function confirmPhotoReceipt(current,m){
  const result=await photoReceipt(m);
  if(vault!==current)throw Error('Espacio bloqueado.');
  if(result.status==='committed'&&isUuid(result.id)){
+  await persist(recordFieldReceipt(current.state,'photo',m.req,result.id));
   await removePhoto(current,m.req,true);
   say('Recepción confirmada por el servidor. Estado documental: '+({'submitted':'pendiente de revisión','approved':'aprobado','rejected':'rechazado'}[result.review_status]??'consultar expediente')+'.');
   await refreshPhotos(current);return 'committed';
@@ -136,6 +190,7 @@ async function sendPhoto(id){
     try{const response=await fetch('/api/evidence',{method:'POST',body:form,credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});result=await response.json();}catch{throw Error('No se confirmó el envío. Conserva la fotografía y reintenta la misma solicitud.');}finally{clearTimeout(timer);}
     if(!result.ok||!isUuid(result.id))throw Error(result.message??'No se confirmó la carga de la fotografía.');
     if(vault!==current)return;
+    await persist(recordFieldReceipt(current.state,'photo',meta.req,result.id));
     await removePhoto(current,meta.req,true);say('Archivo recibido por el servidor. Consulta su revisión en Expedientes privados.');
    }finally{bytes.fill(0);if(vault===current)await refreshPhotos(current);}
 }
@@ -178,10 +233,7 @@ function renderPhotos(){
  }
  if(!photoList.length)queue.append(el('p','No hay fotografías pendientes.','muted'));
 }
-async function confirmCommitted(d){
- const state=vault.state;
- await persist({...state,snapshot:{...state.snapshot,items:state.snapshot.items.filter(i=>i.item_id!==d.item_id)},drafts:state.drafts.filter(x=>x.req!==d.req)});
-}
+async function confirmCommitted(d,id){await persist(recordFieldReceipt(vault.state,'delivery',d.req,id));}
 $('unlockForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const phrase=$('phrase').value;$('phrase').value='';
  vault=await openVault(phrase);await refreshPhotos(vault);$('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');
@@ -192,7 +244,7 @@ $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>
  if(!result.ok)throw Error(result.message??'No se pudo descargar la lista.');
  const next=validateSnapshot(result.snapshot),previous=vault.state.snapshot;
  if(previous&&(vault.state.drafts.length||(vault.state.dispatch_drafts??[]).length)&&(previous.actor_id!==next.actor_id||previous.organization_id!==next.organization_id))throw Error('Los borradores pertenecen a otra cuenta o empresa. Confírmalos con su cuenta original antes de cambiar.');
- await persist({...vault.state,snapshot:next,dispatch_context:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.dispatch_context??null:null});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
+ await persist({...vault.state,snapshot:next,receipts:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.receipts??[]:[],dispatch_context:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.dispatch_context??null:null});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
 });});
 $('lock').addEventListener('click',()=>{if(!busy)lock();});
 $('forget').addEventListener('click',()=>run(async()=>{
