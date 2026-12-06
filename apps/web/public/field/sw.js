@@ -1,5 +1,5 @@
 /* Cache only anonymous, versioned static field assets. No APIs, HTML from ERP, cookies or auth responses. */
-const CACHE='agro-field-shell-v4';
+const CACHE='agro-field-shell-v5';
 const ASSETS=['/field/index.html','/field/app.js','/field/vault.js','/field/photos.js','/field/commercial.js','/field/style.css','/field/icon.svg','/field/manifest.webmanifest'];
 const allowed=new Set(ASSETS);
 self.addEventListener('install',event=>{
