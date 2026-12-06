@@ -30,7 +30,7 @@ jobs:
           node-version: '22'
       - name: Start disposable Supabase
         run: |
-          npm install --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
           npx supabase --version
           npx supabase start --help
           npx supabase start
@@ -39,10 +39,18 @@ jobs:
           set -euo pipefail
           container=supabase_db_agrodespacho
           docker exec "$container" pg_isready -U postgres
+          failed=0
+          total=0
           for file in supabase/tests/*.sql; do
+            total=$((total+1))
             echo "Suite: $file"
-            { echo "SET timezone = 'America/Bogota';"; cat "$file"; } | docker exec -i "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1
+            if ! { echo "SET timezone = 'America/Bogota';"; cat "$file"; } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1; then
+              failed=$((failed+1))
+              echo "::error file=$file::SQL suite failed"
+            fi
           done
+          echo "SQL suites: $total; failures: $failed" >> "$GITHUB_STEP_SUMMARY"
+          test "$total" -gt 0 && test "$failed" -eq 0
       - name: Prepare local-only test credentials
         run: |
           set -euo pipefail
