@@ -12,7 +12,7 @@ export default async function Catalog({searchParams}:{searchParams:Promise<{org?
  const {data:members,error:memberError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','commercial','logistics','accountant'])
  if(memberError)return <main className="workspace"><p role="alert">No se pudieron verificar permisos.</p><Link href="/">Volver</Link></main>
  const member=members?.find(m=>m.organization_id===params.org)||(!params.org?members?.[0]:undefined)
- if(!member)redirect('/')
+ if(!member)return <main className="workspace"><section className="panel"><h1>Empresa no disponible</h1><p role="alert">No tienes acceso al catálogo de esta empresa.</p><Link href="/">Volver al resumen</Link></section></main>
  const org=member.organization_id,trade=['owner','admin','commercial'].includes(member.role),transport=['owner','admin','logistics'].includes(member.role)
  const tab=tabs.find(t=>t[0]===params.tab)?.[0]??'parties',page=Math.max(1,Math.min(10000,Number.isSafeInteger(Number(params.page))?Number(params.page):1)),size=25
  const query=(params.q??'').replace(/[%_\\*]/g,'').trim().slice(0,80),state=['active','inactive'].includes(params.state??'')?params.state!:'all',manager=['owner','admin'].includes(member.role)
