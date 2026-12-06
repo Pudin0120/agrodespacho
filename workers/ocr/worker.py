@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from extraction import extract, read_tsv
 from identity import classification, compare_identity
+from consensus import combine_passes
 
 MAX_FILE = 5 * 1024 * 1024
 MAX_OUTPUT = 8 * 1024 * 1024
@@ -135,26 +136,28 @@ def process(content, mime, category=None, identity_job=None):
             inputs=[work/name]
             pages=1
         lines=[]
+        alternate=[]
         for source in inputs:
-            tsv=sandbox(work,["/usr/bin/tesseract",source.name,"stdout","-l","spa","--psm","6","tsv"],60)
+            # Preserve the single-pass, minimized identity workflow unchanged.
+            tsv=sandbox(work,["/usr/bin/tesseract",source.name,"stdout","-l","spa","--psm","6","tsv"],60 if identity_job is not None else 35)
             lines.extend(read_tsv(tsv))
+            if identity_job is None:
+                tsv=sandbox(work,["/usr/bin/tesseract",source.name,"stdout","-l","spa","--psm","11","tsv"],35)
+                alternate.extend(read_tsv(tsv))
         raw="\n".join(t for t,_,_ in lines).strip()
         if not raw:
             raise Failure("empty")
-        if len(raw.encode("utf-8"))>48000:
+        if len(raw.encode("utf-8"))>48000 or len("\n".join(t for t,_,_ in alternate).encode("utf-8"))>48000:
             raise Failure("limits")
         if identity_job is not None:
-            # Do not return raw text, proposals, numbers, dates or OCR snippets.
             return compare_identity(raw,identity_job)
-        hint=classification(raw)
-        if hint in ("identity","license","conflict"):
-            raise Failure("unsupported")
-        proposals,warnings=extract(lines, category)
-        if hint!="uncertain":
-            warnings=(warnings+["Clasificación local sugerida: "+hint+". Verificar categoría original."])[:20]
-        mean=round(sum(c*n for _,c,n in lines)/sum(n for _,_,n in lines),2)
-        return {"engine_version":version,"page_count":pages,"mean_word_confidence":mean,
+        try:
+            raw,proposals,warnings,mean=combine_passes(lines,alternate,category)
+        except ValueError:
+            raise Failure("unsupported") from None
+        return {"engine_version":(version+" / psm6+11")[:100],"page_count":pages,"mean_word_confidence":mean,
                 "raw_text":raw,"proposals":proposals,"warnings":warnings}
+
 
 def bounded_int(low, high):
     def parse(value):
