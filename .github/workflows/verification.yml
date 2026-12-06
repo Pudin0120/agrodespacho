@@ -59,6 +59,8 @@ jobs:
         run: node --test tests/sipsa-csv.test.mjs
       - name: Market intelligence tests
         run: node --test tests/market-intelligence.test.mjs
+      - name: Electronic scale protocol tests
+        run: node --test tests/scale-protocol.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
