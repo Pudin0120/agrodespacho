@@ -46,7 +46,7 @@ export default async function LedgerPage({searchParams}:{searchParams:Promise<{o
  ])
  const accounts=(accountsQ.data??[]) as LedgerAccount[],periods=(periodsQ.data??[]) as Period[],centers=(centersQ.data??[]) as Center[],rules=(rulesQ.data??[]) as Rule[],maps=(mapsQ.data??[]) as CashMap[]
  const selectedPeriod=periods.find(p=>p.id===params.period),selectedAccount=accounts.find(a=>a.id===params.account)
- const controlled=new Set([...maps.map(m=>m.account_id),...rules.filter(r=>['customer_ar','producer_ap','producer_advance','transport_ap','transport_advance','inventory_asset','cost_of_sales','inventory_loss','commission_income','income_withholding_ap','ica_withholding_ap','potato_levy_ap','sales_vat_ap'].includes(r.purpose)).map(r=>r.account_id)])
+ const controlled=new Set([...maps.map(m=>m.account_id),...rules.filter(r=>['customer_ar','producer_ap','producer_advance','transport_ap','transport_advance','inventory_asset','cost_of_sales','inventory_loss','commission_income','income_withholding_ap','ica_withholding_ap','potato_levy_ap','sales_vat_ap','customer_refund_ap'].includes(r.purpose)).map(r=>r.account_id)])
  const mapped=new Set([...maps.map(m=>m.account_id),...rules.map(r=>r.account_id)])
  let jq=client.from('ledger_journal').select('*',{count:'exact'}).eq('organization_id',org)
  if(selectedPeriod)jq=jq.eq('period_id',selectedPeriod.id)
