@@ -7,7 +7,10 @@ on:
       - '.github/workflows/local-integration.yml'
       - 'supabase/**'
       - 'apps/web/**'
-      - 'scripts/recovery.py'
+      - 'scripts/**'
+      - 'release/**'
+      - 'package-lock.json'
+      - 'package.json'
 permissions:
   contents: read
 concurrency:
@@ -28,6 +31,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify migration baseline
+        run: node scripts/check-migrations.mjs
       - name: Start disposable Supabase
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
