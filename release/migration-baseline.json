@@ -630,6 +630,14 @@
     {
       "version": "20261206222435",
       "name": "tenant_operational_health_snapshot"
+    },
+    {
+      "version": "20261206225907",
+      "name": "audit_guard_catalog_and_price_writes"
+    },
+    {
+      "version": "20261206225943",
+      "name": "audit_live_mfa_and_price_membership"
     }
   ]
 }
