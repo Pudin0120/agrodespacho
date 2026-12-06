@@ -1,0 +1,26 @@
+'use client'
+import {useState} from 'react'
+import {CommandForm} from './forms'
+type Stop={id:string;sequence_no:number;destination:string}
+const v=(f:FormData,k:string)=>String(f.get(k)??'').trim()
+export function TransportPolicy({org,revision,required}:{org:string;revision:number;required:boolean}){
+ return <CommandForm org={org} action="rndc.configure" label={required?'Desactivar requisito interno':'Activar requisito interno'} build={f=>({revision,require_review:!required,reason:v(f,'note')})}><p>{required?'Las salidas requieren revisión documental.':'El requisito de revisión de todos los despachos está desactivado.'} Activarlo no certifica cumplimiento legal.</p><label>Justificación<textarea name="note" required maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Confirmo el cambio de política.</label></CommandForm>
+}
+export function TransportPrepare({org,trip,stops}:{org:string;trip:string;stops:Stop[]}){
+ const [mode,setMode]=useState('')
+ const publicMode=mode==='public_intermunicipal'
+ return <CommandForm org={org} action="rndc.prepare" label="Preparar expediente documental" disabled={!mode||!stops.length} build={f=>({dispatch_id:trip,mapping:{mode,origin_code:v(f,'origin'),...(publicMode?{carrier_nit:v(f,'nit'),carrier_name:v(f,'carrier'),carrier_authorization:v(f,'auth'),manifest_reference:v(f,'manifest').toUpperCase(),manifest_evidence:v(f,'manifest_evidence')}:{ownership_evidence:v(f,'goods'),vehicle_possession_evidence:v(f,'vehicle')}),stops:stops.map(s=>({stop_id:s.id,destination_code:v(f,'code_'+s.id),document_reference:v(f,'ref_'+s.id),evidence_reference:v(f,'ev_'+s.id)}))}})}>
+ <label>Modalidad<select value={mode} onChange={e=>setMode(e.target.value)} required><option value="">Seleccionar</option><option value="private_own_goods">Privado: carga propia</option><option value="public_intermunicipal">Público intermunicipal: empresa habilitada</option></select></label>
+ <label>Código DANE de origen<input name="origin" required pattern="[0-9]{5}"/></label>
+ {publicMode?<div className="op-grid"><label>NIT de empresa habilitada<input name="nit" required pattern="[0-9]{5,15}"/></label><label>Razón social<input name="carrier" required maxLength={160}/></label><label>Soporte de habilitación<input name="auth" required maxLength={200}/></label><label>Referencia externa de manifiesto<input name="manifest" required maxLength={80}/></label><label>Soporte del manifiesto<input name="manifest_evidence" required maxLength={300}/></label></div>:mode&&<><label>Soporte de titularidad de mercancía<input name="goods" required maxLength={300}/></label><label>Soporte de propiedad o posesión del vehículo<input name="vehicle" required maxLength={300}/></label></>}
+ {stops.map(s=><fieldset key={s.id}><legend>{s.sequence_no}. {s.destination}</legend><label>Municipio DANE de destino<input name={'code_'+s.id} required pattern="[0-9]{5}"/></label><label>{publicMode?'Referencia externa de remesa':'Factura o remisión que ampara la carga'}<input name={'ref_'+s.id} required maxLength={100}/></label><label>Referencia de soporte<input name={'ev_'+s.id} required maxLength={300}/></label></fieldset>)}
+ <p>Las referencias son externas y se deben verificar contra sus documentos. Este expediente no es un manifiesto ni remesa expedidos por RNDC. No admite transporte público municipal.</p><label className="confirm"><input type="checkbox" required/>Confirmo la modalidad, los soportes y los datos del despacho.</label></CommandForm>
+}
+export function TransportReview({org,id,action,decision}:{org:string;id:string;action:'rndc.review'|'rndc.supersede'|'rndc.close_review';decision?:'approved'|'rejected'}){
+ return <CommandForm org={org} action={action} label={action==='rndc.supersede'?'Sustituir expediente':decision==='approved'?'Aprobar revisión interna':'Rechazar'} build={f=>({id,...(decision?{decision}:{}),note:v(f,'note')})}><label>Justificación<textarea name="note" required maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Confirmo la revisión de los soportes; no expido documentos oficiales.</label></CommandForm>
+}
+export function TransportClose({org,id,stops,mode}:{org:string;id:string;stops:Stop[];mode:string}){
+ const publicMode=mode==='public_intermunicipal'
+ return <CommandForm org={org} action="rndc.close_prepare" label="Preparar cierre documental" build={f=>({packet_id:id,mapping:{closure_reference:v(f,'ref'),evidence_reference:v(f,'evidence'),stops:stops.map(s=>({stop_id:s.id,completion_reference:v(f,'ref_'+s.id),evidence_reference:v(f,'ev_'+s.id)}))}})}>
+ <label>{publicMode?'Referencia externa del cumplido de manifiesto':'Referencia de cierre interno'}<input name="ref" required maxLength={100}/></label><label>Soporte del cierre<input name="evidence" required maxLength={300}/></label>{stops.map(s=><fieldset key={s.id}><legend>{s.sequence_no}. {s.destination}</legend><label>{publicMode?'Referencia del cumplido de remesa':'Referencia de entrega'}<input name={'ref_'+s.id} required maxLength={100}/></label><label>Soporte<input name={'ev_'+s.id} required maxLength={300}/></label></fieldset>)}<label className="confirm"><input type="checkbox" required/>Confirmo que los soportes corresponden a las entregas registradas.</label></CommandForm>
+}
