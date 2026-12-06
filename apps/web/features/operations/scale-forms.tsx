@@ -18,7 +18,7 @@ export function ScaleDeviceForm({org,branches,device}:{org:string;branches:{id:s
  </CommandForm>
 }
 export function ElectronicWeighing({org,source,previous,devices,evidence}:{org:string;source:WeighingSource;previous:Ticket|null;devices:ScaleDevice[];evidence:{id:string;original_name:string;captured_on:string}[]}){
- const [id,setId]=useState(''),[state,setState]=useState<'idle'|'connecting'|'connected'|'closing'>('idle'),[message,setMessage]=useState(''),[live,setLive]=useState<Window>(blank),[gross,setGross]=useState<Window|null>(null),[tare,setTare]=useState<Window|null>(null),[session,setSession]=useState(''),[now,setNow]=useState(0)
+ const [id,setId]=useState(''),[state,setState]=useState<'idle'|'connecting'|'connected'|'closing'>('idle'),[message,setMessage]=useState(''),[live,setLive]=useState<Window>(blank),[gross,setGross]=useState<Window|null>(null),[tare,setTare]=useState<Window|null>(null),[session,setSession]=useState(''),[sessionRevision,setSessionRevision]=useState<number|null>(null),[now,setNow]=useState(0)
  const conn=useRef<Connection|null>(null),liveRef=useRef<Window>(blank()),mounted=useRef(false)
  const device=devices.find(d=>d.id===id)
  function resetLive(){liveRef.current=blank();if(mounted.current)setLive(blank())}
@@ -44,7 +44,7 @@ export function ElectronicWeighing({org,source,previous,devices,evidence}:{org:s
     if(c.cancelled)return
     if(!port.readable)throw Error('unreadable')
     const reader=port.readable.getReader();c.reader=reader
-    if(mounted.current){setSession(crypto.randomUUID());setState('connected');setMessage('Puerto abierto. Confirma que pertenece a la báscula seleccionada.')}
+    if(mounted.current){setSession(crypto.randomUUID());setSessionRevision(config.revision);setState('connected');setMessage('Puerto abierto. Confirma que pertenece a la báscula seleccionada.')}
     const decoder=new TextDecoder('utf-8',{fatal:true})
     const framer=createScaleFramer(raw=>{
       const at=Date.now(),next=addScaleSample(liveRef.current.frames,raw,at,config)
@@ -72,16 +72,16 @@ export function ElectronicWeighing({org,source,previous,devices,evidence}:{org:s
   resetLive()
   setMessage(which==='gross'?'Peso bruto conservado.':'Tara conservada.')
  }
- const valid=!!device&&!!session&&gross?.weight!=null&&tare?.weight!=null&&gross.weight>0&&tare.weight<=gross.weight
+ const valid=!!device&&device.revision===sessionRevision&&!!session&&gross?.weight!=null&&tare?.weight!=null&&gross.weight>0&&tare.weight<=gross.weight
  return <section className="op-record"><h3>Captura electrónica</h3><p>Selecciona una báscula registrada y confirma físicamente su identidad. Se requieren tres o más lecturas brutas estables en kg. Captura el peso del vehículo/carga y la tara por separado; no uses el modo neto ni la tara electrónica del indicador.</p>
  <label>Dispositivo<select value={id} disabled={state!=='idle'} onChange={e=>{setId(e.target.value);setGross(null);setTare(null);setSession('');resetLive()}}><option value="">Seleccionar</option>{devices.map(d=><option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>
- {device&&<p>Serie registrada: {device.serial_number} · Capacidad {device.capacity_kg} kg · División {device.division_kg} kg · Revisión {device.revision}</p>}
+ {device&&sessionRevision!==null&&device.revision!==sessionRevision&&<p role="alert">La configuración cambió. Desconecta y abre una nueva sesión antes de registrar.</p>}{device&&<p>Serie registrada: {device.serial_number} · Capacidad {device.capacity_kg} kg · División {device.division_kg} kg · Revisión {device.revision}</p>}
  <div className="op-buttons"><button type="button" disabled={!device||state!=='idle'} onClick={()=>void connect()}>Conectar puerto</button><button type="button" className="secondary" disabled={state==='idle'||state==='closing'} onClick={()=>void disconnect()}>Desconectar</button></div>
  <p role="status">{state==='connected'?'Conectada':state==='connecting'?'Conectando…':state==='closing'?'Cerrando…':'Desconectada'} · {fresh?'Lectura estable':'Sin ventana estable vigente'}</p>{message&&<p role="status">{message}</p>}
  <div className="op-record"><strong>{live.weight===null?'—':kg(live.weight)}</strong><p>{live.frames.length} muestras consecutivas válidas.</p></div>
  <div className="op-buttons"><button type="button" disabled={!fresh||state!=='connected'||live.weight===0} onClick={()=>capture('gross')}>Capturar bruto</button><button type="button" disabled={!fresh||state!=='connected'} onClick={()=>capture('tare')}>Capturar tara</button><button type="button" className="secondary" onClick={()=>{setGross(null);setTare(null);resetLive()}}>Borrar capturas</button></div>
  <p>Bruto: {gross?.weight==null?'—':kg(gross.weight)} · Tara: {tare?.weight==null?'—':kg(tare.weight)} · Neto: {valid?kg(gross!.weight!-tare!.weight!):'—'}</p>
- <CommandForm org={org} action="scale.capture" label="Registrar comprobante electrónico" disabled={!valid||previous?.review_status==='pending'} build={f=>({device_id:id,device_revision:device?.revision,session_id:session,source_kind:source.source_kind,source_id:source.source_id,previous_id:previous?.id??null,ticket_reference:v(f,'reference'),gross_frames:gross?.frames,tare_frames:tare?.frames,evidence_id:v(f,'evidence')||null,note:v(f,'note')})} onConfirmed={()=>{setGross(null);setTare(null);setSession('');void disconnect()}}>
+ <CommandForm org={org} action="scale.capture" label="Registrar comprobante electrónico" disabled={!valid||previous?.review_status==='pending'} build={f=>({device_id:id,device_revision:sessionRevision,session_id:session,source_kind:source.source_kind,source_id:source.source_id,previous_id:previous?.id??null,ticket_reference:v(f,'reference'),gross_frames:gross?.frames,tare_frames:tare?.frames,evidence_id:v(f,'evidence')||null,note:v(f,'note')})} onConfirmed={()=>{setGross(null);setTare(null);setSession('');void disconnect()}}>
  <label>Número de comprobante<input name="reference" required maxLength={120}/></label><label>Archivo aprobado (opcional)<select name="evidence" defaultValue=""><option value="">Sin archivo vinculado</option>{evidence.map(e=><option key={e.id} value={e.id}>{e.original_name} · {e.captured_on}</option>)}</select></label><label>Observaciones<textarea name="note" required minLength={5} maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Confirmo la identidad física de la báscula y que ambas capturas corresponden a la misma operación.</label><p>El servidor recalcula las lecturas y conserva las tramas. No cambia existencias ni pagos. La captura desde el navegador no demuestra por sí sola la autenticidad física de la báscula.</p>
  </CommandForm></section>
 }
