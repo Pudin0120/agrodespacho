@@ -28,9 +28,9 @@ begin
  decision:=jsonb_build_object('id',rid,'evidence_sha256',repeat('3',64),'confirmation','ACEPTO EL DOCUMENTO');
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision);raise exception 'requester signed';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claim.sub',signer::text,true);
- perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'aal','aal1','session_id',gen_random_uuid())::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal1','session_id',gen_random_uuid())::text,true);
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision);raise exception 'aal1 accepted';exception when insufficient_privilege then null;end;
- perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'aal','aal2','session_id',gen_random_uuid())::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal2','session_id',gen_random_uuid())::text,true);
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision||'{"confirmation":"NO"}');raise exception 'invalid statement accepted';exception when sqlstate '22023' then if sqlerrm<>'explicit document acceptance required' then raise;end if;end;
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision||jsonb_build_object('evidence_sha256',repeat('b',64)));raise exception 'wrong evidence hash accepted';exception when sqlstate '22023' then if sqlerrm<>'explicit document acceptance required' then raise;end if;end;
  r:=public.document_attestation_command(org,sign_req,'attestation.sign',decision);
@@ -38,7 +38,7 @@ begin
  if not exists(select 1 from public.document_attestation_status where id=rid and status='signed' and signer_id=signer and envelope_integrity and length(signed_sha256)=64 and signed_payload->>'method'='authenticated_mfa_attestation' and signed_payload->'evidence'->>'sha256'=repeat('3',64)) then raise exception 'signed envelope mismatch';end if;
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.cancel',jsonb_build_object('id',rid,'note','No procede cancelar'));raise exception 'signed request cancelled';exception when no_data_found then null;end;
  perform set_config('request.jwt.claim.sub',outsider::text,true);
- perform set_config('request.jwt.claims',jsonb_build_object('sub',outsider,'aal','aal2','session_id',gen_random_uuid())::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',outsider,'role','authenticated','aal','aal2','session_id',gen_random_uuid())::text,true);
  if exists(select 1 from public.document_attestation_status where id=rid) then raise exception 'tenant leak';end if;
 end $check$;
 select 'PASS: synthetic authenticated acceptance, MFA requirement, signer binding, replay and envelope integrity' as result;
