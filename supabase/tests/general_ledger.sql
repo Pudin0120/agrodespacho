@@ -153,6 +153,7 @@ begin
  r:=public.ledger_command(org,gen_random_uuid(),'ledger.period',jsonb_build_object('month_start',date_trunc('month',current_date)::date));period_id_value:=(r->>'id')::uuid;
  r:=public.ledger_command(org,gen_random_uuid(),'ledger.period',jsonb_build_object('month_start','2020-01-01'));past_period:=(r->>'id')::uuid;
  perform public.ledger_command(org,gen_random_uuid(),'ledger.close',jsonb_build_object('id',past_period,'reason','Cierre histórico de prueba'));
+ if not exists(select 1 from public.ledger_close_snapshots where organization_id=org and period_id=past_period and debit_total=0 and credit_total=0 and assets=0 and voucher_count=0) then raise exception 'FAIL frozen historic period';end if;
  failed:=false;begin perform public.treasury_command(org,gen_random_uuid(),'cash.transfer',jsonb_build_object('account_id',bank,'target_account_id',cash,'amount','1','business_date','2020-01-15','external_reference','LOCK-TEST'));exception when raise_exception then if sqlerrm='accounting source date is locked' then failed:=true;else raise;end if;end;
  if not failed then raise exception 'FAIL closed source lock';end if;
  for mapping_row in select * from (values ('opening_equity','equity','credit','3001'),('customer_ar','asset','debit','1301'),('direct_sales','income','credit','4101'),('consignment_clearing','liability','credit','2301'),('purchase_clearing','asset','debit','1401'),('producer_ap','liability','credit','2201'),('producer_advance','asset','debit','1331'),('transport_ap','liability','credit','2202'),('transport_advance','asset','debit','1332'),('transport_expense','expense','debit','5101')) as q(purpose,cls,side,code_value) loop
@@ -182,6 +183,8 @@ begin
  perform public.ledger_command(org,gen_random_uuid(),'ledger.post',jsonb_build_object('id',reversal_id));
  if (select coalesce(sum(debit-credit),0) from public.ledger_journal where account_id=exp)<>0 then raise exception 'FAIL reversal';end if;
  if not exists(select 1 from public.ledger_pending_sources where source_kind='receivable' and source_id=ar) then raise exception 'FAIL pending source queue';end if;
+ if not exists(select 1 from public.ledger_auxiliary_reconciliation where organization_id=org and account_id=ledger_bank and reconciliation_status='difference' and auxiliary_net_debit=1700000) then raise exception 'FAIL auxiliary difference before posting';end if;
+ if not exists(select 1 from public.ledger_close_findings where organization_id=org and period_id=period_id_value and finding_kind='pending_source') then raise exception 'FAIL close readiness';end if;
  for src_row in
   select 'treasury' as k,id as sid from public.treasury_events where organization_id=org
   union all select 'receivable',id from public.customer_receivables where organization_id=org and status='approved' and gross_amount>0
@@ -203,8 +206,12 @@ begin
  if not failed then raise exception 'FAIL duplicate accounting source';end if;
  failed:=false;begin update public.ledger_lines set debit=debit+1 where organization_id=org;exception when insufficient_privilege then failed:=true;end;
  if not failed then raise exception 'FAIL direct ledger modification';end if;
+ if exists(select 1 from public.ledger_auxiliary_reconciliation where organization_id=org and reconciliation_status<>'matched') then raise exception 'FAIL auxiliary reconciliation after posting';end if;
+ if not exists(select 1 from public.profitability_monthly_dimension where organization_id=org and dimension='product' and dimension_id=product and accepted_sales_value=640000) then raise exception 'FAIL monthly profitability';end if;
+ if not exists(select 1 from public.ledger_close_snapshots where period_id=past_period and assets=0 and voucher_count=0) then raise exception 'FAIL historic snapshot changed';end if;
 
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
+ if exists(select 1 from public.ledger_auxiliary_reconciliation where organization_id=org) or exists(select 1 from public.ledger_close_snapshots where organization_id=org) or exists(select 1 from public.ledger_close_findings where organization_id=org) or exists(select 1 from public.profitability_monthly_dimension where organization_id=org) then raise exception 'FAIL new financial views leaked';end if;
  if exists(select 1 from public.ledger_pending_sources where organization_id=org) or exists(select 1 from public.ledger_account_balances where organization_id=org) or exists(select 1 from public.ledger_journal where organization_id=org) or exists(select 1 from public.ledger_trial_balance where organization_id=org) or exists(select 1 from public.cash_journal where organization_id=org) or exists(select 1 from public.bank_reconciliation_queue where organization_id=org) or exists(select 1 from public.receivable_candidates where organization_id=org) or exists(select 1 from public.unposted_financial_cash where organization_id=org) or exists(select 1 from public.cash_account_balances where organization_id=org) or exists(select 1 from public.customer_balances where organization_id=org) or exists(select 1 from public.producer_eligible_sources where organization_id=org) or exists(select 1 from public.open_valuation_candidates where organization_id=org) or exists(select 1 from public.producer_terms_candidates where organization_id=org) or exists(select 1 from public.producer_balances where organization_id=org) then raise exception 'FAIL logistics finance visibility';end if;
  failed:=false;begin perform public.producer_command(org,gen_random_uuid(),'producer.approve',jsonb_build_object('id',settlement));exception when insufficient_privilege then failed:=true;end;
  if not failed then raise exception 'FAIL logistics finance write';end if;
