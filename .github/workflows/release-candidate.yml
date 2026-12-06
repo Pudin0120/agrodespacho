@@ -2,7 +2,7 @@ name: AgroDespacho release candidate
 on:
   workflow_dispatch:
   push:
-    branches: [feature/application-foundation]
+    branches: [feature/application-foundation, develop, main]
   pull_request:
     branches: [develop, main]
 permissions:
