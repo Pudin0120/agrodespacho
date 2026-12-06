@@ -1,4 +1,4 @@
-import {isUuid,validateDispatchContext,validateDispatchAgainstContext} from './vault.js';
+import {isUuid,validateDispatchContext,validateDispatchAgainstQueue,recordFieldReceipt} from './vault.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const short=id=>id.slice(0,8);
 const select=(rows,label,placeholder='Seleccionar')=>{
@@ -24,7 +24,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
  };
  const confirm=async(d,result)=>{
   if(result.ok&&result.status==='committed'&&isUuid(result.id)){
-   await persist(update(d.req,null));say('Despacho reservado por el servidor: '+result.id+'. Consulta el ERP antes de confirmar salida.');return true;
+   await persist(recordFieldReceipt(getVault().state,'dispatch',d.req,result.id));say('Despacho reservado por el servidor: '+result.id+'. Consulta el ERP antes de confirmar salida.');return true;
   }
   return false;
  };
@@ -41,8 +41,8 @@ export function renderCommercial({getVault,persist,api,run,say}){
   say('Catálogo comercial descargado y cifrado. Los borradores previos se conservan.');
  }));else host.append(el('p','Descarga primero la lista de campo con tu empresa y cuenta.'));
  if(c){
-  host.append(el('p','Catálogo descargado: '+new Date(c.captured_at).toLocaleString('es-CO')+' · '+c.lots.length+' lotes · '+c.sales.length+' partidas de pedido.'));
-  if(queue.length<10){
+  host.append(el('p','Catálogo descargado: '+new Date(c.captured_at).toLocaleString('es-CO')+' · '+c.lots.length+' lotes · '+c.sales.length+' partidas de pedido.'));if(Date.now()-Date.parse(c.captured_at)>86400000)host.append(el('p','Catálogo con más de 24 horas. Los saldos pueden haber cambiado; actualízalo cuando tengas conexión.'));
+  if(queue.some(d=>d.status!=='draft'))host.append(el('p','Concilia los envíos inciertos y conflictos antes de preparar otra carga.'));else if(queue.length<10){
    const form=el('form');
    const branch=field(form,'Sucursal',select(c.branches,x=>x.name)),driver=field(form,'Conductor',select(c.drivers,x=>x.label)),vehicle=field(form,'Vehículo',select(c.vehicles,x=>x.label+' · '+x.capacity_kg+' kg')),dest=field(form,'Destino frecuente',select(c.destinations,x=>x.label));
    const day=el('input');day.type='date';day.required=true;day.min=c.today;day.max=new Date(Date.parse(c.today+'T00:00:00Z')+90*86400000).toISOString().slice(0,10);day.value=c.today;field(form,'Fecha programada',day);
@@ -80,7 +80,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
     const current=getVault();if(current!==vault)throw Error('Espacio local bloqueado.');
     const d=c.drivers.find(x=>x.id===driver.value),v=c.vehicles.find(x=>x.id===vehicle.value),destination=c.destinations.find(x=>x.id===dest.value);
     if(!d||!v||!destination)throw Error('Selecciona los recursos y destino.');
-    const payload=validateDispatchAgainstContext({branch_id:branch.value,driver_id:d.id,driver_revision:d.revision,party_revision:d.party_revision,vehicle_id:v.id,vehicle_revision:v.revision,destination_id:destination.id,destination_revision:destination.revision,scheduled_date:day.value,mode:mode.value,pricing:mode.value==='new'?pricing.value:null,items:rows.map(r=>({lot_id:r.lot.value,quantity:r.qty.value.trim(),weight_kg:r.kg.value.trim(),...(mode.value==='existing'?{sale_line_id:r.sale.value}:{unit_price:pricing.value==='fixed'?r.price.value.trim():null})}))},c);
+    const payload=validateDispatchAgainstQueue({branch_id:branch.value,driver_id:d.id,driver_revision:d.revision,party_revision:d.party_revision,vehicle_id:v.id,vehicle_revision:v.revision,destination_id:destination.id,destination_revision:destination.revision,scheduled_date:day.value,mode:mode.value,pricing:mode.value==='new'?pricing.value:null,items:rows.map(r=>({lot_id:r.lot.value,quantity:r.qty.value.trim(),weight_kg:r.kg.value.trim(),...(mode.value==='existing'?{sale_line_id:r.sale.value}:{unit_price:pricing.value==='fixed'?r.price.value.trim():null})}))},c,current.state.dispatch_drafts??[]);
     const drafts=current.state.dispatch_drafts??[];
     if(drafts.length>=10)throw Error('Límite de diez borradores.');
     await persist({...current.state,dispatch_drafts:[...drafts,{req:crypto.randomUUID(),status:'draft',payload}]});
