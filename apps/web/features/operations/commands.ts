@@ -3,7 +3,7 @@ import {executeMutation,type MutationResult} from '../../lib/command-execution'
 export type CommandResult=MutationResult
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
-for(const action of ['dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+for(const action of ['dispatch.quick','dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
 const maintenanceActions=new Set(['party.edit','party.status','driver.status','vehicle.edit','presentation.status'])
 for(const a of ['party.edit','party.status'])roles[a]=['owner','admin']
 for(const a of ['driver.status','vehicle.edit'])roles[a]=['owner','admin','logistics']
@@ -19,6 +19,11 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'quick dispatch date out of range':'Programa la salida entre hoy y los próximos 90 días.',
+ 'driver license expired for dispatch':'La licencia debe estar vigente para la fecha del despacho.',
+ 'opening inventory capitalization not posted':'Contabiliza primero el inventario de apertura.',
+ 'unloading rate and unit required together':'Indica conjuntamente la tarifa de descargue y su unidad.',
+ 'weight inconsistent with presentation':'La cantidad y el peso no coinciden con la presentación.',
  'independent review required':'La revisión debe realizarla otra persona autorizada.',
  'approved source required':'Selecciona una observación publicada.',
  'invalid SIPSA date':'La fecha debe corresponder a un día histórico válido.',
@@ -71,7 +76,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
  return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
- invoke:(client,p)=>sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ invoke:(client,p)=>act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
  classify:error=>{
  const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
  if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
@@ -79,5 +84,5 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
  if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
  return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
- },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
 }
