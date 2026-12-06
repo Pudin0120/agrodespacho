@@ -4,13 +4,15 @@ on:
   push:
     branches: [feature/application-foundation]
     paths:
-      - '.github/workflows/local-integration.yml'
+      - '.github/workflows/**'
       - 'supabase/**'
       - 'apps/web/**'
       - 'scripts/**'
       - 'release/**'
       - 'package-lock.json'
       - 'package.json'
+  pull_request:
+    branches: [develop, main]
 permissions:
   contents: read
 concurrency:
