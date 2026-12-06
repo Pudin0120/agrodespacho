@@ -104,9 +104,29 @@ async function refreshPhotos(current=vault){
  }catch{if(vault!==current)return;photoList=[];photoProblem=true;}
  renderPhotos();
 }
+async function photoReceipt(m){
+ const result=await api('/api/field',{action:'photo_receipt',org:m.organization_id,actor:m.actor_id,req:m.req,dispatch_id:m.dispatch_id,category:m.category,sha256:m.sha256,size:m.size,captured_on:m.captured_on});
+ if(!result.ok)throw Error(result.message??'No se pudo consultar la fotografía.');
+ return result;
+}
+async function confirmPhotoReceipt(current,m){
+ const result=await photoReceipt(m);
+ if(vault!==current)throw Error('Espacio bloqueado.');
+ if(result.status==='committed'&&isUuid(result.id)){
+  await removePhoto(current,m.req,true);
+  say('Recepción confirmada por el servidor. Estado documental: '+({'submitted':'pendiente de revisión','approved':'aprobado','rejected':'rechazado'}[result.review_status]??'consultar expediente')+'.');
+  await refreshPhotos(current);return 'committed';
+ }
+ if(result.status==='expired')throw Error('La reserva venció o fue abandonada. Conserva la fotografía y revisa el expediente en el ERP.');
+ if(result.status==='unknown'||result.status==='reserved')return result.status;
+ throw Error('Respuesta de confirmación inválida.');
+}
 async function sendPhoto(id){
    if(!navigator.onLine)throw Error('Necesitas conexión para enviar fotografías.');
-   const current=vault,{meta,bytes}=await preparePhoto(current,id);
+   const current=vault,m=photoList.find(p=>p.req===id);
+   if(!m)throw Error('Fotografía no disponible.');
+   if(m.status==='attempted'&&await confirmPhotoReceipt(current,m)==='committed')return;
+   const {meta,bytes}=await preparePhoto(current,id);
    try{
     if(vault!==current)throw Error('Espacio bloqueado.');
     const form=new FormData();form.set('org',meta.organization_id);form.set('field_actor',meta.actor_id);form.set('request_id',meta.req);form.set('target_id',meta.dispatch_id);form.set('category',meta.category);form.set('captured_on',meta.captured_on);form.set('purpose','Captura de campo');form.set('file',new Blob([bytes],{type:'image/jpeg'}),'campo-'+meta.req+'.jpg');
@@ -151,6 +171,7 @@ function renderPhotos(){
  for(const m of photoList){
   const article=el('article');article.append(el('h3',(m.category==='delivery_proof'?'Entrega':'Carga')+' · despacho '+short(m.dispatch_id)),el('p',m.captured_on+' · '+Math.ceil(m.size/1024)+' KB'),el('p',m.status==='draft'?'Pendiente de envío':'Envío previo sin confirmación. Conserva el mismo archivo y solicitud.'));
   const actions=el('div',null,'actions');actions.append(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>sendPhoto(m.req)));
+  if(m.status==='attempted')actions.append(button('Consultar confirmación',async()=>{const current=vault;if(!navigator.onLine)throw Error('Necesitas conexión para consultar la recepción.');const state=await confirmPhotoReceipt(current,m);if(state!=='committed')say(state==='reserved'?'Existe una reserva sin carga verificada. Reintenta la misma fotografía.':'El servidor todavía no registra esta solicitud.');},'secondary'));
   if(m.status==='draft')actions.append(button('Descartar fotografía',async()=>{if(window.confirm('¿Eliminar esta fotografía que aún no se envió?')){await removePhoto(vault,m.req);await refreshPhotos();say('Fotografía descartada.');}},'secondary'));
   article.append(actions);queue.append(article);
  }
