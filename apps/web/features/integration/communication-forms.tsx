@@ -1,9 +1,8 @@
 'use client'
 import {useState} from 'react'
 import {CommandForm} from '../operations/forms'
+import {eventLabels} from './communication-model'
 const v=(f:FormData,k:string)=>String(f.get(k)??'').trim()
-export const eventLabels:Record<string,string>={dispatch_reserved:'Despacho programado',dispatch_departed:'Salida de despacho',dispatch_completed:'Despacho finalizado',producer_approved:'Liquidación de productor aprobada',transport_settled:'Liquidación de transporte aprobada'}
-export const channelLabels:Record<string,string>={whatsapp:'WhatsApp',email:'Correo'}
 type Party={id:string;display_name:string;phone:string|null;email:string|null}
 type Consent={id:string;party_id:string;channel:string;purpose:string;address:string;status:string;revision:number;evidence_reference:string}
 type Candidate={source_id:string;party_id:string;event_kind:string;label:string}
