@@ -1,5 +1,6 @@
 import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid} from './vault.js';
 import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
+import {renderCommercial} from './commercial.js';
 const $=id=>document.getElementById(id),status=$('status');
 let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false;
 const unitLabels={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
@@ -18,7 +19,7 @@ async function api(path,body){
  finally{clearTimeout(timer);}
 }
 function lock(){
- vault=null;photoList=[];photoProblem=false;$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();
+ vault=null;photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();
  say('Espacio local bloqueado.');
 }
 function quantityInput(form,label,value,unit){
@@ -94,7 +95,7 @@ function render(){
   $('drafts').append(article);
  }
  if(!drafts.length)$('drafts').append(el('p','No hay borradores pendientes.','muted'));
- renderPhotos();
+ renderPhotos();renderCommercial({getVault:()=>vault,persist,api,run,say});
 }
 async function refreshPhotos(current=vault){
  try{
@@ -190,8 +191,8 @@ $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>
  const result=await api('/api/field?org='+encodeURIComponent(org));
  if(!result.ok)throw Error(result.message??'No se pudo descargar la lista.');
  const next=validateSnapshot(result.snapshot),previous=vault.state.snapshot;
- if(previous&&vault.state.drafts.length&&(previous.actor_id!==next.actor_id||previous.organization_id!==next.organization_id))throw Error('Los borradores pertenecen a otra cuenta o empresa. Confírmalos con su cuenta original antes de cambiar.');
- await persist({...vault.state,snapshot:next});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
+ if(previous&&(vault.state.drafts.length||(vault.state.dispatch_drafts??[]).length)&&(previous.actor_id!==next.actor_id||previous.organization_id!==next.organization_id))throw Error('Los borradores pertenecen a otra cuenta o empresa. Confírmalos con su cuenta original antes de cambiar.');
+ await persist({...vault.state,snapshot:next,dispatch_context:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.dispatch_context??null:null});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
 });});
 $('lock').addEventListener('click',()=>{if(!busy)lock();});
 $('forget').addEventListener('click',()=>run(async()=>{
