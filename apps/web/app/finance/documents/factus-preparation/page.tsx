@@ -17,7 +17,7 @@ export default async function Preparation({searchParams}:{searchParams:Promise<{
  if(!member)redirect('/')
  const org=member.organization_id,doc=params.document&&uuid.test(params.document)?params.document:'',n=Number(params.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=20
  const href=(d=doc,p=1)=>'/finance/documents/factus-preparation?'+new URLSearchParams({org,page:String(p),...(d?{document:d}:{})})
- let query=client.from('document_fiscal_calculations').select('id,document_id,commercial_total,net_amount,vat_amount,payload,payload_sha256',{count:'exact'}).eq('organization_id',org).eq('status','approved')
+ let query=client.from('document_fiscal_calculations').select('id,document_id,commercial_total,net_amount,vat_amount,payload,payload_sha256',{count:'exact'}).eq('organization_id',org).eq('status','approved').eq('payload->>purpose','internal_tax_inclusive_preview')
  if(doc)query=query.eq('document_id',doc)
  const [calcs,providers]=await Promise.all([query.order('created_at',{ascending:false}).order('id').range((page-1)*size,page*size-1),client.from('fiscal_provider_profiles').select('id,display_name,revision').eq('organization_id',org).eq('status','reviewed').eq('environment','sandbox').eq('adapter_key','factus-sandbox-v2').contains('capabilities',['sale_invoice']).order('display_name').limit(200)])
  const docs=(calcs.data??[]).map(c=>c.document_id)
