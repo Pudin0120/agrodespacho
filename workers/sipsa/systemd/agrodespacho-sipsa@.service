@@ -1,0 +1,26 @@
+[Unit]
+Description=AgroDespacho SIPSA daily annex acquisition (%i)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=agro-sipsa
+Group=agro-sipsa
+EnvironmentFile=/etc/agrodespacho/sipsa-%i.env
+Environment=AGRO_SIPSA_ARCHIVE=/var/lib/agrodespacho-sipsa-%i
+ExecStart=/usr/bin/python3 /opt/agrodespacho/workers/sipsa/acquire.py stage --days 3
+StateDirectory=agrodespacho-sipsa-%i
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+TimeoutStartSec=15min
