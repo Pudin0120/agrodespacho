@@ -20,7 +20,7 @@ export default async function Opening({searchParams}:{searchParams:Promise<{org?
  const org=member.organization_id,admin=['owner','admin'].includes(member.role),id=params.id&&uuid.test(params.id)?params.id:'',n=Number(params.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=25
  const href=(p=1,detail='')=>'/admin/opening?'+new URLSearchParams({org,page:String(p),...(detail?{id:detail}:{})})
  const [setup,company,batches,selected,accounts,parties,branches,products,presentations]=await Promise.all([
- client.from('company_setup_profiles').select('migration_mode,intended_start').eq('organization_id',org).maybeSingle(),
+ client.rpc('opening_cutoff',{org}),
  client.from('organizations').select('currency_code').eq('id',org).single(),
  client.from('opening_batch_status').select(fields,{count:'exact'}).eq('organization_id',org).order('created_at',{ascending:false}).order('id').range((page-1)*size,page*size-1),
  id?client.from('opening_batch_status').select(fields).eq('organization_id',org).eq('id',id).maybeSingle():Promise.resolve({data:null,error:null}),
@@ -35,7 +35,7 @@ export default async function Opening({searchParams}:{searchParams:Promise<{org?
  const labels=new Map([...options.accounts,...options.parties,...options.branches,...options.presentations].map(r=>[r.id,r.label]))
  const j=selected.data as Batch|null
  const [rows,events]=await Promise.all([j?client.from('opening_rows').select('row_no,external_reference,account_id,party_id,branch_id,presentation_id,quantity,weight_kg,original_date,due_date,amount,note,treasury_event_id,ledger_voucher_id').eq('organization_id',org).eq('batch_id',j.id).order('row_no'):Promise.resolve({data:[],error:null}),j?client.from('opening_events').select('id,kind,note,occurred_at,actor_id').eq('organization_id',org).eq('batch_id',j.id).order('id',{ascending:false}).limit(100):Promise.resolve({data:[],error:null})])
- const cutoff=setup.data?.migration_mode==='legacy_import'?new Date(Date.parse(setup.data.intended_start+'T00:00:00Z')-86400000).toISOString().slice(0,10):''
+ const cutoff=typeof setup.data==='string'?setup.data:''
  const failed=[setup,company,batches,selected,accounts,parties,branches,products,presentations,rows,events].some(r=>r.error),count=batches.count??0,currency=company.data?.currency_code??'COP'
  return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>SALDOS DE APERTURA</small><nav><Link href={'/admin/setup?'+new URLSearchParams({org})}>Puesta en marcha</Link><Link href={'/admin/imports?'+new URLSearchParams({org})}>Importación de catálogos</Link><Link href={'/finance/treasury?'+new URLSearchParams({org})}>Tesorería</Link><Link href={'/finance/ledger?'+new URLSearchParams({org})}>Contabilidad</Link><Link href={href()}>Saldos iniciales</Link></nav></aside><main className="workspace"><header><div><h1>Conciliación de apertura</h1><p>Registro de corte, revisión independiente y aplicación controlada.</p></div><Link href={href(page,id)}>Actualizar</Link></header>
  <section className="panel"><p>Se admite un lote vigente por categoría, máximo 100 registros. Caja y bancos pueden incorporarse a cuentas sin movimientos y generar comprobantes en borrador. Inventarios, cartera y obligaciones se conservan como registros históricos conciliables; todavía no forman parte de los saldos operativos. No constituye un cierre contable completo.</p></section>
