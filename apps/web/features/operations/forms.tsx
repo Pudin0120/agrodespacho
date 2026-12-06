@@ -1,35 +1,12 @@
 'use client'
-import {useRef,useState,type FormEvent,type ReactNode} from 'react'
-import {useRouter} from 'next/navigation'
+import {useState} from 'react'
+import {MutationForm,type MutationFormProps} from '../../lib/mutation-form'
 import {runOperation} from './commands'
 import type {Branch,Party,Product,Presentation,PendingReceipt,PendingSale,Lot,Driver,Vehicle,Dispatch,DispatchItem} from './types'
 const val=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 const opt=(f:FormData,k:string)=>val(f,k)||null
 const step=(unit:string)=>['bag','crate','unit'].includes(unit)?'1':'0.001'
-type Payload=Record<string,unknown>
-export function CommandForm({org,action,build,children,label,disabled=false}:{org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean}){
- const router=useRouter()
- const inFlight=useRef(false)
- const request=useRef<{key:string;payload:Payload}|null>(null)
- const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[notice,setNotice]=useState<{ok:boolean;text:string}|null>(null)
- async function send(){
-  if(inFlight.current||!request.current)return
-  inFlight.current=true;setBusy(true);setNotice(null)
-  try{
-   const result=await runOperation(org,request.current.key,action,request.current.payload)
-   if(result.ok){request.current=null;setUncertain(false);setNotice({ok:true,text:'Operación confirmada. ID: '+result.id});router.refresh()}
-   else {setNotice({ok:false,text:result.message});setUncertain(result.retryable);if(!result.retryable)request.current=null}
-  }catch{setUncertain(true);setNotice({ok:false,text:'Resultado no confirmado. Reintenta la misma solicitud.'})}
-  finally{inFlight.current=false;setBusy(false)}
- }
- function submit(e:FormEvent<HTMLFormElement>){
-  e.preventDefault()
-  if(inFlight.current||disabled||uncertain)return
-  request.current={key:crypto.randomUUID(),payload:build(new FormData(e.currentTarget))}
-  void send()
- }
- return <form onSubmit={submit} className="operation-form"><fieldset disabled={busy||uncertain||disabled}>{children}<button disabled={busy||disabled}>{busy?'Procesando…':label}</button></fieldset>{uncertain&&<button type="button" onClick={()=>void send()} disabled={busy}>Reintentar la misma solicitud</button>}{notice&&<p role={notice.ok?'status':'alert'} className={notice.ok?'success':'error'}>{notice.text}</p>}</form>
-}
+export function CommandForm(props:MutationFormProps){return <MutationForm {...props} execute={runOperation}/>}
 function Select({name,label,options,required=true}:{name:string;label:string;options:{value:string;label:string}[];required?:boolean}){
  return <label>{label}<select name={name} required={required} defaultValue=""><option value="">Seleccionar</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
 }
