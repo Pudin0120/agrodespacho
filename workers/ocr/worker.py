@@ -147,7 +147,7 @@ def process(content, mime, category=None, identity_job=None):
             # Do not return raw text, proposals, numbers, dates or OCR snippets.
             return compare_identity(raw,identity_job)
         hint=classification(raw)
-        if hint in ("identity","license"):
+        if hint in ("identity","license","conflict"):
             raise Failure("unsupported")
         proposals,warnings=extract(lines, category)
         if hint!="uncertain":
