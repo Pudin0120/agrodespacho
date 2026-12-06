@@ -23,7 +23,7 @@ MAX_OBJECT = 5 * 1024**2
 NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 DIGEST = re.compile(r"^[a-f0-9]{64}$")
 OBJECT = re.compile(r"^[a-zA-Z0-9/_\-.]+$")
-FORMAT = 1
+FORMAT = 2
 
 def run(args, **kw):
     return subprocess.run(args, check=True, **kw)
@@ -55,7 +55,7 @@ def metadata():
 
 def inventory():
     tables=rows("""select n.nspname as schema,c.relname as table from pg_class c join pg_namespace n on n.oid=c.relnamespace
-     where c.relkind='r' and (n.nspname in ('public','private') or (n.nspname='auth' and c.relname in ('users','identities'))) order by 1,2""")
+     where c.relkind='r' and (n.nspname in ('public','private') or (n.nspname='auth' and c.relname in ('users','identities','mfa_factors'))) order by 1,2""")
     for t in tables:
         if not NAME.fullmatch(t["schema"]) or not NAME.fullmatch(t["table"]):
             raise ValueError("Unexpected relation identifier")
@@ -121,6 +121,8 @@ def backup(output,recipient,quiesced):
     with tempfile.TemporaryDirectory(prefix="agro-backup-") as td:
         root=Path(td)
         start=metadata()
+        if int(query("select count(*) from auth.mfa_factors where factor_type::text<>'totp'")):
+            raise ValueError("This local recovery format supports TOTP factors only; other factors require a separately verified provider recovery")
         tables=inventory()
         sequence_state=sequences()
         objects=evidence_inventory()
@@ -128,7 +130,7 @@ def backup(output,recipient,quiesced):
             raise ValueError("Evidence exceeds configured local backup capacity")
         dump=root/"database.dump"
         with dump.open("wb") as f:
-            db(["pg_dump","-U","postgres","-d","postgres","--format=custom","--data-only","--no-owner","--no-privileges","--table=public.*","--table=private.*","--table=auth.users","--table=auth.identities"],stdout=f)
+            db(["pg_dump","-U","postgres","-d","postgres","--format=custom","--data-only","--no-owner","--no-privileges","--table=public.*","--table=private.*","--table=auth.users","--table=auth.identities","--table=auth.mfa_factors"],stdout=f)
         if not 0<dump.stat().st_size<=MAX_TOTAL//2:
             raise ValueError("Invalid or excessive database archive size")
         for i,r in enumerate(objects):
@@ -137,7 +139,7 @@ def backup(output,recipient,quiesced):
             path.write_bytes(storage(r))
         if metadata()!=start or inventory()!=tables or sequences()!=sequence_state or evidence_inventory()!=[{k:r[k] for k in ("path","size","sha256","mime")} for r in objects]:
             raise ValueError("Source changed during capture; backup refused")
-        manifest={"format":FORMAT,"created_at":dt.datetime.now(dt.timezone.utc).isoformat(),"source":"local-agrodespacho","scope":"ERP data, auth users/identities, evidence object bytes; excludes sessions and managed configuration","database":start,"tables":tables,"sequences":sequence_state,"dump":{"entry":"database.dump","size":dump.stat().st_size,"sha256":digest(dump)},"objects":objects}
+        manifest={"format":FORMAT,"created_at":dt.datetime.now(dt.timezone.utc).isoformat(),"source":"local-agrodespacho","scope":"ERP data, auth users/identities/TOTP factors, evidence object bytes; excludes sessions, MFA challenges and managed configuration","database":start,"tables":tables,"sequences":sequence_state,"dump":{"entry":"database.dump","size":dump.stat().st_size,"sha256":digest(dump)},"objects":objects}
         (root/"manifest.json").write_text(json.dumps(manifest,sort_keys=True,separators=(",",":")),encoding="utf-8")
         archive=root/"backup.tar"
         with tarfile.open(archive,"w") as tar:
@@ -153,6 +155,9 @@ def backup(output,recipient,quiesced):
                 run(["age","-r",recipient,str(archive)],stdout=f)
                 f.flush();os.fsync(f.fileno())
             os.link(tmp,output)
+            directory_fd=os.open(output.parent,os.O_RDONLY|os.O_DIRECTORY)
+            try: os.fsync(directory_fd)
+            finally: os.close(directory_fd)
         finally:
             os.unlink(tmp)
         print("Encrypted backup created:",len(tables),"tables,",len(objects),"evidence objects")
@@ -185,7 +190,7 @@ def unpack(archive,identity,root):
             names.add(name)
     m=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
     if m["format"]!=FORMAT or m["source"]!="local-agrodespacho" or m["dump"]["entry"]!="database.dump":
-        raise ValueError("Unsupported archive")
+        raise ValueError("Unsupported archive format; version 1 excluded MFA and must not be restored by this version")
     if not isinstance(m.get("tables"),list) or not isinstance(m.get("sequences"),list) or not isinstance(m.get("objects"),list):
         raise ValueError("Invalid inventory manifest")
     keys=set()
@@ -194,6 +199,8 @@ def unpack(archive,identity,root):
         if k in keys or not all(NAME.fullmatch(x) for x in k) or not isinstance(t["count"],int) or t["count"]<0 or not DIGEST.fullmatch(t["digest"]):
             raise ValueError("Invalid table fingerprint")
         keys.add(k)
+    if ('auth','mfa_factors') not in keys:
+        raise ValueError('MFA factor inventory missing')
     expected={"manifest.json","database.dump"}
     paths=set()
     for i,r in enumerate(m["objects"]):
@@ -229,8 +236,8 @@ def restore_drill(root,m):
         db(["pg_restore","-U","supabase_admin","-d","postgres","--data-only","--no-owner","--no-privileges","--disable-triggers","--single-transaction","--exit-on-error"],stdin=f)
     if inventory()!=m["tables"] or sequences()!=m["sequences"]:
         raise ValueError("Restored table counts or contents differ")
-    if int(query("select count(*) from auth.sessions")):
-        raise ValueError("Sessions must never be restored")
+    if int(query("select count(*) from auth.sessions")) or int(query("select count(*) from auth.mfa_challenges")):
+        raise ValueError("Sessions and MFA challenges must never be restored")
     for r in m["objects"]:
         storage(r,(root/r["entry"]).read_bytes())
         storage(r)
