@@ -26,6 +26,62 @@ export function validateSnapshot(s){
  // Rebuild an allowlisted projection; never persist additional server fields.
  return {version:1,organization_id:s.organization_id,actor_id:s.actor_id,captured_at:s.captured_at,items:s.items.map(i=>({item_id:i.item_id,dispatch_id:i.dispatch_id,quantity:i.quantity,unit:i.unit,scheduled_date:i.scheduled_date,stop_number:i.stop_number}))};
 }
+
+const dateString=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const revision=v=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v);
+const label=v=>typeof v==='string'&&v.length>0&&v.length<=300&&!/[\x00-\x1f\x7f]/.test(v);
+const units=new Set(['bag','crate','unit','kg','tonne']);
+const must=(condition)=>{if(!condition)throw Error('Datos comerciales locales inválidos.');};
+export function validateDispatchContext(c){
+ must(c&&c.version===1&&isUuid(c.organization_id)&&isUuid(c.actor_id)&&Number.isFinite(Date.parse(c.captured_at))&&dateString(c.today)&&typeof c.can_trade==='boolean');
+ const project=(rows,max,fn)=>{
+  must(Array.isArray(rows)&&rows.length<=max);const ids=new Set();
+  return rows.map(x=>{must(x&&isUuid(x.id)&&!ids.has(x.id));ids.add(x.id);return fn(x);});
+ };
+ const branches=project(c.branches,100,x=>{must(label(x.name));return {id:x.id,name:x.name};});
+ const drivers=project(c.drivers,200,x=>{must(label(x.label)&&revision(x.revision)&&revision(x.party_revision)&&dateString(x.license_expires_on));return {id:x.id,label:x.label,revision:x.revision,party_revision:x.party_revision,license_expires_on:x.license_expires_on};});
+ const vehicles=project(c.vehicles,200,x=>{must(label(x.label)&&revision(x.revision)&&milli(x.capacity_kg)>0);return {id:x.id,label:x.label,revision:x.revision,capacity_kg:x.capacity_kg};});
+ const destinations=project(c.destinations,200,x=>{must(label(x.label)&&revision(x.revision)&&isUuid(x.customer_id));return {id:x.id,label:x.label,revision:x.revision,customer_id:x.customer_id};});
+ const lots=project(c.lots,300,x=>{must(isUuid(x.branch_id)&&isUuid(x.product_id)&&isUuid(x.presentation_id)&&label(x.lot_code)&&label(x.product_name)&&label(x.presentation_name)&&units.has(x.unit)&&milli(x.available_qty)>0&&milli(x.available_kg)>0&&(x.review_due_on===null||dateString(x.review_due_on)));return {id:x.id,branch_id:x.branch_id,product_id:x.product_id,presentation_id:x.presentation_id,lot_code:x.lot_code,product_name:x.product_name,presentation_name:x.presentation_name,unit:x.unit,available_qty:x.available_qty,available_kg:x.available_kg,review_due_on:x.review_due_on};});
+ const sales=project(c.sales,200,x=>{must(isUuid(x.customer_id)&&isUuid(x.product_id)&&isUuid(x.presentation_id)&&milli(x.available_qty)>0);return {id:x.id,customer_id:x.customer_id,product_id:x.product_id,presentation_id:x.presentation_id,available_qty:x.available_qty};});
+ return {version:1,organization_id:c.organization_id,actor_id:c.actor_id,captured_at:c.captured_at,today:c.today,can_trade:c.can_trade,branches,drivers,vehicles,destinations,lots,sales};
+}
+export function validateDispatchPayload(p){
+ must(p&&['branch_id','driver_id','vehicle_id','destination_id'].every(k=>isUuid(p[k]))&&['driver_revision','party_revision','vehicle_revision','destination_revision'].every(k=>revision(p[k]))&&dateString(p.scheduled_date)&&['existing','new'].includes(p.mode)&&Array.isArray(p.items)&&p.items.length>=1&&p.items.length<=10);
+ must(p.mode==='new'?['fixed','open'].includes(p.pricing):p.pricing===null);
+ const items=p.items.map(x=>{
+  must(x&&isUuid(x.lot_id)&&milli(x.quantity)>0&&milli(x.weight_kg)>0);
+  const base={lot_id:x.lot_id,quantity:x.quantity,weight_kg:x.weight_kg};
+  if(p.mode==='existing'){must(isUuid(x.sale_line_id));return {...base,sale_line_id:x.sale_line_id};}
+  must(p.pricing==='open'?x.unit_price===null:typeof x.unit_price==='string'&&/^[0-9]{1,12}(\.[0-9]{1,2})?$/.test(x.unit_price)&&Number(x.unit_price)>0);
+  return {...base,unit_price:x.unit_price};
+ });
+ return {branch_id:p.branch_id,driver_id:p.driver_id,driver_revision:p.driver_revision,party_revision:p.party_revision,vehicle_id:p.vehicle_id,vehicle_revision:p.vehicle_revision,destination_id:p.destination_id,destination_revision:p.destination_revision,scheduled_date:p.scheduled_date,mode:p.mode,pricing:p.pricing,items};
+}
+export function validateDispatchAgainstContext(raw,c){
+ const p=validateDispatchPayload(raw);
+ const d=c.drivers.find(x=>x.id===p.driver_id),v=c.vehicles.find(x=>x.id===p.vehicle_id),dest=c.destinations.find(x=>x.id===p.destination_id);
+ if(!c.branches.some(x=>x.id===p.branch_id)||!d||!v||!dest||d.revision!==p.driver_revision||d.party_revision!==p.party_revision||v.revision!==p.vehicle_revision||dest.revision!==p.destination_revision)throw Error('Actualiza los catálogos del despacho.');
+ if(p.scheduled_date<c.today||Date.parse(p.scheduled_date+'T00:00:00Z')>Date.parse(c.today+'T00:00:00Z')+90*86400000||d.license_expires_on<p.scheduled_date)throw Error('Fecha o vigencia del conductor no válida.');
+ if(p.mode==='new'&&!c.can_trade)throw Error('La cuenta solo puede utilizar pedidos existentes.');
+ const totals=new Map(),sales=new Map();let kg=0;
+ for(const x of p.items){
+  const l=c.lots.find(l=>l.id===x.lot_id),q=milli(x.quantity),w=milli(x.weight_kg);
+  if(!l||l.branch_id!==p.branch_id||l.review_due_on&&l.review_due_on<p.scheduled_date)throw Error('Lote no disponible para la fecha y sucursal.');
+  if((['bag','crate','unit'].includes(l.unit)&&q%1000!==0)||(l.unit==='kg'&&q!==w)||(l.unit==='tonne'&&q*1000!==w))throw Error('Cantidad y peso incompatibles.');
+  const old=totals.get(l.id)??[0,0],next=[old[0]+q,old[1]+w];totals.set(l.id,next);kg+=w;
+  if(next[0]>milli(l.available_qty)||next[1]>milli(l.available_kg)||(next[0]===milli(l.available_qty))!==(next[1]===milli(l.available_kg)))throw Error('La carga supera el saldo local o deja un remanente incompatible.');
+  if(p.mode==='existing'){
+   const s=c.sales.find(s=>s.id===x.sale_line_id);
+   if(!s||s.customer_id!==dest.customer_id||s.product_id!==l.product_id||s.presentation_id!==l.presentation_id)throw Error('Pedido incompatible con el destino o lote.');
+   const total=(sales.get(s.id)??0)+q;sales.set(s.id,total);
+   if(total>milli(s.available_qty))throw Error('La cantidad supera el saldo del pedido.');
+  }
+ }
+ if(kg>milli(v.capacity_kg))throw Error('La carga supera la capacidad local del vehículo.');
+ return p;
+}
+
 function validateState(s){
  if(!s||s.version!==1||!Array.isArray(s.drafts)||s.drafts.length>200)throw Error('Espacio local incompatible.');
  const snapshot=s.snapshot===null?null:validateSnapshot(s.snapshot),seen=new Set();
@@ -34,7 +90,12 @@ function validateState(s){
   validateParts(d,[d.accepted_qty,d.rejected_qty,d.missing_qty]);seen.add(d.item_id);
   return {req:d.req,item_id:d.item_id,dispatch_id:d.dispatch_id,quantity:d.quantity,unit:d.unit,accepted_qty:d.accepted_qty,rejected_qty:d.rejected_qty,missing_qty:d.missing_qty,status:d.status};
  });
- return {version:1,snapshot,drafts};
+ const dispatch_context=s.dispatch_context==null?null:validateDispatchContext(s.dispatch_context);
+ if(dispatch_context)must(snapshot&&dispatch_context.organization_id===snapshot.organization_id&&dispatch_context.actor_id===snapshot.actor_id);
+ const queue=s.dispatch_drafts??[];must(Array.isArray(queue)&&queue.length<=10);
+ const reqs=new Set();
+ const dispatch_drafts=queue.map(d=>{must(snapshot&&d&&isUuid(d.req)&&!reqs.has(d.req)&&['draft','attempted','conflict'].includes(d.status));reqs.add(d.req);return {req:d.req,status:d.status,payload:validateDispatchPayload(d.payload)};});
+ return {version:1,snapshot,drafts,dispatch_context,dispatch_drafts};
 }
 async function derive(phrase,salt){
  const material=await crypto.subtle.importKey('raw',encoder.encode(phrase),'PBKDF2',false,['deriveKey']);
