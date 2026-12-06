@@ -68,6 +68,9 @@ begin
  perform public.ledger_command(org,gen_random_uuid(),'ledger.source',jsonb_build_object('source_kind','receivable','source_id',ar,'business_date',current_date));
  if not exists(select 1 from public.lot_valuation where lot_id=lot_key and on_hand_qty=7 and stock_value=70000) then raise exception 'remaining inventory incorrect';end if;
  if exists(select 1 from public.integrity_findings where organization_id=org) then raise exception 'integrity discrepancy';end if;
+ r:=public.dispatch_integration_summary(org,trip);
+ if r->'trace'->>'item_count'<>'1' or r->'trace'->>'trace_item_count'<>'1' or r->'trace'->'items'->0->>'lot_origin'<>'opening' or r->'trace'->'items'->0->>'lot_id'<>lot_key::text or r->'trace'->'items'->0->>'root_lot_id'<>lot_key::text or r->'trace'->'items'->0->>'opening_batch_id'<>batch_key::text or r->'trace'->'items'->0->>'purchase_id' is not null then raise exception 'opening/derived dispatch trace mismatch';end if;
+ if jsonb_array_length(r->'trace'->'receivables')<1 then raise exception 'receivable omitted from trace';end if;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
  if exists(select 1 from public.opening_inventory_status where organization_id=org) or exists(select 1 from public.stock_lot_operability where organization_id=org) then raise exception 'tenant leak';end if;
 end $check$;
