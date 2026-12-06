@@ -25,11 +25,20 @@ export async function POST(request:Request){
   if(!sameOrigin(request))return reply({ok:false,code:'origin',message:'Origen de solicitud no permitido.'},403)
   if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({ok:false,message:'Formato inválido.'},415)
   const length=Number(request.headers.get('content-length'))
-  if(!Number.isSafeInteger(length)||length<1||length>16384)return reply({ok:false,message:'Solicitud demasiado grande o sin longitud.'},413)
-  const p=await request.json()
-  if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!['receipt','submit','photo_receipt','dispatch_receipt','dispatch_submit'].includes(p.action)||(['receipt','submit'].includes(p.action)&&!uuid(p.item_id)))return reply({ok:false,message:'Solicitud inválida.'},400)
+  if(!Number.isSafeInteger(length)||length<1||length>100000)return reply({ok:false,message:'Solicitud demasiado grande o sin longitud.'},413)
+  const raw=await request.text()
+  if(new TextEncoder().encode(raw).byteLength>100000)return reply({ok:false,message:'Solicitud demasiado grande.'},413)
+  const p=JSON.parse(raw)
+  if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!['receipt','submit','photo_receipt','dispatch_receipt','dispatch_submit','reconcile_batch'].includes(p.action)||(['receipt','submit'].includes(p.action)&&!uuid(p.item_id)))return reply({ok:false,message:'Solicitud inválida.'},400)
   const client=await supabase(),{data:{user},error}=await client.auth.getUser()
   if(error||!user||user.id!==p.actor)return forbidden()
+  if(p.action==='reconcile_batch'){
+   if(!Array.isArray(p.requests)||p.requests.length<1||p.requests.length>25||Object.keys(p).some(k=>!['org','actor','req','action','requests'].includes(k)))return reply({ok:false,message:'Lote de consulta inválido.'},400)
+   const {data,error}=await client.rpc('field_reconcile_batch',{org:p.org,expected_actor:p.actor,requests:p.requests})
+   if(error)return error.code==='42501'?forbidden():reply({ok:false,code:error.code==='22023'?'invalid':'uncertain',message:'No se confirmó la conciliación. Conserva los pendientes.'},error.code==='22023'?400:503)
+   if(data?.version!==1||!Array.isArray(data.results)||data.results.length!==p.requests.length)return reply({ok:false,code:'uncertain',message:'Confirmación incompleta.'},503)
+   return reply({ok:true,results:data.results})
+  }
   if(p.action==='dispatch_receipt'||p.action==='dispatch_submit'){
    if(!p.payload||typeof p.payload!=='object'||Array.isArray(p.payload))return reply({ok:false,message:'Borrador de despacho inválido.'},400)
    const {data,error:dispatchError}=await client.rpc('field_dispatch_command',{org:p.org,req:p.req,expected_actor:p.actor,p:p.payload,receipt_only:p.action==='dispatch_receipt'})
