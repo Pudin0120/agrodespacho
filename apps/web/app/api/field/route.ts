@@ -26,9 +26,16 @@ export async function POST(request:Request){
   if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({ok:false,message:'Formato inválido.'},415)
   const length=Number(request.headers.get('content-length'))
   if(!Number.isSafeInteger(length)||length<1||length>100000)return reply({ok:false,message:'Solicitud demasiado grande o sin longitud.'},413)
-  const raw=await request.text()
-  if(new TextEncoder().encode(raw).byteLength>100000)return reply({ok:false,message:'Solicitud demasiado grande.'},413)
-  const p=JSON.parse(raw)
+  if(!request.body)return reply({ok:false,message:'Solicitud vacía.'},400)
+  const reader=request.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true})
+  let raw='',received=0
+  try{for(;;){const {value,done}=await reader.read();if(done)break;received+=value.byteLength;if(received>100000)return reply({ok:false,message:'Solicitud demasiado grande.'},413);raw+=decoder.decode(value,{stream:true})}raw+=decoder.decode()}
+  catch{return reply({ok:false,message:'Cuerpo inválido.'},400)}
+  finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+  if(received!==length)return reply({ok:false,message:'Longitud inconsistente.'},400)
+  let p
+  try{p=JSON.parse(raw)}catch{return reply({ok:false,message:'JSON inválido.'},400)}
+  if(p?.action!=='reconcile_batch'&&received>16384)return reply({ok:false,message:'Solicitud demasiado grande.'},413)
   if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!['receipt','submit','photo_receipt','dispatch_receipt','dispatch_submit','reconcile_batch'].includes(p.action)||(['receipt','submit'].includes(p.action)&&!uuid(p.item_id)))return reply({ok:false,message:'Solicitud inválida.'},400)
   const client=await supabase(),{data:{user},error}=await client.auth.getUser()
   if(error||!user||user.id!==p.actor)return forbidden()
