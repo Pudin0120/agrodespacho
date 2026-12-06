@@ -1,3 +1,4 @@
+import {boundedBody,BodyLimitError} from '../../../lib/bounded-body.mjs'
 import {sameOrigin} from '../../../lib/request-origin'
 import {createHash} from 'node:crypto'
 import {createClient} from '@supabase/supabase-js'
@@ -32,7 +33,8 @@ export async function POST(request:Request){
   const secret=process.env.SUPABASE_EVIDENCE_SERVER_KEY
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL
   if(!secret||!url)return fail('Verificador de archivos no configurado.',503)
-  const form=await request.formData(),file=form.get('file')
+  const body=await boundedBody(request,LIMIT+65536)
+  const form=await new Request(request.url,{method:'POST',headers:{'Content-Type':request.headers.get('content-type')!},body}).formData(),file=form.get('file')
   const org=get(form,'org'),req=get(form,'request_id'),target=get(form,'target_id'),previous=get(form,'previous_id'),fieldActor=get(form,'field_actor')
   if(fieldActor&&(!uuid.test(fieldActor)||fieldActor!==user.id))return fail('Ingresa con la cuenta que capturó la fotografía.',403)
   if(fieldActor&&(!['dispatch_photo','delivery_proof'].includes(get(form,'category'))||previous||get(form,'expires_on')||get(form,'purpose')!=='Captura de campo' ))return fail('Fotografía de campo no permitida.',400)
@@ -62,7 +64,7 @@ export async function POST(request:Request){
   const {error:verificationError}=await verifier.rpc('evidence_verify_upload',{org,file_id:id,actor:user.id,actual_sha256:sha,actual_size:bytes.length,actual_mime:detected})
   if(verificationError)return fail('No se confirmó la verificación. Reintenta la misma solicitud.',502)
   return success(id)
- }catch{return fail('No se confirmó la operación. Conserva la solicitud y reintenta.',500)}
+ }catch(e){if(e instanceof BodyLimitError)return fail(e.message,e.status);return fail('No se confirmó la operación. Conserva la solicitud y reintenta.',500)}
 }
 export async function GET(request:Request){
  try{
