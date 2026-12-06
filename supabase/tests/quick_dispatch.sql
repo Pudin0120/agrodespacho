@@ -42,6 +42,8 @@ begin
  begin perform public.quick_dispatch(org,gen_random_uuid(),p);raise exception 'overcapacity accepted';exception when raise_exception then if sqlerrm<>'vehicle capacity exceeded' then raise;end if;end;
  if exists(select 1 from public.vehicles where organization_id=org and plate='QCK123') or exists(select 1 from public.parties where organization_id=org and document_number='QUICK-DRIVER') or exists(select 1 from public.sale_orders where organization_id=org) or exists(select 1 from public.dispatches where organization_id=org) or exists(select 1 from public.stock_lots where id=lot_key and reserved_qty<>0) then raise exception 'partial transaction';end if;
  p:=jsonb_set(p,'{new_vehicle,capacity_kg}','"500"');
+ begin perform public.quick_dispatch(org,gen_random_uuid(),jsonb_set(p,'{stops,0,unloading_unit}','"crate"'));raise exception 'incompatible unloading unit accepted';exception when raise_exception then if sqlerrm<>'mixed presentation units require a weight or trip rate' then raise;end if;end;
+ if exists(select 1 from public.vehicles where organization_id=org and plate='QCK123') or exists(select 1 from public.sale_orders where organization_id=org) then raise exception 'rate validation persisted data';end if;
  perform set_config('request.jwt.claim.sub',logistics_id::text,true);
  begin perform public.quick_dispatch(org,gen_random_uuid(),p);raise exception 'unauthorized sale creation';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
