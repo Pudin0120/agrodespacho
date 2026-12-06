@@ -104,6 +104,20 @@ async function refreshPhotos(current=vault){
  }catch{if(vault!==current)return;photoList=[];photoProblem=true;}
  renderPhotos();
 }
+async function sendPhoto(id){
+   if(!navigator.onLine)throw Error('Necesitas conexión para enviar fotografías.');
+   const current=vault,{meta,bytes}=await preparePhoto(current,id);
+   try{
+    if(vault!==current)throw Error('Espacio bloqueado.');
+    const form=new FormData();form.set('org',meta.organization_id);form.set('field_actor',meta.actor_id);form.set('request_id',meta.req);form.set('target_id',meta.dispatch_id);form.set('category',meta.category);form.set('captured_on',meta.captured_on);form.set('purpose','Captura de campo');form.set('file',new Blob([bytes],{type:'image/jpeg'}),'campo-'+meta.req+'.jpg');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
+    let result;
+    try{const response=await fetch('/api/evidence',{method:'POST',body:form,credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});result=await response.json();}catch{throw Error('No se confirmó el envío. Conserva la fotografía y reintenta la misma solicitud.');}finally{clearTimeout(timer);}
+    if(!result.ok||!isUuid(result.id))throw Error(result.message??'No se confirmó la carga de la fotografía.');
+    if(vault!==current)return;
+    await removePhoto(current,meta.req,true);say('Archivo recibido por el servidor. Consulta su revisión en Expedientes privados.');
+   }finally{bytes.fill(0);if(vault===current)await refreshPhotos(current);}
+}
 function renderPhotos(){
  if(!vault)return;
  const capture=$('photoCapture'),queue=$('photos');capture.replaceChildren();queue.replaceChildren();
@@ -123,22 +137,20 @@ function renderPhotos(){
    try{if(vault!==current)throw Error('Espacio bloqueado.');await addPhoto(current,dispatch.value,category.value,day.value,bytes);file.value='';await refreshPhotos(current);if(vault===current)say('Fotografía cifrada guardada localmente. Aún no ha sido enviada.');}finally{bytes.fill(0);}
   });});capture.append(form);
  }else capture.append(el('p',photoList.length>=10?'Límite de diez fotografías pendientes alcanzado.':'Descarga una lista de despachos para capturar evidencias.','muted'));
+ if(photoList.length>1)queue.append(button('Enviar fotografías pendientes',async()=>{
+  if(!navigator.onLine)throw Error('Necesitas conexión para enviar las fotografías.');
+  if(!window.confirm('¿Enviar las '+photoList.length+' fotografías con la cuenta actual? Si alguna no se confirma, el lote se detendrá y conservará los archivos restantes.'))return;
+  const current=vault,ids=photoList.map(m=>m.req);let sent=0;
+  for(const id of ids){
+   if(vault!==current||!navigator.onLine)break;
+   try{await sendPhoto(id);if(vault!==current)break;sent++;}
+   catch{if(vault===current)say('Se confirmaron '+sent+' de '+ids.length+' fotografías. La siguiente carga no se confirmó; revisa la cuenta, la conexión y el expediente antes de reintentar.');return;}
+  }
+  if(vault===current)say('Se confirmaron '+sent+' de '+ids.length+' fotografías. Revisa los expedientes privados para su aprobación.');
+ }));
  for(const m of photoList){
   const article=el('article');article.append(el('h3',(m.category==='delivery_proof'?'Entrega':'Carga')+' · despacho '+short(m.dispatch_id)),el('p',m.captured_on+' · '+Math.ceil(m.size/1024)+' KB'),el('p',m.status==='draft'?'Pendiente de envío':'Envío previo sin confirmación. Conserva el mismo archivo y solicitud.'));
-  const actions=el('div',null,'actions');actions.append(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>{
-   if(!navigator.onLine)throw Error('Necesitas conexión para enviar fotografías.');
-   const current=vault,{meta,bytes}=await preparePhoto(current,m.req);
-   try{
-    if(vault!==current)throw Error('Espacio bloqueado.');
-    const form=new FormData();form.set('org',meta.organization_id);form.set('field_actor',meta.actor_id);form.set('request_id',meta.req);form.set('target_id',meta.dispatch_id);form.set('category',meta.category);form.set('captured_on',meta.captured_on);form.set('purpose','Captura de campo');form.set('file',new Blob([bytes],{type:'image/jpeg'}),'campo-'+meta.req+'.jpg');
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
-    let result;
-    try{const response=await fetch('/api/evidence',{method:'POST',body:form,credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});result=await response.json();}catch{throw Error('No se confirmó el envío. Conserva la fotografía y reintenta la misma solicitud.');}finally{clearTimeout(timer);}
-    if(!result.ok||!isUuid(result.id))throw Error(result.message??'No se confirmó la carga de la fotografía.');
-    if(vault!==current)return;
-    await removePhoto(current,meta.req,true);say('Archivo recibido por el servidor. Consulta su revisión en Expedientes privados.');
-   }finally{bytes.fill(0);if(vault===current)await refreshPhotos(current);}
-  }));
+  const actions=el('div',null,'actions');actions.append(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>sendPhoto(m.req)));
   if(m.status==='draft')actions.append(button('Descartar fotografía',async()=>{if(window.confirm('¿Eliminar esta fotografía que aún no se envió?')){await removePhoto(vault,m.req);await refreshPhotos();say('Fotografía descartada.');}},'secondary'));
   article.append(actions);queue.append(article);
  }
