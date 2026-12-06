@@ -82,3 +82,19 @@ jobs:
         run: |
           python -m compileall -q .
           python -m unittest -v test_extraction
+
+  sipsa-acquisition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate acquisition parser without network or hosted credentials
+        working-directory: workers/sipsa
+        run: |
+          python -m compileall -q .
+          python -m unittest -v test_acquire
