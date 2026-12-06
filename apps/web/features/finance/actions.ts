@@ -2,7 +2,7 @@
 import {executeMutation,type MutationResult} from '../../lib/command-execution'
 export type FinanceResult=MutationResult
 const allowed=new Set(['transport.create','transport.authorize','transport.calculate','transport.approve','transport.cancel','transport.advance','transport.pay','transport.refund'])
-const ocrActions=new Set(['ocr.enqueue','ocr.review','ocr.cancel'])
+const ocrActions=new Set(['ocr.enqueue','ocr.review','ocr.cancel','ocr.enqueue_batch','ocr.recover'])
 const evidenceActions=new Set(['evidence.abandon','evidence.approve','evidence.reject'])
 const setupActions=new Set(['setup.configure','setup.confirm'])
 const integrityActions=new Set(['integrity.open','integrity.note','integrity.resolve'])
