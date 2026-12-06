@@ -118,3 +118,39 @@ test('commercial drafts survive encrypted vault reopening and cannot switch scop
  await assert.rejects(()=>saveVault(reopened,{...reopened.state,snapshot:{...snapshot,actor_id:customer}}))
  assert.equal(reopened.raw,raw)
 })
+
+const {validateDispatchAgainstQueue,recordFieldReceipt}=await import(vaultModule)
+test('pending dispatches consume local planning quantities and weight across requests',()=>{
+ const ctx=validateDispatchContext(commercialContext)
+ const queued={req:actor,status:'draft',payload:{...commercialDraft,items:[{...commercialDraft.items[0],quantity:'9',weight_kg:'450'}]}}
+ assert.throws(()=>validateDispatchAgainstQueue(commercialDraft,ctx,[queued]),/saldo local/)
+ assert.deepEqual(validateDispatchAgainstQueue(commercialDraft,ctx,[]),commercialDraft)
+ const existing={...commercialDraft,mode:'existing',pricing:null,items:[{lot_id:lot,sale_line_id:sale,quantity:'3',weight_kg:'150'}]}
+ assert.throws(()=>validateDispatchAgainstQueue(existing,ctx,[{req:actor,status:'draft',payload:existing}]),/saldo del pedido/)
+})
+test('receipt journal reconciles exactly once and invalidates catalog',()=>{
+ const req='e2000000-0000-4000-8000-000000000001',id='e2000000-0000-4000-8000-000000000002',at='2026-12-05T06:00:00Z'
+ const state={version:1,snapshot,drafts:[{req,item_id:item.item_id}],dispatch_context:commercialContext,dispatch_drafts:[{req:actor,status:'attempted',payload:commercialDraft}]}
+ const delivered=recordFieldReceipt(state,'delivery',req,id,at)
+ assert.equal(delivered.drafts.length,0);assert.equal(delivered.snapshot.items.length,0)
+ assert.equal(delivered.receipts.length,1)
+ assert.deepEqual(recordFieldReceipt(delivered,'delivery',req,id,at),delivered)
+ assert.throws(()=>recordFieldReceipt(delivered,'delivery',req,actor,at))
+ const reserved=recordFieldReceipt(delivered,'dispatch',actor,item.dispatch_id,at)
+ assert.equal(reserved.dispatch_context,null);assert.equal(reserved.dispatch_drafts.length,0);assert.equal(reserved.receipts.length,2)
+ assert.equal(state.drafts.length,1)
+})
+test('receipt journal stays encrypted and cannot be transferred to another company or actor',async()=>{
+ const store=new Map()
+ Object.defineProperty(globalThis,'window',{value:{isSecureContext:true},configurable:true})
+ Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true})
+ Object.defineProperty(globalThis,'navigator',{value:{locks:{request:async(_k,fn)=>fn()}},configurable:true})
+ Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},configurable:true})
+ const v=await openVault('receipt-test-only')
+ const state=recordFieldReceipt({version:1,snapshot,drafts:[]},'photo',item.item_id,item.dispatch_id,'2026-12-05T06:00:00Z')
+ await saveVault(v,state)
+ assert.ok(!v.raw.includes(item.dispatch_id))
+ const reopened=await openVault('receipt-test-only')
+ assert.deepEqual(reopened.state.receipts,state.receipts)
+ await assert.rejects(()=>saveVault(reopened,{...reopened.state,snapshot:{...snapshot,actor_id:customer}}),/otra cuenta/)
+})
