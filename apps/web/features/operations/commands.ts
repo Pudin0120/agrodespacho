@@ -25,6 +25,7 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'vehicle has open maintenance order':'Finaliza la orden de mantenimiento abierta antes de desactivar el vehículo.',
  'fleet vehicle technically unavailable':'El vehículo tiene una restricción técnica. Consulta su expediente de flota.',
  'fleet vehicle in transit':'No se puede abrir una orden de mantenimiento con el vehículo en tránsito.',
  'odometer reading decreases or predates latest':'La lectura debe ser igual o superior a la última y no tener fecha anterior.',
