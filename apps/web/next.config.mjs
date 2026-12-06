@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const config={
  poweredByHeader:false,
+ ...(process.env.AGRODESPACHO_STANDALONE==='1'?{output:'standalone'}:{}),
  async headers(){return [
  {source:'/:path*',headers:[
  {key:'X-Content-Type-Options',value:'nosniff'},
