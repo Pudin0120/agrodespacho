@@ -17,6 +17,7 @@ export default async function Closing({searchParams}:{searchParams:Promise<{org?
  const org=member.organization_id,admin=['owner','admin'].includes(member.role)
  const [company,periodsQ]=await Promise.all([client.from('organizations').select('name,timezone,currency_code').eq('id',org).single(),client.from('ledger_periods').select('id,month_start,status,closed_at,close_note').eq('organization_id',org).order('month_start',{ascending:false}).limit(500)])
  if(company.error||!company.data||periodsQ.error)return <main className="workspace"><p role="alert">No se pudo consultar la empresa o sus períodos.</p></main>
+ const currencyCode=company.data.currency_code
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:company.data.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()),monthNow=['year','month'].map(k=>parts.find(x=>x.type===k)?.value).join('-')
  const period=(periodsQ.data??[]).find(x=>x.id===p.period)||(!p.period?periodsQ.data?.[0]:undefined)
  const tab=p.tab==='profit'?'profit':p.tab==='auxiliary'?'auxiliary':'close',dimension=p.dimension&&Object.hasOwn(dims,p.dimension)?p.dimension:'product',month=p.month&&/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)?p.month:monthNow
@@ -36,7 +37,7 @@ export default async function Closing({searchParams}:{searchParams:Promise<{org?
  const namesResult=await namesQ
  const names=Object.fromEntries((namesResult.data??[]).map((x:{id:string;name?:string;reference?:string|null;display_name?:string})=>[x.id,x.name??x.display_name??x.reference??x.id.slice(0,8)]))
  const failed=[summary,snapshot,findings,aux,profit,trial,namesResult].some(x=>x.error),s=snapshot.data??summary.data
- const money=(n:number|string|null|undefined,c=company.data.currency_code)=>n==null?'—':new Intl.NumberFormat('es-CO',{style:'currency',currency:c,minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n))
+ const money=(n:number|string|null|undefined,c=currencyCode)=>n==null?'—':new Intl.NumberFormat('es-CO',{style:'currency',currency:c,minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n))
  const count=(tab==='close'?findings.count:tab==='auxiliary'?aux.count:profit.count)??0
  return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>CONTROL FINANCIERO</small><nav><Link href={href('close')}>Cierre y estados financieros</Link><Link href={href('auxiliary')}>Conciliación de auxiliares</Link><Link href={href('profit')}>Rentabilidad operativa</Link><Link href={'/finance/ledger?org='+org}>Contabilidad general</Link><Link href={'/finance/liquidity?org='+org}>Cartera y liquidez</Link></nav></aside><main className="workspace"><header><div><small>{company.data.name}</small><h1>Control contable y resultados</h1><p>Períodos, auxiliares y contribución por operación.</p></div><Link href={href(tab,page)}>Actualizar</Link></header>
  {failed?<section className="panel"><p role="alert">No se pudo completar la consulta. El cierre permanece deshabilitado.</p></section>:<>
