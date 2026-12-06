@@ -32,3 +32,8 @@ test('bounded window',()=>{
  let s={frames:[]};for(let i=0;i<100;i++)s=addScaleSample(s.frames,'ST,GS,100,kg',i*600,profile)
  assert.equal(s.frames.length,10);assert.equal(s.stable,true);assert.equal(s.weight,100000)
 })
+
+test('high frequency devices still reach a real stable time window',()=>{
+ let s={frames:[]};for(let i=0;i<100;i++)s=addScaleSample(s.frames,'ST,GS,100,kg',1000+i*20,profile)
+ assert.equal(s.stable,true);assert.ok(s.frames.at(-1).at_ms-s.frames[0].at_ms>=500)
+})
