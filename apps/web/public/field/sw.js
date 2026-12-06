@@ -1,6 +1,6 @@
 /* Cache only anonymous, versioned static field assets. No APIs, HTML from ERP, cookies or auth responses. */
-const CACHE='agro-field-shell-v1';
-const ASSETS=['/field/index.html','/field/app.js','/field/vault.js','/field/style.css','/field/icon.svg','/field/manifest.webmanifest'];
+const CACHE='agro-field-shell-v2';
+const ASSETS=['/field/index.html','/field/app.js','/field/vault.js','/field/photos.js','/field/style.css','/field/icon.svg','/field/manifest.webmanifest'];
 const allowed=new Set(ASSETS);
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{const cache=await caches.open(CACHE);for(const path of ASSETS){const response=await fetch(new Request(path,{credentials:'omit',cache:'reload',redirect:'error'}));if(!response.ok||response.type!=='basic'||response.headers.has('Set-Cookie'))throw new Error('Static asset unavailable');await cache.put(path,response);} })());
