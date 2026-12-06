@@ -129,6 +129,9 @@ export async function removePhoto(vault,id,confirmed=false){
   await operation('readwrite',s=>s.delete(id));
  });
 }
-export async function erasePhotos(vault){
- return locked(vault,()=>operation('readwrite',s=>s.clear()));
+// Called only inside the vault lock, so another tab cannot add photos between erasure and key removal.
+export async function erasePhotosUnderLock(){await operation('readwrite',s=>s.clear());}
+export async function guardPhotoScopeUnderLock(previous,next){
+ if(previous?.actor_id===next?.actor_id&&previous?.organization_id===next?.organization_id)return;
+ if(await operation('readonly',s=>s.count()))throw Error('Hay fotografías pendientes de la cuenta original. Sincronízalas antes de cambiar de empresa o usuario.');
 }
