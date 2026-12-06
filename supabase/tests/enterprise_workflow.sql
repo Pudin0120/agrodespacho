@@ -7,6 +7,7 @@ insert into public.parties(id,organization_id,display_name,person_type) values('
 insert into public.party_roles(organization_id,party_id,role) values('b6000000-0000-4000-8000-000000000001','d6000000-0000-4000-8000-000000000001','driver');
 insert into public.driver_profiles(organization_id,party_id,license_category) values('b6000000-0000-4000-8000-000000000001','d6000000-0000-4000-8000-000000000001','C2');
 insert into public.vehicles(id,organization_id,plate,vehicle_type,capacity_kg) values('e6000000-0000-4000-8000-000000000001','b6000000-0000-4000-8000-000000000001','WFT123','Camión',5000);
+select set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000001',true);
 insert into public.dispatches(id,organization_id,branch_id,driver_id,vehicle_id,driver_name_snapshot,vehicle_plate_snapshot,capacity_kg_snapshot,scheduled_date,reference,created_by) values ('f6000000-0000-4000-8000-000000000001','b6000000-0000-4000-8000-000000000001','c6000000-0000-4000-8000-000000000001','d6000000-0000-4000-8000-000000000001','e6000000-0000-4000-8000-000000000001','Conductor ficticio','WFT123',5000,current_date-3,'WFT-001','a6000000-0000-4000-8000-000000000001');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000001',true);
@@ -52,10 +53,14 @@ begin
  perform private.workflow_escalate();perform private.workflow_escalate();perform private.workflow_escalate();
  select * into strict t from public.workflow_tasks where organization_id=org;
  if t.escalation_level<>2 or (select count(*) from public.workflow_task_events where task_id=t.id and event_kind='escalated')<>2 then raise exception 'escalation not bounded';end if;
+ perform set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000001',true);
  update public.dispatches set scheduled_date=current_date+3 where organization_id=org;
+ perform set_config('request.jwt.claim.sub','',true);
  x:=private.automation_run(r.id,'manual',r.updated_by);
  if x->>'status'<>'success' or (x->>'resolved')::int<>1 or not exists(select 1 from public.workflow_tasks where id=t.id and status='resolved') then raise exception 'resolution failed: %',x;end if;
+ perform set_config('request.jwt.claim.sub','a6000000-0000-4000-8000-000000000001',true);
  update public.dispatches set scheduled_date=current_date-3 where organization_id=org;
+ perform set_config('request.jwt.claim.sub','',true);
  x:=private.automation_run(r.id,'manual',r.updated_by);
  if x->>'status'<>'success' or not exists(select 1 from public.workflow_tasks where organization_id=org and generation=2 and status='open') or not exists(select 1 from public.automation_alert_events where alert_id=a.id and generation=1 and event_kind='acknowledged' and note='Revisión de la alerta') then raise exception 'reopen or history failed: %',x;end if;
 end $check$;
