@@ -4,6 +4,8 @@ export type CommandResult=MutationResult
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
 for(const action of ['dispatch.quick','dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+const warehouseActions=new Set(['warehouse.transfer_start','warehouse.transfer_receive','warehouse.transfer_cancel','warehouse.count_record','warehouse.count_review'])
+for(const a of warehouseActions)roles[a]=a==='warehouse.count_review'?['owner','admin']:['owner','admin','logistics']
 const fleetActions=new Set(['fleet.configure','fleet.reading','fleet.work_open','fleet.work_complete','fleet.work_cancel','fleet.inspect'])
 for(const a of fleetActions)roles[a]=['fleet.configure','fleet.work_cancel'].includes(a)?['owner','admin']:['owner','admin','logistics']
 const scheduleActions=new Set(['schedule.block','schedule.release','schedule.reschedule'])
@@ -25,6 +27,13 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'lot has pending warehouse transfer':'El lote está en traslado. Confirma la recepción o cancela el traslado.',
+ 'transfer requires unreserved operable stock':'El lote debe tener existencias utilizables sin reservas.',
+ 'lot has unresolved dispatch history':'El lote tiene despachos activos o con excepciones. No se puede trasladar.',
+ 'lot has pending reconciliation':'Resuelve los conteos o correcciones pendientes antes de trasladar el lote.',
+ 'count snapshot changed; recount required':'Las existencias cambiaron después del conteo. Rechaza y vuelve a contar.',
+ 'count loss must reduce quantity and weight':'La merma debe reducir tanto cantidad como peso. Otras diferencias requieren investigación.',
+ 'warehouse revision changed':'El registro cambió. Actualiza la página.',
  'vehicle has open maintenance order':'Finaliza la orden de mantenimiento abierta antes de desactivar el vehículo.',
  'fleet vehicle technically unavailable':'El vehículo tiene una restricción técnica. Consulta su expediente de flota.',
  'fleet vehicle in transit':'No se puede abrir una orden de mantenimiento con el vehículo en tránsito.',
@@ -105,7 +114,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
  return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
- invoke:(client,p)=>fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ invoke:(client,p)=>warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
  classify:error=>{
  const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
  if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
@@ -113,5 +122,5 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
  if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
  return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
- },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/fleet','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/fleet','/operations/warehouse','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
 }
