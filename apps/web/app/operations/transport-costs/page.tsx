@@ -1,0 +1,44 @@
+import Link from 'next/link'
+import {redirect} from 'next/navigation'
+import {supabase} from '../../../lib/supabase'
+import {CostPrepare,CostReview} from '../../../features/operations/transport-cost-forms'
+import '../operations.css'
+export const dynamic='force-dynamic'
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const money=(n:number|string)=>Number(n).toLocaleString('es-CO',{style:'currency',currency:'COP'})
+const states:Record<string,string>={draft:'Pendiente de revisión',approved:'Aprobado internamente',rejected:'Rechazado',superseded:'Sustituido'}
+const comparisons:Record<string,string>={not_linked:'Sin vínculo',changed:'Acuerdo cambiado',difference:'Importe diferente',matched:'Importe conciliado'}
+export default async function TransportCosts({searchParams}:{searchParams:Promise<{org?:string;phase?:string;page?:string;packet?:string}>}){
+ const p=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()
+ if(!user)redirect('/')
+ const members=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
+ if(members.error)return <main className="workspace"><p role="alert">No se pudieron verificar permisos.</p></main>
+ const member=members.data?.find(m=>m.organization_id===p.org)||(!p.org?members.data?.[0]:undefined)
+ if(!member)redirect('/')
+ const org=member.organization_id,phase=p.phase==='actual'?'actual':'planned',selectedId=p.packet&&uuid.test(p.packet)?p.packet:'',n=Number(p.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=25
+ const href=(ph=phase,pg=1,packet='')=>'/operations/transport-costs?'+new URLSearchParams({org,phase:ph,page:String(pg),...(packet?{packet}:{})})
+ const [company,rows,candidates]=await Promise.all([
+ client.from('organizations').select('timezone,currency_code').eq('id',org).single(),
+ client.from('transport_cost_status').select('*',{count:'exact'}).eq('organization_id',org).eq('phase',phase).order('created_at',{ascending:false}).order('id').range((page-1)*size,page*size-1),
+ client.from('transport_compliance_status').select('dispatch_id,reference,scheduled_date,dispatch_status,packet_id,manifest_reference').eq('organization_id',org).eq('mode','public_intermunicipal').eq('packet_status','approved').in('dispatch_status',phase==='planned'?['reserved']:['delivered','delivered_with_exceptions']).order('scheduled_date',{ascending:false}).order('dispatch_id').limit(100)
+ ])
+ const selected=(candidates.data??[]).find(c=>c.packet_id===selectedId)
+ const empty={data:[],error:null}
+ const [packet,existing,contracts]=await Promise.all([
+ selected?client.from('transport_compliance_packets').select('id,payload').eq('organization_id',org).eq('id',selectedId).single():Promise.resolve({data:null,error:null}),
+ selected?client.from('transport_cost_reviews').select('id,status').eq('organization_id',org).eq('dispatch_id',selected.dispatch_id).eq('phase',phase).in('status',['draft','approved']):empty,
+ selected?client.from('transport_contracts').select('id,status,estimated_amount,final_amount').eq('organization_id',org).eq('dispatch_id',selected.dispatch_id).eq('kind','freight').eq('currency_code','COP').in('status',phase==='actual'?['settled']:['authorized','settlement_draft','settled']):empty
+ ])
+ const parts=company.data?new Intl.DateTimeFormat('en-CA',{timeZone:company.data.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()):[],today=['year','month','day'].map(k=>parts.find(x=>x.type===k)?.value).join('-'),count=rows.count??0
+ const failed=[company,rows,candidates,packet,existing,contracts].some(q=>q.error)||!company.data
+ const single=Array.isArray(packet.data?.payload?.stops)&&packet.data.payload.stops.length===1
+ return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>COSTOS DE TRANSPORTE</small><nav><Link href={href('planned')}>Costos previstos</Link><Link href={href('actual')}>Costos reales</Link><Link href={'/operations/rndc?org='+org}>Expedientes RNDC</Link><Link href={'/finance?org='+org}>Liquidaciones de transporte</Link></nav></aside><main className="workspace"><header><div><h1>Costos eficientes, fletes y tiempos logísticos</h1><p>Registro de consultas SICE-TAC y conciliación económica interna.</p></div><Link href={href(phase,page,selectedId)}>Actualizar</Link></header>
+ <section className="panel"><p>El costo eficiente consultado no es el flete. Se distinguen los dos contratos económicos y los tiempos de espera incluidos en cargue y descargue. Solo se admite una ruta intermunicipal de un destino con expediente revisado. No se calcula un valor oficial ni se realizan transmisiones, pagos o asientos automáticos.</p><a href="https://sicetac.mintransporte.gov.co/" target="_blank" rel="noreferrer">Consultar SICE-TAC oficial</a><p>Verifica la aplicación del régimen a la configuración vehicular y fecha de operación antes de registrar la consulta. Las demás modalidades requieren revisión separada.</p></section>
+ {failed?<section className="panel"><p role="alert">No se pudo verificar la información. Operaciones deshabilitadas.</p></section>:<>
+ <section className="panel"><h2>{phase==='planned'?'Preparación antes de salida':'Revisión de ejecución'}</h2><form method="get"><input type="hidden" name="org" value={org}/><input type="hidden" name="phase" value={phase}/><label>Despacho con expediente revisado<select name="packet" defaultValue={selectedId} required><option value="">Seleccionar (últimos 100)</option>{(candidates.data??[]).map(c=><option key={c.packet_id} value={c.packet_id}>{c.reference} · {c.scheduled_date} · {c.manifest_reference}</option>)}</select></label><button>Consultar despacho</button></form>
+ {selected&&(!single?<p role="alert">La consulta para múltiples destinos exige una revisión por ruta diferente de este registro.</p>:(existing.data??[]).length?<p>Existe una revisión activa para esta fase. Consulta el historial; debe rechazarse o sustituirse para registrar otra.</p>:<CostPrepare key={selectedId+phase} org={org} packet={selectedId} phase={phase} today={today} contracts={contracts.data??[]}/>)}</section>
+ <section className="panel"><h2>Historial de referencias ({count})</h2>{(rows.data??[]).map(r=><details key={r.id+':'+r.status} className="op-record"><summary>{r.reference} · {r.consulted_on} · {states[r.status]} · {money(r.efficient_cost)}</summary><p>Consulta: {r.source_reference} · Soporte: {r.evidence_reference}</p><p>Flete {money(r.freight_amount)} · Diferencia {money(r.freight_margin)}</p><p>Valor a pagar {money(r.vehicle_payment)} · Diferencia {money(r.vehicle_margin)}</p><p>Cargue {r.loading_minutes} min (espera {r.loading_wait_minutes}) · Descargue {r.unloading_minutes} min (espera {r.unloading_wait_minutes}) · Total {r.logistics_minutes} min</p><p>Acuerdo: {comparisons[r.contract_comparison]??r.contract_comparison}{r.contract_amount_snapshot!==null?' · '+money(r.contract_amount_snapshot):''}</p><p>Fuente: {r.source_status==='changed'?'Cambió; requiere revisión':'Registrada'} · {r.note}</p>{r.review_note&&<p>Decisión: {r.review_note}</p>}{r.supersede_note&&<p>Sustitución: {r.supersede_note}</p>}
+ {r.status==='draft'&&(r.created_by===user.id?<p>Requiere otro usuario financiero.</p>:<div className="op-grid">{Number(r.freight_margin)>=0&&Number(r.vehicle_margin)>=0&&r.source_status!=='changed'&&['matched','not_linked'].includes(r.contract_comparison)&&<CostReview org={org} id={r.id} decision="approved"/>}<CostReview org={org} id={r.id} decision="rejected"/></div>)}{r.status==='approved'&&<CostReview org={org} id={r.id} decision="superseded"/>}</details>)}
+ {!count&&<p>No hay consultas en esta fase.</p>}<div className="op-buttons">{page>1&&<Link href={href(phase,page-1)}>Anterior</Link>}<span>Página {page}</span>{page*size<count&&<Link href={href(phase,page+1)}>Siguiente</Link>}</div></section></>}
+ </main></div>
+}
