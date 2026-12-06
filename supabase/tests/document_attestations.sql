@@ -15,6 +15,9 @@ insert into public.business_documents(id,organization_id,document_kind,source_ki
 values('d1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','sale_invoice','receivable',gen_random_uuid(),null,'c1000000-0000-4000-8000-000000000001','2024-11-30','2024-12-02','COP',1190,'{"document_number":"123456789","name":"Contraparte sintética"}','{}','{}','[]','Soporte sintético',null,null,'e1000000-0000-4000-8000-000000000001',1,'INT-TEST1-1','prepared','a1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000002',now());
 insert into public.document_fiscal_calculations(id,organization_id,document_id,status,payload,payload_sha256,commercial_total,net_amount,vat_amount,created_by,reviewed_by,reviewed_at,review_note) values('f1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000001','approved','{}',repeat('1',64),1190,1000,190,'a1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000002',now(),'Cálculo sintético revisado');
 insert into public.evidence_files(id,organization_id,category,business_document_id,original_name,mime_type,byte_size,declared_sha256,captured_on,purpose,status,created_by,submitted_at,reviewed_by,reviewed_at,verified_at) values('91000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','invoice_original','d1000000-0000-4000-8000-000000000001','synthetic.pdf','application/pdf',100,repeat('3',64),'2024-12-02','Prueba de metadatos sin archivo real','approved','a1000000-0000-4000-8000-000000000001',now(),'a1000000-0000-4000-8000-000000000002',now(),now());
+insert into auth.sessions(id,user_id,created_at,updated_at,aal) values
+('a2000000-0000-4000-8000-000000000002','a1000000-0000-4000-8000-000000000002',now(),now(),'aal2'),
+('a2000000-0000-4000-8000-000000000003','a1000000-0000-4000-8000-000000000003',now(),now(),'aal2');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
 do $check$
@@ -28,9 +31,9 @@ begin
  decision:=jsonb_build_object('id',rid,'evidence_sha256',repeat('3',64),'confirmation','ACEPTO EL DOCUMENTO');
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision);raise exception 'requester signed';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claim.sub',signer::text,true);
- perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal1','session_id',gen_random_uuid())::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal1','session_id','a2000000-0000-4000-8000-000000000002')::text,true);
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision);raise exception 'aal1 accepted';exception when insufficient_privilege then null;end;
- perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal2','session_id',gen_random_uuid())::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal2','session_id','a2000000-0000-4000-8000-000000000002')::text,true);
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision||'{"confirmation":"NO"}');raise exception 'invalid statement accepted';exception when sqlstate '22023' then if sqlerrm<>'explicit document acceptance required' then raise;end if;end;
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision||jsonb_build_object('evidence_sha256',repeat('b',64)));raise exception 'wrong evidence hash accepted';exception when sqlstate '22023' then if sqlerrm<>'explicit document acceptance required' then raise;end if;end;
  r:=public.document_attestation_command(org,sign_req,'attestation.sign',decision);
@@ -38,7 +41,7 @@ begin
  if not exists(select 1 from public.document_attestation_status where id=rid and status='signed' and signer_id=signer and envelope_integrity and length(signed_sha256)=64 and signed_payload->>'method'='authenticated_mfa_attestation' and signed_payload->'evidence'->>'sha256'=repeat('3',64)) then raise exception 'signed envelope mismatch';end if;
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.cancel',jsonb_build_object('id',rid,'note','No procede cancelar'));raise exception 'signed request cancelled';exception when no_data_found then null;end;
  perform set_config('request.jwt.claim.sub',outsider::text,true);
- perform set_config('request.jwt.claims',jsonb_build_object('sub',outsider,'role','authenticated','aal','aal2','session_id',gen_random_uuid())::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',outsider,'role','authenticated','aal','aal2','session_id','a2000000-0000-4000-8000-000000000003')::text,true);
  if exists(select 1 from public.document_attestation_status where id=rid) then raise exception 'tenant leak';end if;
 end $check$;
 select 'PASS: synthetic authenticated acceptance, MFA requirement, signer binding, replay and envelope integrity' as result;
