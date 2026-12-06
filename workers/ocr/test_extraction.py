@@ -1,4 +1,7 @@
 import unittest
+import contextlib
+import io
+from worker import run_batch, Failure
 from extraction import decimal_value, date_value, extract, read_tsv
 
 class ExtractionTest(unittest.TestCase):
@@ -58,6 +61,52 @@ class ExtractionTest(unittest.TestCase):
     def test_tsv(self):
         tsv="level\tpage_num\tblock_num\tpar_num\tline_num\tconf\ttext\n5\t1\t1\t1\t1\t90\tCantidad:\n5\t1\t1\t1\t1\t80\t100\n"
         self.assertEqual(read_tsv(tsv),[("Cantidad: 100",85.0,2)])
+
+class WorkerBatchTest(unittest.TestCase):
+    class Client:
+        def __init__(self, jobs):
+            self.jobs = iter(jobs)
+            self.calls = []
+        def rpc(self, act, payload):
+            self.calls.append((act,payload))
+            if act == "ocr.claim":
+                return next(self.jobs, {"status":"empty"})
+            return {"status":"review" if act == "ocr.complete" else "queued"}
+        def download(self, job):
+            return job["id"].encode()
+
+    def job(self, name):
+        return {"status":"running","id":name,"lease_token":"test","mime_type":"image/png","category":"lot_receipt","sha256":"test"}
+
+    def test_batch_keeps_failures_separate(self):
+        client=self.Client([self.job("bad"),self.job("good")])
+        def processor(data,mime,category):
+            if data==b"bad":
+                raise Failure("empty")
+            return {"raw_text":"synthetic"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(run_batch(client,max_jobs=2,processor=processor),(2,1,1))
+        self.assertEqual([a for a,p in client.calls],["ocr.claim","ocr.fail","ocr.claim","ocr.complete"])
+
+    def test_lost_completion_stops_without_failure(self):
+        client=self.Client([self.job("one"),self.job("two")])
+        original=client.rpc
+        def rpc(act,payload):
+            if act=="ocr.complete":
+                client.calls.append((act,payload))
+                raise TimeoutError("response lost")
+            return original(act,payload)
+        client.rpc=rpc
+        with self.assertRaises(TimeoutError):
+            run_batch(client,max_jobs=2,processor=lambda *args: {"raw_text":"synthetic"})
+        self.assertEqual([a for a,p in client.calls],["ocr.claim","ocr.complete"])
+
+    def test_idle_wait_is_bounded(self):
+        client=self.Client([])
+        timer=[0]
+        self.assertEqual(run_batch(client,max_jobs=2,idle_seconds=5,poll_seconds=2,sleep=lambda n:timer.__setitem__(0,timer[0]+n),clock=lambda:timer[0]),(0,0,0))
+        self.assertEqual(timer[0],5)
+        self.assertEqual(len(client.calls),4)
 
 if __name__=="__main__":
     unittest.main()
