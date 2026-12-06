@@ -35,7 +35,7 @@ begin
  p:='{"kind":"products","source_name":"race.csv","rows":[{"sku":"RACE-A","name":"A","family":"Prueba"},{"sku":"RACE-B","name":"B","family":"Prueba"}]}';
  r:=public.catalog_import_command(org,gen_random_uuid(),'import.stage',p);batch_key:=(r->>'id')::uuid;
  if r->>'status'<>'validated' then raise exception 'race fixture invalid';end if;
- insert into public.products(organization_id,sku,name,family) values(org,'RACE-B','Existing','Prueba');
+ perform public.product_register(org,gen_random_uuid(),'{"sku":"RACE-B","name":"Existing","family":"Prueba"}');
  begin perform public.catalog_import_command(org,gen_random_uuid(),'import.commit',jsonb_build_object('id',batch_key,'revision',1));raise exception 'stale batch committed';exception when sqlstate '22023' then null;end;
  if exists(select 1 from public.products where organization_id=org and sku='RACE-A') then raise exception 'partial commit';end if;
  if not exists(select 1 from public.catalog_imports where organization_id=org and id=batch_key and status='validated') then raise exception 'retry state lost';end if;
