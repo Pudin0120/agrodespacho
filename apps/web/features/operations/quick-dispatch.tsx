@@ -1,6 +1,7 @@
 'use client'
 import {useState} from 'react'
 import Link from 'next/link'
+import {useRouter} from 'next/navigation'
 import {CommandForm} from './forms'
 import type {Branch,Party,Product,Presentation,PendingSale,Lot,Driver,Vehicle} from './types'
 type Price={id:string;product_id:string;presentation_id:string|null;market:string;price_date:string;price_type:string;amount:number;currency_code:string;source:string|null}
@@ -16,6 +17,7 @@ const value=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 const validDecimal=(s:string,scale=3)=>new RegExp('^[0-9]{1,9}(\\.[0-9]{1,'+scale+'})?$').test(s)
 const amount=(s:string)=>/^[0-9]{1,12}(\.[0-9]{1,4})?$/.test(s)&&num(s)<1e12
 export function QuickDispatch({org,today,currency,canTrade,branches,customers,products,presentations,drivers,vehicles,sales,lots,prices}:Props){
+ const router=useRouter(),[completed,setCompleted]=useState(false)
  const [branch,setBranch]=useState(branches.length===1?branches[0].id:''),[driver,setDriver]=useState(''),[vehicle,setVehicle]=useState(''),[capacity,setCapacity]=useState(''),[date,setDate]=useState(today)
  const [stops,setStops]=useState<Stop[]>([stop()])
  const update=(i:number,patch:Partial<Stop>)=>setStops(old=>old.map((s,j)=>i===j?{...s,...patch}:s))
@@ -50,7 +52,7 @@ export function QuickDispatch({org,today,currency,canTrade,branches,customers,pr
  for(const [id,q] of bySale)if(q>scaled(saleMap.get(id)!.pending_qty))issues.add('La suma de cargas supera el saldo de un pedido.')
  const money=(v:number)=>new Intl.NumberFormat('es-CO',{style:'currency',currency,maximumFractionDigits:2}).format(v)
  const unloading=(s:Stop)=>{if(!s.rate||!s.unit||!amount(s.rate))return null;const basis=s.unit==='trip'?1:s.unit==='kg'||s.unit==='tonne'?s.items.reduce((n,r)=>n+(validDecimal(r.kg)?num(r.kg):0),0)/(s.unit==='tonne'?1000:1):s.items.reduce((n,r)=>n+(presentationMap.get(lotMap.get(r.lot)?.presentation_id??'')?.unit===s.unit&&validDecimal(r.qty)?num(r.qty):0),0);return Math.round(basis*num(s.rate)*100)/100}
- return <CommandForm org={org} action="dispatch.quick" label="Confirmar despacho y reservar toda la mercancía" disabled={issues.size>0||totalItems>100} build={f=>({
+ return <CommandForm org={org} action="dispatch.quick" label="Confirmar despacho y reservar toda la mercancía" disabled={completed||issues.size>0||totalItems>100} onConfirmed={id=>{setCompleted(true);router.push('/operations/quick?'+new URLSearchParams({org,id}))}} build={f=>({
  branch_id:branch,scheduled_date:date,reference:value(f,'reference')||null,notes:value(f,'notes')||null,
  ...(driver==='new'?{new_driver:{display_name:value(f,'driver_name'),document_type:value(f,'document_type'),document_number:value(f,'document_number'),phone:value(f,'driver_phone'),license_category:value(f,'license'),license_expires_on:value(f,'license_expiry')}}:{driver_id:driver}),
  ...(vehicle==='new'?{new_vehicle:{plate:value(f,'plate'),vehicle_type:value(f,'vehicle_type'),brand:value(f,'brand'),model_year:value(f,'year'),capacity_kg:capacity}}:{vehicle_id:vehicle}),
