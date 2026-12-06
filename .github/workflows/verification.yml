@@ -63,6 +63,8 @@ jobs:
         run: node --test tests/scale-protocol.test.mjs
       - name: WhatsApp adapter and signed webhook tests
         run: node --test tests/whatsapp-adapter.test.mjs
+      - name: Role-aware module directory checks
+        run: node --test tests/navigation.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
