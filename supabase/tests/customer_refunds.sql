@@ -305,6 +305,7 @@ begin
  begin perform public.customer_refund_command(org,gen_random_uuid(),'customer_refund.propose',p||'{"external_reference":"REFUND-OVER","amount":"50000"}');raise exception 'over-reservation accepted';exception when sqlstate '22023' then if sqlerrm<>'invalid refund amount date or support' then raise;end if;end;
  begin perform public.customer_refund_command(org,gen_random_uuid(),'customer_refund.review',jsonb_build_object('id',refund_pay,'decision','approved','note','Revisión propia'));raise exception 'self refund approved';exception when insufficient_privilege then null;end;
  if (select balance from public.cash_account_balances where account_id=cash_key)<>100000 then raise exception 'draft altered cash';end if;
+ if not exists(select 1 from public.ledger_close_findings where organization_id=org and finding_kind='customer_refund_pending' and source_id=refund_pay) then raise exception 'pending refund close finding absent';end if;
  perform set_config('request.jwt.claim.sub',accountant::text,true);
  perform public.customer_refund_command(org,gen_random_uuid(),'customer_refund.review',jsonb_build_object('id',refund_pay,'decision','approved','note','Pago real comprobado'));
  if not exists(select 1 from public.customer_refund_balances where posting_id=refund_key and paid=60000 and amount_due=40000 and pending_amount=0) then raise exception 'partial refund mismatch';end if;
