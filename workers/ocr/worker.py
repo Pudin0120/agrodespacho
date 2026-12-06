@@ -1,4 +1,4 @@
-"""Run a single explicitly scoped job using an authenticated user's token."""
+"""Run a bounded, explicitly scoped OCR batch using an authenticated user token."""
 import argparse
 import getpass
 import hashlib
@@ -9,6 +9,8 @@ import resource
 import shutil
 import subprocess
 import sys
+import signal
+import time
 import tempfile
 import urllib.error
 import urllib.parse
@@ -145,29 +147,73 @@ def process(content, mime, category=None):
         return {"engine_version":version,"page_count":pages,"mean_word_confidence":mean,
                 "raw_text":raw,"proposals":proposals,"warnings":warnings}
 
+def bounded_int(low, high):
+    def parse(value):
+        number = int(value)
+        if not low <= number <= high:
+            raise argparse.ArgumentTypeError(f"Value must be between {low} and {high}")
+        return number
+    return parse
+
+def run_batch(client, max_jobs=1, idle_seconds=0, poll_seconds=10, stopping=lambda: False,
+              sleep=time.sleep, clock=time.monotonic, processor=process):
+    """Each claim has its own lease. Never release a possibly committed result."""
+    claimed = submitted = failed = 0
+    idle_deadline = None
+    while claimed < max_jobs and not stopping():
+        job = client.rpc("ocr.claim", {})
+        if job.get("status") == "empty":
+            if not idle_seconds:
+                break
+            if idle_deadline is None:
+                idle_deadline = clock() + idle_seconds
+            remaining = idle_deadline - clock()
+            if remaining <= 0:
+                break
+            sleep(min(poll_seconds, remaining))
+            continue
+        if job.get("status") != "running":
+            raise Failure("engine")
+        idle_deadline = None
+        claimed += 1
+        base = {"id": job["id"], "lease_token": job["lease_token"]}
+        try:
+            result = processor(client.download(job), job["mime_type"], job["category"])
+        except Failure as exc:
+            response = client.rpc("ocr.fail", dict(base, failure_code=exc.code))
+            if response.get("status") not in ("queued", "failed"):
+                raise Failure("engine")
+            failed += 1
+            print("Procesamiento no completado:", exc.code)
+            continue
+        # A lost completion response must stop the batch, never send a failure
+        # for a job which may already have entered independent review.
+        response = client.rpc("ocr.complete", dict(base, sha256=job["sha256"], **result))
+        if response.get("status") != "review":
+            raise Failure("engine")
+        submitted += 1
+        print("Extracción presentada para revisión humana.")
+    return claimed, submitted, failed
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--organization",required=True)
+    parser.add_argument("--max-jobs",type=bounded_int(1,100),default=1)
+    parser.add_argument("--idle-seconds",type=bounded_int(0,300),default=0)
+    parser.add_argument("--poll-seconds",type=bounded_int(2,60),default=10)
     args=parser.parse_args()
+    # Do not accept token arguments or persist refresh credentials.
     client=Client(os.environ["SUPABASE_URL"],os.environ["SUPABASE_PUBLISHABLE_KEY"],
                   getpass.getpass("Token de acceso de usuario autorizado: "),args.organization)
-    job=client.rpc("ocr.claim",{})
-    if job.get("status")=="empty":
-        print("Sin trabajos disponibles.")
-        return 0
-    if job.get("status")!="running":
-        return 1
-    base={"id":job["id"],"lease_token":job["lease_token"]}
-    try:
-        result=process(client.download(job),job["mime_type"],job["category"])
-    except Failure as exc:
-        client.rpc("ocr.fail",dict(base,failure_code=exc.code))
-        print("Procesamiento no completado:",exc.code)
-        return 1
-    # Do not turn a lost completion response into a failure command.
-    client.rpc("ocr.complete",dict(base,sha256=job["sha256"],**result))
-    print("Extracción presentada para revisión humana.")
-    return 0
+    stop = False
+    def shutdown(signum, frame):
+        nonlocal stop
+        stop = True
+    signal.signal(signal.SIGINT,shutdown)
+    signal.signal(signal.SIGTERM,shutdown)
+    claimed, submitted, failed = run_batch(client,args.max_jobs,args.idle_seconds,args.poll_seconds,lambda: stop)
+    print(f"Trabajos tomados: {claimed}; enviados a revisión: {submitted}; no completados: {failed}.")
+    return 1 if failed else 0
 
 if __name__=="__main__":
     try:
