@@ -8,5 +8,5 @@ export function WorkflowProgress({org,id,revision,start=false}:{org:string;id:st
  return <FinanceForm org={org} action={start?'workflow.start':'workflow.note'} label={start?'Iniciar seguimiento':'Registrar avance'} build={f=>({id,revision,note:String(f.get('note')??'').trim()})}><label>Registro de seguimiento<textarea name="note" required minLength={5} maxLength={500}/></label></FinanceForm>
 }
 export function WorkflowRead({org,id}:{org:string;id:string}){
- return <FinanceForm org={org} action="workflow.read" label="Marcar como leída" build={()=>({id})}/>
+ return <FinanceForm org={org} action="workflow.read" label="Marcar como leída" build={()=>({id})}><span>Confirma la lectura de este aviso.</span></FinanceForm>
 }
