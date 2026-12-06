@@ -26,9 +26,16 @@ export async function POST(request:Request){
   const length=Number(request.headers.get('content-length'))
   if(!Number.isSafeInteger(length)||length<1||length>16384)return reply({ok:false,message:'Solicitud demasiado grande o sin longitud.'},413)
   const p=await request.json()
-  if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!uuid(p.item_id)||!['receipt','submit'].includes(p.action))return reply({ok:false,message:'Solicitud inválida.'},400)
+  if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!['receipt','submit','photo_receipt'].includes(p.action)||(p.action!=='photo_receipt'&&!uuid(p.item_id)))return reply({ok:false,message:'Solicitud inválida.'},400)
   const client=await supabase(),{data:{user},error}=await client.auth.getUser()
   if(error||!user||user.id!==p.actor)return forbidden()
+  if(p.action==='photo_receipt'){
+   if(!uuid(p.dispatch_id)||!['dispatch_photo','delivery_proof'].includes(p.category)||typeof p.sha256!=='string'||!/^[0-9a-f]{64}$/.test(p.sha256)||!Number.isInteger(p.size)||p.size<4||p.size>1048576||typeof p.captured_on!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(p.captured_on))return reply({ok:false,message:'Fotografía inválida.'},400)
+   const {data,error:receiptError}=await client.rpc('field_photo_receipt',{org:p.org,req:p.req,expected_actor:p.actor,target:p.dispatch_id,category_value:p.category,sha:p.sha256,byte_count:p.size,captured:p.captured_on})
+   if(receiptError)return receiptError.code==='42501'?forbidden():reply({ok:false,code:receiptError.code==='23505'?'conflict':'uncertain',message:'No se pudo confirmar el expediente fotográfico.'},receiptError.code==='23505'?409:503)
+   if(!['unknown','reserved','expired','committed'].includes(data?.status))return reply({ok:false,message:'Confirmación no disponible.'},503)
+   return reply({ok:true,status:data.status,id:data.id,review_status:data.review_status})
+  }
   const receipt=async()=>client.rpc('field_receipt',{org:p.org,req:p.req,expected_actor:p.actor,item_key:p.item_id})
   // Reconcile a possibly committed request before another write.
   const existing=await receipt()
