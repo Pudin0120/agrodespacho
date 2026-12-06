@@ -1,0 +1,30 @@
+import Link from 'next/link'
+import {redirect} from 'next/navigation'
+import {supabase} from '../../../lib/supabase'
+import {ScaleDeviceForm,type ScaleDevice} from '../../../features/operations/scale-forms'
+import '../operations.css'
+export const dynamic='force-dynamic'
+export default async function Scales({searchParams}:{searchParams:Promise<{org?:string;page?:string}>}){
+ const p=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()
+ if(!user)redirect('/')
+ const members=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','logistics','accountant'])
+ if(members.error)return <main className="workspace"><p role="alert">No se pudieron verificar permisos.</p></main>
+ const member=members.data?.find(m=>m.organization_id===p.org)||(!p.org?members.data?.[0]:undefined)
+ if(!member)redirect('/')
+ const org=member.organization_id,admin=['owner','admin'].includes(member.role),n=Number(p.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=25
+ const href=(pg=1)=>'/operations/scales?'+new URLSearchParams({org,page:String(pg)})
+ const [company,branches,devices]=await Promise.all([
+ client.from('organizations').select('timezone').eq('id',org).single(),
+ client.from('branches').select('id,name,active').eq('organization_id',org).order('name').limit(500),
+ client.from('scale_devices').select('*',{count:'exact'}).eq('organization_id',org).order('code').order('id').range((page-1)*size,page*size-1)
+ ])
+ const failed=[company,branches,devices].some(q=>q.error)||!company.data
+ const parts=company.data?new Intl.DateTimeFormat('en-CA',{timeZone:company.data.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()):[],today=['year','month','day'].map(k=>parts.find(x=>x.type===k)?.value).join('-'),count=devices.count??0
+ const activeBranches=(branches.data??[]).filter(b=>b.active)
+ return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>BÁSCULAS ELECTRÓNICAS</small><nav><Link href={'/operations/weighing?org='+org}>Conciliación de pesajes</Link><Link href={'/operations/warehouse?org='+org}>Almacenes</Link></nav></aside><main className="workspace"><header><div><h1>Dispositivos de pesaje</h1><p>Perfiles de comunicación, vigencias y control de cambios.</p></div><Link href={href(page)}>Actualizar</Link></header>
+ <section className="panel"><p>Se admiten dos perfiles seriales ASCII de peso bruto estable en kilogramos, con tramas terminadas en CR o LF. Confirma la salida y parámetros con el fabricante. No todos los indicadores utilizan estos formatos. El navegador no verifica la identidad física ni la certificación metrológica del dispositivo.</p></section>
+ {failed?<section className="panel"><p role="alert">No se pudo verificar la información. Operaciones deshabilitadas.</p></section>:<>
+ {admin&&<section className="panel"><h2>Nuevo dispositivo</h2><ScaleDeviceForm org={org} branches={activeBranches}/></section>}
+ <section className="panel"><h2>Dispositivos ({count})</h2>{((devices.data??[]) as ScaleDevice[]).map(d=><details key={d.id+':'+d.revision} className="op-record"><summary>{d.code} · {d.name} · {d.active?'Activo':'Deshabilitado'} · {d.verification_valid_until<today?'Vigencia vencida':'Vigencia registrada'}</summary><p>Serie: {d.serial_number} · Sucursal: {(branches.data??[]).find(b=>b.id===d.branch_id)?.name??d.branch_id}</p><p>Perfil {d.protocol} · {d.baud_rate} baud · {d.data_bits} bits · {d.parity} · {d.stop_bits} parada</p><p>Capacidad {d.capacity_kg} kg · División {d.division_kg} kg · Revisión {d.revision}</p><p>Verificación: {d.verification_reference} · Hasta {d.verification_valid_until}</p>{admin&&<ScaleDeviceForm org={org} branches={activeBranches} device={d}/>}</details>)}{!count&&<p>No hay dispositivos registrados.</p>}<div className="op-buttons">{page>1&&<Link href={href(page-1)}>Anterior</Link>}<span>Página {page}</span>{page*size<count&&<Link href={href(page+1)}>Siguiente</Link>}</div></section></>}
+ </main></div>
+}
