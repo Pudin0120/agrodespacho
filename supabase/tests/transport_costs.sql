@@ -112,5 +112,6 @@ begin
  perform public.transport_cost_command(org,gen_random_uuid(),'transport_cost.review',jsonb_build_object('id',cost_id,'decision','approved','note','Ejecución verificada'));
  if not exists(select 1 from public.transport_cost_status where id=cost_id and phase='actual' and status='approved' and contract_comparison='matched' and logistics_minutes=240 and waiting_minutes=65) then raise exception 'actual cost mismatch';end if;
  if exists(select 1 from public.transport_cash_entries where contract_id=contract_key) then raise exception 'unexpected payment';end if;
+ if not exists(select 1 from public.transport_cost_variances where actual_review_id=cost_id and total_logistics_change_minutes=30 and loading_wait_change_minutes=20 and freight_change=0) then raise exception 'variance mismatch';end if;
 end $check$;
 rollback;
