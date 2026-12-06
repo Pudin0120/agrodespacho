@@ -28,12 +28,12 @@ function resolve(p:GatewayProfile):Ready{
 export function factusReadiness(p:GatewayProfile){return resolve(p).state}
 type Json={ [key:string]:unknown }
 function object(x:unknown):Json{if(!x||typeof x!=='object'||Array.isArray(x))throw Error('contract');return x as Json}
-async function read(response:Response){
+async function read(response:Response,maxBody=MAX_BODY){
  const length=response.headers.get('content-length')
- if(length!==null&&(!/^\d+$/.test(length)||Number(length)>MAX_BODY))throw Error('contract')
+ if(length!==null&&(!/^\d+$/.test(length)||Number(length)>maxBody))throw Error('contract')
  if(!/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type')??'')||!response.body)throw Error('contract')
  const reader=response.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,raw=''
- try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_BODY)throw Error('contract');raw+=decoder.decode(value,{stream:true})}raw+=decoder.decode();return {data:object(JSON.parse(raw)),digest:createHash('sha256').update(raw).digest('hex')}}
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBody)throw Error('contract');raw+=decoder.decode(value,{stream:true})}raw+=decoder.decode();return {data:object(JSON.parse(raw)),digest:createHash('sha256').update(raw).digest('hex')}}
  finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
 function date(x:unknown):x is string{return typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x}
@@ -131,4 +131,45 @@ export async function executeFactusInvoice(profile:GatewayProfile,claim:{referen
   const body=await read(detail)
   return normalizeFactusInvoice(body.data,claim.reference_code,body.digest,detail.status)
  }catch{return fail(sent||controller.signal.aborted?'uncertain':'contract_mismatch')}finally{clearTimeout(timer)}
+}
+
+export type FactusArtifactKind='pdf'|'xml'|'attached_xml'
+export function decodeFactusArtifact(raw:unknown,kind:FactusArtifactKind,cufe:string,number:string):Buffer{
+ if(!['pdf','xml','attached_xml'].includes(kind)||!/^[0-9a-f]{96}$/.test(cufe)||!/^[A-Za-z0-9-]{1,64}$/.test(number))throw Error('artifact')
+ const data=object(object(raw).data),encoded=data[kind==='pdf'?'pdf_base_64_encoded':'xml_base_64_encoded']
+ const max=5242880
+ if(typeof encoded!=='string'||encoded.length===0||encoded.length>Math.ceil(max/3)*4||encoded.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw Error('artifact')
+ const bytes=Buffer.from(encoded,'base64')
+ if(!bytes.length||bytes.length>max||bytes.toString('base64')!==encoded)throw Error('artifact')
+ if(kind==='pdf'){
+  if(bytes.subarray(0,5).toString('ascii')!=='%PDF-'||!bytes.subarray(Math.max(0,bytes.length-1024)).toString('ascii').includes('%%EOF'))throw Error('artifact')
+ }else{
+  const xml=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
+  if(!/^\s*(?:<\?xml[^?]*\?>\s*)?<(?:[A-Za-z0-9_-]+:)?(?:Invoice|AttachedDocument)(?:\s|>)/.test(xml)||/<!DOCTYPE|<!ENTITY/i.test(xml)||!xml.toLowerCase().includes(cufe)||!xml.includes(number))throw Error('artifact')
+  // Structural/identity screening only; no XML parser, signature validation, or entity expansion.
+ }
+ return bytes
+}
+export async function retrieveFactusArtifact(p:GatewayProfile,invoice:{reference_code:string;remote_number:string;cufe:string},kind:FactusArtifactKind):Promise<{ok:true;bytes:Buffer;digest:string}|{ok:false;state:'failed'|'uncertain'}>{
+ const binding=resolve(p)
+ if(binding.state!=='configured'||!['pdf','xml','attached_xml'].includes(kind)||!/^[A-Za-z0-9-]{1,64}$/.test(invoice.remote_number)||!/^[0-9a-f]{96}$/.test(invoice.cufe))return {ok:false,state:'failed'}
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000)
+ const send=(path:string,init:RequestInit)=>fetch(ORIGIN+path,{...init,redirect:'error',cache:'no-store',signal:controller.signal})
+ try{
+  const auth=await send('/oauth/token',{method:'POST',headers:{accept:'application/json','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password',...binding.credentials})})
+  if(auth.status!==200){await auth.body?.cancel().catch(()=>{});return {ok:false,state:'failed'}}
+  const {data}=await read(auth)
+  if(typeof data.access_token!=='string'||data.access_token.length<16||data.access_token.length>16384||/[^\x21-\x7e]/.test(data.access_token)||typeof data.token_type!=='string'||data.token_type.toLowerCase()!=='bearer')return {ok:false,state:'failed'}
+  const headers={accept:'application/json',authorization:'Bearer '+data.access_token}
+  const base='/v2/bills/'+encodeURIComponent(invoice.remote_number)
+  const detail=await send(base,{method:'GET',headers})
+  if(detail.status!==200){await detail.body?.cancel().catch(()=>{});return {ok:false,state:'failed'}}
+  const body=await read(detail),verified=normalizeFactusInvoice(body.data,invoice.reference_code,body.digest,detail.status)
+  if(verified.state!=='validated'||verified.number!==invoice.remote_number||verified.cufe!==invoice.cufe)return {ok:false,state:'failed'}
+  const endpoint=kind==='pdf'?'download-pdf':kind==='xml'?'download-xml':'download-attached-document-xml'
+  const response=await send(base+'/'+endpoint,{method:'GET',headers})
+  if(response.status!==200){await response.body?.cancel().catch(()=>{});return {ok:false,state:'failed'}}
+  const downloaded=await read(response,7500000),bytes=decodeFactusArtifact(downloaded.data,kind,invoice.cufe,invoice.remote_number)
+  return {ok:true,bytes,digest:createHash('sha256').update(bytes).digest('hex')}
+ }catch{return {ok:false,state:controller.signal.aborted?'uncertain':'failed'}}finally{clearTimeout(timer)}
 }
