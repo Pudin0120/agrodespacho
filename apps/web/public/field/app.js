@@ -1,6 +1,7 @@
 import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid} from './vault.js';
+import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
 const $=id=>document.getElementById(id),status=$('status');
-let vault=null,busy=false,lastActivity=Date.now();
+let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false;
 const unitLabels={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
 const say=text=>{status.textContent=text;};
 function el(tag,text,klass){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(klass)node.className=klass;return node;}
@@ -17,7 +18,7 @@ async function api(path,body){
  finally{clearTimeout(timer);}
 }
 function lock(){
- vault=null;$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();
+ vault=null;photoList=[];photoProblem=false;$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();
  say('Espacio local bloqueado.');
 }
 function quantityInput(form,label,value,unit){
@@ -27,7 +28,7 @@ function textInput(form,label,max,required){
  const l=el('label',label),input=el('input');input.type='text';input.maxLength=max;input.required=required;input.autocomplete='off';l.append(input);form.append(l);return input;
 }
 const short=id=>id.slice(0,8);
-async function persist(next){await saveVault(vault,next);render();}
+async function persist(next){const current=vault;await saveVault(current,next,state=>guardPhotoScopeUnderLock(current.state.snapshot,state.snapshot));if(vault===current)render();}
 function replaceDraft(req,replacement){
  const state=vault.state;
  return {...state,drafts:state.drafts.flatMap(d=>d.req===req?(replacement?[replacement]:[]):[d])};
@@ -93,6 +94,55 @@ function render(){
   $('drafts').append(article);
  }
  if(!drafts.length)$('drafts').append(el('p','No hay borradores pendientes.','muted'));
+ renderPhotos();
+}
+async function refreshPhotos(current=vault){
+ try{
+  const list=await listPhotos(current);
+  if(vault!==current)return;
+  photoList=list;photoProblem=false;
+ }catch{if(vault!==current)return;photoList=[];photoProblem=true;}
+ renderPhotos();
+}
+function renderPhotos(){
+ if(!vault)return;
+ const capture=$('photoCapture'),queue=$('photos');capture.replaceChildren();queue.replaceChildren();
+ if(photoProblem){queue.append(el('p','No se pudieron abrir las fotografías cifradas. No se modificaron los archivos. Bloquea y vuelve a abrir o, si necesitas eliminar el espacio, usa el control de borrado.'));return;}
+ const s=vault.state.snapshot,dispatches=[...new Set([...(s?.items??[]),...vault.state.drafts].map(i=>i.dispatch_id))];
+ if(s&&dispatches.length&&photoList.length<10){
+  const form=el('form'),dispatch=el('select'),category=el('select'),file=el('input'),day=el('input');
+  for(const id of dispatches){const o=el('option','Despacho '+short(id));o.value=id;dispatch.append(o);}
+  for(const [key,label] of [['dispatch_photo','Fotografía de la carga'],['delivery_proof','Evidencia de entrega']]){const o=el('option',label);o.value=key;category.append(o);}
+  file.type='file';file.accept='image/jpeg,image/png,image/webp';file.setAttribute('capture','environment');file.required=true;
+  day.type='date';day.required=true;const now=new Date();day.value=String(now.getFullYear()).padStart(4,'0')+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');day.max=day.value;
+  for(const [label,node] of [['Despacho',dispatch],['Tipo de fotografía',category],['Fecha de captura',day],['Cámara o imagen',file]]){const l=el('label',label);l.append(node);form.append(l);}
+  const consent=el('label','Confirmo que la imagen muestra la mercancía o entrega y no contiene cédulas, licencias, personas identificables ni información personal innecesaria. '),check=el('input');check.type='checkbox';check.required=true;consent.prepend(check);form.append(consent,el('button','Guardar fotografía cifrada'));
+  form.addEventListener('submit',e=>{e.preventDefault();run(async()=>{
+   const current=vault,selected=file.files?.[0];if(!selected)throw Error('Selecciona una fotografía.');
+   const bytes=await normalizePhoto(selected);
+   try{if(vault!==current)throw Error('Espacio bloqueado.');await addPhoto(current,dispatch.value,category.value,day.value,bytes);file.value='';await refreshPhotos(current);if(vault===current)say('Fotografía cifrada guardada localmente. Aún no ha sido enviada.');}finally{bytes.fill(0);}
+  });});capture.append(form);
+ }else capture.append(el('p',photoList.length>=10?'Límite de diez fotografías pendientes alcanzado.':'Descarga una lista de despachos para capturar evidencias.','muted'));
+ for(const m of photoList){
+  const article=el('article');article.append(el('h3',(m.category==='delivery_proof'?'Entrega':'Carga')+' · despacho '+short(m.dispatch_id)),el('p',m.captured_on+' · '+Math.ceil(m.size/1024)+' KB'),el('p',m.status==='draft'?'Pendiente de envío':'Envío previo sin confirmación. Conserva el mismo archivo y solicitud.'));
+  const actions=el('div',null,'actions');actions.append(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>{
+   if(!navigator.onLine)throw Error('Necesitas conexión para enviar fotografías.');
+   const current=vault,{meta,bytes}=await preparePhoto(current,m.req);
+   try{
+    if(vault!==current)throw Error('Espacio bloqueado.');
+    const form=new FormData();form.set('org',meta.organization_id);form.set('field_actor',meta.actor_id);form.set('request_id',meta.req);form.set('target_id',meta.dispatch_id);form.set('category',meta.category);form.set('captured_on',meta.captured_on);form.set('purpose','Captura de campo');form.set('file',new Blob([bytes],{type:'image/jpeg'}),'campo-'+meta.req+'.jpg');
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
+    let result;
+    try{const response=await fetch('/api/evidence',{method:'POST',body:form,credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});result=await response.json();}catch{throw Error('No se confirmó el envío. Conserva la fotografía y reintenta la misma solicitud.');}finally{clearTimeout(timer);}
+    if(!result.ok||!isUuid(result.id))throw Error(result.message??'No se confirmó la carga de la fotografía.');
+    if(vault!==current)return;
+    await removePhoto(current,meta.req,true);say('Archivo recibido por el servidor. Consulta su revisión en Expedientes privados.');
+   }finally{bytes.fill(0);if(vault===current)await refreshPhotos(current);}
+  }));
+  if(m.status==='draft')actions.append(button('Descartar fotografía',async()=>{if(window.confirm('¿Eliminar esta fotografía que aún no se envió?')){await removePhoto(vault,m.req);await refreshPhotos();say('Fotografía descartada.');}},'secondary'));
+  article.append(actions);queue.append(article);
+ }
+ if(!photoList.length)queue.append(el('p','No hay fotografías pendientes.','muted'));
 }
 async function confirmCommitted(d){
  const state=vault.state;
@@ -100,7 +150,7 @@ async function confirmCommitted(d){
 }
 $('unlockForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const phrase=$('phrase').value;$('phrase').value='';
- vault=await openVault(phrase);$('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');
+ vault=await openVault(phrase);await refreshPhotos(vault);$('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');
 });});
 $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const org=$('org').value.trim();if(!isUuid(org))throw Error('Identificador de empresa inválido.');
@@ -112,8 +162,8 @@ $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>
 });});
 $('lock').addEventListener('click',()=>{if(!busy)lock();});
 $('forget').addEventListener('click',()=>run(async()=>{
- if(!window.confirm('Se eliminarán todos los borradores locales, incluso los de envío incierto. Esto NO anula operaciones del servidor. ¿Continuar?'))return;
- await eraseVault(vault);lock();say('Espacio local eliminado de este navegador.');
+ if(!window.confirm('Se eliminarán todos los borradores y fotografías locales, incluso los de envío incierto. Esto NO anula operaciones del servidor. ¿Continuar?'))return;
+ await eraseVault(vault,erasePhotosUnderLock);lock();say('Espacio local eliminado de este navegador.');
 }));
 const updateNetwork=()=>{$('network').textContent=navigator.onLine?'Conexión disponible':'Sin conexión';};
 addEventListener('online',updateNetwork);addEventListener('offline',updateNetwork);updateNetwork();
