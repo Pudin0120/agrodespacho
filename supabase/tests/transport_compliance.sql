@@ -82,7 +82,14 @@ begin
  select id into strict stop_key from public.dispatch_stops where dispatch_id=t2;
  r:=public.transport_compliance_command(org,gen_random_uuid(),'rndc.prepare',jsonb_build_object('dispatch_id',t2,'mapping',jsonb_build_object('mode','private_own_goods','origin_code','15001','ownership_evidence','Factura ficticia','vehicle_possession_evidence','Posesión ficticia','stops',jsonb_build_array(jsonb_build_object('stop_id',stop_key,'destination_code','15001','document_reference','REMISION-TEST','evidence_reference','Soporte ficticio')))));packet:=(r->>'id')::uuid;
  if not exists(select 1 from public.transport_compliance_packets where id=packet and mode='private_own_goods' and manifest_reference is null) then raise exception 'private transport packet mismatch';end if;
+ -- Cross-module summary preserves the operational item and links its reviewed RNDC record.
+ r:=public.dispatch_integration_summary(org,t1);
+ if r->'trace'->>'item_count'<>'1' or r->'trace'->>'trace_item_count'<>'1' or r->'trace'->'items'->0->>'lot_origin'<>'purchase' or r->'compliance'->>'readiness'<>'completion_reviewed' then raise exception 'integration trace mismatch';end if;
+ if exists(select 1 from public.integrity_findings where organization_id=org and check_kind in ('transport_packet_hash','transport_closure_hash')) then raise exception 'valid transport hashes flagged';end if;
  perform set_config('request.jwt.claim.sub',outsider::text,true);
+ begin perform public.dispatch_integration_summary(org,t1);raise exception 'cross-tenant trace accepted';exception when insufficient_privilege then null;end;
+ if exists(select 1 from public.cross_module_followup where organization_id=org) or exists(select 1 from public.integrity_findings where organization_id=org) then raise exception 'cross-tenant follow-up leak';end if;
+
  if exists(select 1 from public.transport_compliance_packets where organization_id=org) or exists(select 1 from public.transport_compliance_closures where organization_id=org) then raise exception 'tenant leak';end if;
 end $check$;
 reset role;
