@@ -82,6 +82,36 @@ export function validateDispatchAgainstContext(raw,c){
  return p;
 }
 
+// Local pending cargo is a planning hold, not a server reservation.
+export function validateDispatchAgainstQueue(raw,c,queue){
+ const p=validateDispatchAgainstContext(raw,c),lots=new Map(),sales=new Map();
+ for(const d of [...queue,{payload:p}]){
+  for(const x of d.payload.items){
+   const q=milli(x.quantity),w=milli(x.weight_kg),old=lots.get(x.lot_id)??[0,0];
+   lots.set(x.lot_id,[old[0]+q,old[1]+w]);
+   if(x.sale_line_id)sales.set(x.sale_line_id,(sales.get(x.sale_line_id)??0)+q);
+  }
+ }
+ for(const x of p.items){
+  const l=c.lots.find(z=>z.id===x.lot_id),[q,w]=lots.get(x.lot_id);
+  if(q>milli(l.available_qty)||w>milli(l.available_kg)||(q===milli(l.available_qty))!==(w===milli(l.available_kg)))throw Error('La carga y los borradores pendientes superan el saldo local o dejan un remanente incompatible.');
+  if(x.sale_line_id&&sales.get(x.sale_line_id)>milli(c.sales.find(z=>z.id===x.sale_line_id).available_qty))throw Error('Los borradores pendientes superan el saldo del pedido.');
+ }
+ return p;
+}
+export function recordFieldReceipt(state,kind,req,id,confirmedAt=new Date().toISOString()){
+ if(!state.snapshot||!['delivery','dispatch','photo'].includes(kind)||!isUuid(req)||!isUuid(id)||!Number.isFinite(Date.parse(confirmedAt)))throw Error('Confirmación inválida.');
+ const history=state.receipts??[],previous=history.find(x=>x.req===req);
+ if(previous&&(previous.id!==id||previous.kind!==kind))throw Error('La confirmación no coincide con el historial local.');
+ const next=previous?history:[{req,id,kind,confirmed_at:confirmedAt},...history].slice(0,100);
+ if(kind==='delivery'){
+  const draft=state.drafts.find(d=>d.req===req);
+  return {...state,receipts:next,drafts:state.drafts.filter(d=>d.req!==req),snapshot:{...state.snapshot,items:state.snapshot.items.filter(i=>i.item_id!==draft?.item_id)}};
+ }
+ if(kind==='dispatch')return {...state,receipts:next,dispatch_drafts:(state.dispatch_drafts??[]).filter(d=>d.req!==req),dispatch_context:null};
+ return {...state,receipts:next};
+}
+
 function validateState(s){
  if(!s||s.version!==1||!Array.isArray(s.drafts)||s.drafts.length>200)throw Error('Espacio local incompatible.');
  const snapshot=s.snapshot===null?null:validateSnapshot(s.snapshot),seen=new Set();
@@ -95,7 +125,10 @@ function validateState(s){
  const queue=s.dispatch_drafts??[];must(Array.isArray(queue)&&queue.length<=10);
  const reqs=new Set();
  const dispatch_drafts=queue.map(d=>{must(snapshot&&d&&isUuid(d.req)&&!reqs.has(d.req)&&['draft','attempted','conflict'].includes(d.status));reqs.add(d.req);return {req:d.req,status:d.status,payload:validateDispatchPayload(d.payload)};});
- return {version:1,snapshot,drafts,dispatch_context,dispatch_drafts};
+ const receipts=s.receipts??[];must(Array.isArray(receipts)&&receipts.length<=100&&(!receipts.length||snapshot));
+ const receiptKeys=new Set();
+ const history=receipts.map(r=>{must(r&&isUuid(r.req)&&isUuid(r.id)&&['delivery','dispatch','photo'].includes(r.kind)&&Number.isFinite(Date.parse(r.confirmed_at))&&!receiptKeys.has(r.req));receiptKeys.add(r.req);return {req:r.req,id:r.id,kind:r.kind,confirmed_at:r.confirmed_at};});
+ return {version:1,snapshot,drafts,dispatch_context,dispatch_drafts,receipts:history};
 }
 async function derive(phrase,salt){
  const material=await crypto.subtle.importKey('raw',encoder.encode(phrase),'PBKDF2',false,['deriveKey']);
@@ -130,6 +163,8 @@ export async function saveVault(vault,next,beforeSave=async()=>{}){
  return navigator.locks.request(KEY,async()=>{
   if(localStorage.getItem(KEY)!==vault.raw)throw Error('El espacio cambió en otra pestaña. Bloquea y vuelve a abrir.');
   const state=validateState(next);
+  const old=vault.state.snapshot;
+  if(old&&state.snapshot&&(old.actor_id!==state.snapshot.actor_id||old.organization_id!==state.snapshot.organization_id)&&(state.drafts.length||state.dispatch_drafts.length||state.receipts.length))throw Error('No se pueden trasladar borradores o confirmaciones a otra cuenta.');
   await beforeSave(state);
   const raw=await seal(vault.key,vault.salt,state);
   if(raw.length>1000000)throw Error('El catálogo y los borradores superan el límite del espacio cifrado. Conserva los datos anteriores.');
