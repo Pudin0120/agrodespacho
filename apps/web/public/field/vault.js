@@ -65,16 +65,19 @@ export async function openVault(phrase){
   raw=await seal(key,salt,state);localStorage.setItem(KEY,raw);return {key,salt,raw,state};
  });
 }
-export async function saveVault(vault,next){
+export async function saveVault(vault,next,beforeSave=async()=>{}){
  return navigator.locks.request(KEY,async()=>{
   if(localStorage.getItem(KEY)!==vault.raw)throw Error('El espacio cambió en otra pestaña. Bloquea y vuelve a abrir.');
-  const state=validateState(next),raw=await seal(vault.key,vault.salt,state);
+  const state=validateState(next);
+  await beforeSave(state);
+  const raw=await seal(vault.key,vault.salt,state);
   localStorage.setItem(KEY,raw);vault.raw=raw;vault.state=state;
  });
 }
-export async function eraseVault(vault){
- return navigator.locks.request(KEY,()=>{
+export async function eraseVault(vault,beforeErase=async()=>{}){
+ return navigator.locks.request(KEY,async()=>{
   if(localStorage.getItem(KEY)!==vault.raw)throw Error('El espacio cambió en otra pestaña.');
+  await beforeErase();
   localStorage.removeItem(KEY);
  });
 }
