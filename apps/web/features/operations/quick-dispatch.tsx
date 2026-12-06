@@ -4,10 +4,12 @@ import Link from 'next/link'
 import {useRouter} from 'next/navigation'
 import {CommandForm} from './forms'
 import type {Branch,Party,Product,Presentation,PendingSale,Lot,Driver,Vehicle} from './types'
+import type {Destination} from './route-forms'
+type InitialRoute={id:string;name:string;branch_id:string;stops:Destination[]}
 type Price={id:string;product_id:string;presentation_id:string|null;market:string;price_date:string;price_type:string;amount:number;currency_code:string;source:string|null}
 type Cargo={sale:string;lot:string;qty:string;kg:string;price:string}
 type Stop={customer:string;destination:string;contact:string;phone:string;mode:'existing'|'new';pricing:'fixed'|'open';rate:string;unit:string;items:Cargo[]}
-type Props={org:string;today:string;currency:string;canTrade:boolean;branches:Branch[];customers:Party[];products:Product[];presentations:Presentation[];drivers:(Driver&{name:string})[];vehicles:Vehicle[];sales:PendingSale[];lots:Lot[];prices:Price[]}
+type Props={org:string;today:string;currency:string;canTrade:boolean;branches:Branch[];customers:Party[];products:Product[];presentations:Presentation[];drivers:(Driver&{name:string})[];vehicles:Vehicle[];sales:PendingSale[];lots:Lot[];prices:Price[];destinations:Destination[];initialRoute?:InitialRoute}
 const cargo=():Cargo=>({sale:'',lot:'',qty:'',kg:'',price:''})
 const stop=():Stop=>({customer:'',destination:'',contact:'',phone:'',mode:'existing',pricing:'fixed',rate:'',unit:'',items:[cargo()]})
 const units:Record<string,string>={bag:'Bulto',kg:'Kilogramo',tonne:'Tonelada',crate:'Canastilla',unit:'Unidad',trip:'Viaje'}
@@ -16,10 +18,10 @@ const scaled=(s:string|number)=>Math.round(Number(s)*1000)
 const value=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 const validDecimal=(s:string,scale=3)=>new RegExp('^[0-9]{1,9}(\\.[0-9]{1,'+scale+'})?$').test(s)
 const amount=(s:string)=>/^[0-9]{1,12}(\.[0-9]{1,4})?$/.test(s)&&num(s)<1e12
-export function QuickDispatch({org,today,currency,canTrade,branches,customers,products,presentations,drivers,vehicles,sales,lots,prices}:Props){
+export function QuickDispatch({org,today,currency,canTrade,branches,customers,products,presentations,drivers,vehicles,sales,lots,prices,destinations,initialRoute}:Props){
  const router=useRouter(),[completed,setCompleted]=useState(false)
- const [branch,setBranch]=useState(branches.length===1?branches[0].id:''),[driver,setDriver]=useState(''),[vehicle,setVehicle]=useState(''),[capacity,setCapacity]=useState(''),[date,setDate]=useState(today)
- const [stops,setStops]=useState<Stop[]>([stop()])
+ const [branch,setBranch]=useState(initialRoute?.branch_id??(branches.length===1?branches[0].id:'')),[driver,setDriver]=useState(''),[vehicle,setVehicle]=useState(''),[capacity,setCapacity]=useState(''),[date,setDate]=useState(today)
+ const [stops,setStops]=useState<Stop[]>(()=>initialRoute?initialRoute.stops.map(d=>({...stop(),customer:d.customer_id,destination:d.destination,contact:d.contact_name,phone:d.contact_phone})): [stop()])
  const update=(i:number,patch:Partial<Stop>)=>setStops(old=>old.map((s,j)=>i===j?{...s,...patch}:s))
  const item=(i:number,j:number,patch:Partial<Cargo>)=>setStops(old=>old.map((s,k)=>k===i?{...s,items:s.items.map((r,l)=>l===j?{...r,...patch}:r)}:s))
  const presentationMap=new Map(presentations.map(p=>[p.id,p])),productMap=new Map(products.map(p=>[p.id,p.name])),lotMap=new Map(lots.map(l=>[l.id,l])),saleMap=new Map(sales.map(s=>[s.id,s]))
@@ -58,7 +60,7 @@ export function QuickDispatch({org,today,currency,canTrade,branches,customers,pr
  ...(vehicle==='new'?{new_vehicle:{plate:value(f,'plate'),vehicle_type:value(f,'vehicle_type'),brand:value(f,'brand'),model_year:value(f,'year'),capacity_kg:capacity}}:{vehicle_id:vehicle}),
  stops:stops.map(s=>({customer_id:s.customer,destination:s.destination.trim(),contact_name:s.contact.trim(),contact_phone:s.phone.trim(),mode:s.mode,pricing:s.mode==='new'?s.pricing:null,unloading_rate:s.rate||null,unloading_unit:s.unit||null,items:s.items.map(r=>({lot_id:r.lot,quantity:r.qty,weight_kg:r.kg,...(s.mode==='existing'?{sale_line_id:r.sale}:{unit_price:s.pricing==='fixed'?r.price:null})}))}))
  })}>
- <section className="op-record"><h2>1. Transporte y origen</h2><div className="op-grid">
+ <section className="op-record"><h2>1. Transporte y origen</h2><p>{initialRoute?'Plantilla cargada: '+initialRoute.name+'. Revisa sus datos actuales y completa todas las cargas.':'Puedes preparar el viaje desde una ruta frecuente.'} <Link href={'/operations/routes?'+new URLSearchParams({org})}>Consultar rutas frecuentes</Link></p><div className="op-grid">
  <label>Sucursal<select required value={branch} onChange={e=>{setBranch(e.target.value);setStops(old=>old.map(s=>({...s,items:s.items.map(r=>({...r,lot:'',qty:'',kg:'',price:''}))})))}}><option value="">Seleccionar</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
  <label>Fecha programada<input type="date" required min={today} value={date} onChange={e=>setDate(e.target.value)}/></label>
  <label>Conductor<select required value={driver} onChange={e=>setDriver(e.target.value)}><option value="">Seleccionar</option>{eligibleDrivers.map(d=><option key={d.party_id} value={d.party_id}>{d.name} · {d.license_category??'Licencia sin categoría'}</option>)}<option value="new">+ Registrar conductor nuevo</option></select></label>
@@ -67,7 +69,7 @@ export function QuickDispatch({org,today,currency,canTrade,branches,customers,pr
  {vehicle==='new'&&<div className="op-grid"><label>Placa<input name="plate" required minLength={3} maxLength={12}/></label><label>Tipo<select name="vehicle_type" required><option>Camión</option><option>Camioneta</option><option>Mula</option><option>Tractocamión</option><option>Otro</option></select></label><label>Marca<input name="brand" maxLength={80}/></label><label>Año modelo<input name="year" type="number" min={1900} max={2100}/></label><label>Capacidad real (kg)<input required value={capacity} onChange={e=>setCapacity(e.target.value)} inputMode="decimal" pattern="[0-9]{1,9}(\\.[0-9]{1,3})?"/></label></div>}
  <div className="op-grid"><label>Referencia del despacho<input name="reference" maxLength={180}/></label><label>Observaciones<textarea name="notes" maxLength={500}/></label></div></section>
  <section className="op-record"><h2>2. Destinos, mercancía y precios</h2>
- {stops.map((s,i)=><section className="op-stop" key={i}><h3>Destino {i+1}</h3><div className="op-grid"><label>Comprador<select required value={s.customer} onChange={e=>update(i,{customer:e.target.value,items:[cargo()]})}><option value="">Seleccionar</option>{customers.map(c=><option value={c.id} key={c.id}>{c.display_name}</option>)}</select></label>
+ {stops.map((s,i)=><section className="op-stop" key={i}><h3>Destino {i+1}</h3><div className="op-grid"><label>Destino frecuente (opcional)<select value="" onChange={e=>{const d=destinations.find(x=>x.id===e.target.value);if(d)update(i,{customer:d.customer_id,destination:d.destination,contact:d.contact_name,phone:d.contact_phone,items:d.customer_id===s.customer?s.items:[cargo()]})}}><option value="">Copiar datos de un destino</option>{destinations.filter(d=>d.usable&&(!s.customer||d.customer_id===s.customer)).map(d=><option key={d.id} value={d.id}>{d.label} · {d.customer_name}</option>)}</select></label><label>Comprador<select required value={s.customer} onChange={e=>update(i,{customer:e.target.value,items:[cargo()]})}><option value="">Seleccionar</option>{customers.map(c=><option value={c.id} key={c.id}>{c.display_name}</option>)}</select></label>
  <label>Destino / dirección<input required maxLength={300} value={s.destination} onChange={e=>update(i,{destination:e.target.value})}/></label><label>Persona que recibe<input required maxLength={180} value={s.contact} onChange={e=>update(i,{contact:e.target.value})}/></label><label>Teléfono<input type="tel" required maxLength={40} value={s.phone} onChange={e=>update(i,{phone:e.target.value})}/></label>
  {canTrade&&<label>Origen comercial<select value={s.mode} onChange={e=>update(i,{mode:e.target.value as Stop['mode'],items:[cargo()]})}><option value="existing">Pedido existente</option><option value="new">Crear pedido con este despacho</option></select></label>}
  {s.mode==='new'&&<label>Negociación<select value={s.pricing} onChange={e=>update(i,{pricing:e.target.value as Stop['pricing']})}><option value="fixed">Precio fijo pactado</option><option value="open">Precio por liquidar</option></select></label>}
