@@ -1,0 +1,61 @@
+name: AgroDespacho release candidate
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/application-foundation]
+  pull_request:
+    branches: [develop, main]
+permissions:
+  contents: read
+concurrency:
+  group: agro-release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Migration inventory parity
+        run: node scripts/check-migrations.mjs
+      - name: Locked dependency audit (frontend)
+        working-directory: apps/web
+        run: npm audit --package-lock-only --omit=dev --audit-level=high
+      - name: Locked dependency audit (development CLI)
+        run: npm audit --package-lock-only --audit-level=high
+      - name: Build release container with synthetic public configuration
+        run: |
+          docker build --build-arg NEXT_PUBLIC_SUPABASE_URL=https://supabase.example.invalid \
+            --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ci_fixture_only \
+            -t agrodespacho:ci-candidate apps/web
+      - name: Validate startup boundaries and static PWA from non-root container
+        run: |
+          set -euo pipefail
+          image=agrodespacho:ci-candidate
+          if docker run --rm "$image"; then echo 'Missing config accepted'; exit 1; fi
+          if docker run --rm -e NEXT_PUBLIC_SUPABASE_URL=https://other.example.invalid \
+            -e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ci_fixture_only \
+            -e AGRODESPACHO_APP_ORIGIN=https://agro.example.invalid \
+            -e SUPABASE_EVIDENCE_SERVER_KEY=sb_secret_ci_fixture_only "$image"; then echo 'Mismatched config accepted'; exit 1; fi
+          test "$(docker run --rm --entrypoint id "$image" -u)" != 0
+          docker run -d --name agro-release-ci -p 127.0.0.1:3100:3000 \
+            -e NEXT_PUBLIC_SUPABASE_URL=https://supabase.example.invalid \
+            -e NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_ci_fixture_only \
+            -e AGRODESPACHO_APP_ORIGIN=https://agro.example.invalid \
+            -e SUPABASE_EVIDENCE_SERVER_KEY=sb_secret_ci_fixture_only "$image"
+          for n in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/field/index.html > "$RUNNER_TEMP/field.html"; then break; fi
+            sleep 2
+          done
+          grep -q 'AgroDespacho' "$RUNNER_TEMP/field.html"
+          curl -fsS http://127.0.0.1:3100/field/sw.js > /dev/null
+          curl -fsS http://127.0.0.1:3100/field/manifest.webmanifest > /dev/null
+          echo 'PASS: candidate container starts without root and includes offline assets'
+      - name: Clean test container
+        if: always()
+        run: docker rm -f agro-release-ci || true
