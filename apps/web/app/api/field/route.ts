@@ -14,7 +14,8 @@ export async function GET(request:Request){
   if(!uuid(org))return reply({ok:false,message:'Empresa no válida.'},400)
   const client=await supabase(),{data:{user},error}=await client.auth.getUser()
   if(error||!user)return forbidden()
-  const {data,error:rpcError}=await client.rpc('field_context',{org})
+  const commercial=new URL(request.url).searchParams.get('context')==='dispatch'
+  const {data,error:rpcError}=await client.rpc(commercial?'field_dispatch_context':'field_context',{org})
   if(rpcError)return rpcError.code==='42501'?forbidden():reply({ok:false,message:'No se confirmó la consulta.'},503)
   return reply({ok:true,snapshot:data})
  }catch{return reply({ok:false,message:'No se pudo consultar el servidor.'},503)}
@@ -26,9 +27,22 @@ export async function POST(request:Request){
   const length=Number(request.headers.get('content-length'))
   if(!Number.isSafeInteger(length)||length<1||length>16384)return reply({ok:false,message:'Solicitud demasiado grande o sin longitud.'},413)
   const p=await request.json()
-  if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!['receipt','submit','photo_receipt'].includes(p.action)||(p.action!=='photo_receipt'&&!uuid(p.item_id)))return reply({ok:false,message:'Solicitud inválida.'},400)
+  if(!p||!uuid(p.org)||!uuid(p.actor)||!uuid(p.req)||!['receipt','submit','photo_receipt','dispatch_receipt','dispatch_submit'].includes(p.action)||(['receipt','submit'].includes(p.action)&&!uuid(p.item_id)))return reply({ok:false,message:'Solicitud inválida.'},400)
   const client=await supabase(),{data:{user},error}=await client.auth.getUser()
   if(error||!user||user.id!==p.actor)return forbidden()
+  if(p.action==='dispatch_receipt'||p.action==='dispatch_submit'){
+   if(!p.payload||typeof p.payload!=='object'||Array.isArray(p.payload))return reply({ok:false,message:'Borrador de despacho inválido.'},400)
+   const {data,error:dispatchError}=await client.rpc('field_dispatch_command',{org:p.org,req:p.req,expected_actor:p.actor,p:p.payload,receipt_only:p.action==='dispatch_receipt'})
+   if(dispatchError){
+    if(dispatchError.code==='42501')return forbidden()
+    if(dispatchError.code==='23505')return reply({ok:false,code:'key_conflict',message:'La solicitud no coincide con la registrada. Conserva el borrador.'},409)
+    if(['P0002','P0001','23514','23502','22023','22P02','22007','22008'].includes(dispatchError.code))return reply({ok:false,code:'conflict',message:dispatchError.message==='field dispatch catalog changed'?'Cambió un destino, conductor o vehículo. Actualiza la lista y revisa el borrador.':'El servidor rechazó el despacho. Revisa existencias, pedidos, fechas y recursos en el ERP.'},409)
+    return reply({ok:false,code:'uncertain',message:'Resultado no confirmado. Consulta la solicitud antes de reenviar.'},503)
+   }
+   if(data?.status==='committed'&&uuid(data.id))return reply({ok:true,status:'committed',id:data.id})
+   if(p.action==='dispatch_receipt'&&data?.status==='unknown')return reply({ok:true,status:'unknown'})
+   return reply({ok:false,code:'uncertain',message:'Confirmación no disponible.'},503)
+  }
   if(p.action==='photo_receipt'){
    if(!uuid(p.dispatch_id)||!['dispatch_photo','delivery_proof'].includes(p.category)||typeof p.sha256!=='string'||!/^[0-9a-f]{64}$/.test(p.sha256)||!Number.isInteger(p.size)||p.size<4||p.size>1048576||typeof p.captured_on!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(p.captured_on))return reply({ok:false,message:'Fotografía inválida.'},400)
    const {data,error:receiptError}=await client.rpc('field_photo_receipt',{org:p.org,req:p.req,expected_actor:p.actor,target:p.dispatch_id,category_value:p.category,sha:p.sha256,byte_count:p.size,captured:p.captured_on})
