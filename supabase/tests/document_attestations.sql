@@ -17,7 +17,8 @@ insert into public.document_fiscal_calculations(id,organization_id,document_id,s
 insert into public.evidence_files(id,organization_id,category,business_document_id,original_name,mime_type,byte_size,declared_sha256,captured_on,purpose,status,created_by,submitted_at,reviewed_by,reviewed_at,verified_at) values('91000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','invoice_original','d1000000-0000-4000-8000-000000000001','synthetic.pdf','application/pdf',100,repeat('3',64),'2024-12-02','Prueba de metadatos sin archivo real','approved','a1000000-0000-4000-8000-000000000001',now(),'a1000000-0000-4000-8000-000000000002',now(),now());
 insert into auth.sessions(id,user_id,created_at,updated_at,aal) values
 ('a2000000-0000-4000-8000-000000000002','a1000000-0000-4000-8000-000000000002',now(),now(),'aal2'),
-('a2000000-0000-4000-8000-000000000003','a1000000-0000-4000-8000-000000000003',now(),now(),'aal2');
+('a2000000-0000-4000-8000-000000000003','a1000000-0000-4000-8000-000000000003',now(),now(),'aal2'),
+('a2000000-0000-4000-8000-000000000004','a1000000-0000-4000-8000-000000000002',now(),now(),'aal1');
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
 do $check$
@@ -33,6 +34,8 @@ begin
  perform set_config('request.jwt.claim.sub',signer::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal1','session_id','a2000000-0000-4000-8000-000000000002')::text,true);
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision);raise exception 'aal1 accepted';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal2','session_id','a2000000-0000-4000-8000-000000000004')::text,true);
+ begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision);raise exception 'non-AAL2 live session accepted';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',signer,'role','authenticated','aal','aal2','session_id','a2000000-0000-4000-8000-000000000002')::text,true);
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision||'{"confirmation":"NO"}');raise exception 'invalid statement accepted';exception when sqlstate '22023' then if sqlerrm<>'explicit document acceptance required' then raise;end if;end;
  begin perform public.document_attestation_command(org,gen_random_uuid(),'attestation.sign',decision||jsonb_build_object('evidence_sha256',repeat('b',64)));raise exception 'wrong evidence hash accepted';exception when sqlstate '22023' then if sqlerrm<>'explicit document acceptance required' then raise;end if;end;
