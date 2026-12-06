@@ -35,7 +35,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
 
 do $check$
-declare org uuid:='b1000000-0000-4000-8000-000000000001';owner_id uuid:='a1000000-0000-4000-8000-000000000001';outsider uuid:='a1000000-0000-4000-8000-000000000003';branch uuid:='c1000000-0000-4000-8000-000000000001';product uuid:='f1000000-0000-4000-8000-000000000001';presentation uuid:='f2000000-0000-4000-8000-000000000001';customer uuid:='d1000000-0000-4000-8000-000000000002';supplier uuid:='d1000000-0000-4000-8000-000000000001';driver uuid:='d1000000-0000-4000-8000-000000000003';vehicle uuid:='e1000000-0000-4000-8000-000000000001';today date:=(now() at time zone 'America/Bogota')::date;lot_key uuid;line_key uuid;t1 uuid;t2 uuid;block_key uuid;r jsonb;p jsonb;req uuid;i record;reviewer uuid:='a1000000-0000-4000-8000-000000000004';packet uuid;closure uuid;stop_key uuid;item_key uuid;mapping jsonb;second_mapping jsonb;initial_req uuid:=gen_random_uuid(); cost_id uuid; cost_req uuid:=gen_random_uuid(); cost_payload jsonb; cost_result jsonb;
+declare org uuid:='b1000000-0000-4000-8000-000000000001';owner_id uuid:='a1000000-0000-4000-8000-000000000001';outsider uuid:='a1000000-0000-4000-8000-000000000003';branch uuid:='c1000000-0000-4000-8000-000000000001';product uuid:='f1000000-0000-4000-8000-000000000001';presentation uuid:='f2000000-0000-4000-8000-000000000001';customer uuid:='d1000000-0000-4000-8000-000000000002';supplier uuid:='d1000000-0000-4000-8000-000000000001';driver uuid:='d1000000-0000-4000-8000-000000000003';vehicle uuid:='e1000000-0000-4000-8000-000000000001';today date:=(now() at time zone 'America/Bogota')::date;lot_key uuid;line_key uuid;t1 uuid;t2 uuid;block_key uuid;r jsonb;p jsonb;req uuid;i record;reviewer uuid:='a1000000-0000-4000-8000-000000000004';packet uuid;closure uuid;stop_key uuid;item_key uuid;mapping jsonb;second_mapping jsonb;initial_req uuid:=gen_random_uuid(); cost_id uuid; cost_req uuid:=gen_random_uuid(); cost_payload jsonb; cost_result jsonb; contract_key uuid;
 begin
  r:=public.execute_operation(org,gen_random_uuid(),'purchase.create',jsonb_build_object('branch_id',branch,'supplier_id',supplier,'modality','direct','pricing','fixed','business_date',today,'lines',jsonb_build_array(jsonb_build_object('product_id',product,'presentation_id',presentation,'quantity','20','unit_price','50000'))));line_key:=(r->'line_ids'->>0)::uuid;
  r:=public.execute_operation(org,gen_random_uuid(),'stock.receive',jsonb_build_object('purchase_line_id',line_key,'quantity','20','weight_kg','1000','lot_code','AGENDA-TEST'));lot_key:=(r->>'id')::uuid;
@@ -79,5 +79,38 @@ begin
  if not exists(select 1 from public.transport_cost_status where id=cost_id and source_status='changed') then raise exception 'reschedule not detected';end if;
  perform public.transport_cost_command(org,gen_random_uuid(),'transport_cost.supersede',jsonb_build_object('id',cost_id,'note','Referencia sustituida por cambio de viaje'));
  if not exists(select 1 from public.transport_cost_reviews where id=cost_id and status='superseded') then raise exception 'supersede missing';end if;
+
+ perform public.logistics_schedule_command(org,gen_random_uuid(),'schedule.reschedule',jsonb_build_object('id',t1,'revision',2,'scheduled_date',today,'reason','Retorno de prueba'));
+ perform public.transport_compliance_command(org,gen_random_uuid(),'rndc.supersede',jsonb_build_object('id',packet,'note','Reprogramación verificada'));
+ r:=public.transport_compliance_command(org,gen_random_uuid(),'rndc.prepare',jsonb_build_object('dispatch_id',t1,'mapping',mapping));packet:=(r->>'id')::uuid;
+ r:=public.finance_command(org,gen_random_uuid(),'transport.create',jsonb_build_object('dispatch_id',t1,'kind','freight','beneficiary_id',driver,'quantity_basis','shipped','rate_unit','trip','unit_rate','1200000'));contract_key:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ perform public.transport_compliance_command(org,gen_random_uuid(),'rndc.review',jsonb_build_object('id',packet,'decision','approved','note','Soporte revisado'));
+ perform public.finance_command(org,gen_random_uuid(),'transport.authorize',jsonb_build_object('id',contract_key));
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ cost_payload:=cost_payload||jsonb_build_object('packet_id',packet,'contract_id',contract_key,'contract_basis','freight');
+ r:=public.transport_cost_command(org,gen_random_uuid(),'transport_cost.prepare',cost_payload||'{"freight_amount":"1250000"}');cost_id:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ begin perform public.transport_cost_command(org,gen_random_uuid(),'transport_cost.review',jsonb_build_object('id',cost_id,'decision','approved','note','Importe diferente'));raise exception 'mismatched contract approved';exception when sqlstate '22023' then if sqlerrm<>'cost contract amount differs from reviewed value' then raise;end if;end;
+ perform public.transport_cost_command(org,gen_random_uuid(),'transport_cost.review',jsonb_build_object('id',cost_id,'decision','rejected','note','Importe no coincide'));
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ r:=public.transport_cost_command(org,gen_random_uuid(),'transport_cost.prepare',cost_payload);cost_id:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ perform public.transport_cost_command(org,gen_random_uuid(),'transport_cost.review',jsonb_build_object('id',cost_id,'decision','approved','note','Flete conciliado'));
+ if not exists(select 1 from public.transport_cost_status where id=cost_id and contract_comparison='matched') then raise exception 'planned contract mismatch';end if;
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ perform public.execute_operation(org,gen_random_uuid(),'dispatch.depart',jsonb_build_object('id',t1));
+ select id into strict item_key from public.dispatch_items where dispatch_id=t1;
+ perform public.execute_operation(org,gen_random_uuid(),'dispatch.deliver',jsonb_build_object('id',t1,'item_id',item_key,'accepted_qty','2','rejected_qty','0','missing_qty','0','receiver_name','Receptor ficticio','notes','Entrega completa'));
+ begin perform public.transport_cost_command(org,gen_random_uuid(),'transport_cost.prepare',cost_payload||'{"phase":"actual"}');raise exception 'unsettled contract accepted';exception when sqlstate '22023' then if sqlerrm<>'settled contract required for actual comparison' then raise;end if;end;
+ perform public.finance_command(org,gen_random_uuid(),'transport.calculate',jsonb_build_object('id',contract_key,'adjustments','[]'::jsonb));
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ perform public.finance_command(org,gen_random_uuid(),'transport.approve',jsonb_build_object('id',contract_key));
+ perform set_config('request.jwt.claim.sub',owner_id::text,true);
+ r:=public.transport_cost_command(org,gen_random_uuid(),'transport_cost.prepare',cost_payload||'{"phase":"actual","loading_minutes":"150","loading_wait_minutes":"50"}');cost_id:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ perform public.transport_cost_command(org,gen_random_uuid(),'transport_cost.review',jsonb_build_object('id',cost_id,'decision','approved','note','Ejecución verificada'));
+ if not exists(select 1 from public.transport_cost_status where id=cost_id and phase='actual' and status='approved' and contract_comparison='matched' and logistics_minutes=240 and waiting_minutes=65) then raise exception 'actual cost mismatch';end if;
+ if exists(select 1 from public.transport_cash_entries where contract_id=contract_key) then raise exception 'unexpected payment';end if;
 end $check$;
 rollback;
