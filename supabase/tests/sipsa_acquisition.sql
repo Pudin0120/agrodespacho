@@ -41,8 +41,16 @@ begin
  perform public.sipsa_command(org,gen_random_uuid(),'sipsa.approve',jsonb_build_object('id',second_batch,'reason','Segunda parte sintética revisada'));
  if (select count(*) from public.sipsa_latest where organization_id=org)<>251 then raise exception 'fully reviewed acquisition not published';end if;
  if not exists(select 1 from public.sipsa_acquisition_freshness where organization_id=org and latest_reviewed_date='2024-12-02' and acquisitions_pending=0) then raise exception 'freshness mismatch';end if;
+ -- Official revision drops one observation: previous approved snapshot remains active until the new one is fully approved.
+ execute 'set local role service_role';perform set_config('request.jwt.claim.sub','',true);
+ other:=public.sipsa_stage_acquisition(org,actor,profile_key,p||jsonb_build_object('source_sha256',repeat('d',64),'archive_reference',repeat('d',64)||'.xlsx','rows',jsonb_build_array(rows_value->0)));
+ execute 'set local role authenticated';perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ if (select count(*) from public.sipsa_latest where organization_id=org)<>251 then raise exception 'unreviewed correction displaced approved data';end if;
+ select import_id into strict first_batch from public.sipsa_acquisition_batches where organization_id=org and acquisition_id=(other->>'id')::uuid;
+ perform public.sipsa_command(org,gen_random_uuid(),'sipsa.approve',jsonb_build_object('id',first_batch,'reason','Anexo corregido sintético revisado'));
+ if (select count(*) from public.sipsa_latest where organization_id=org)<>1 then raise exception 'obsolete rows mixed with corrected source';end if;
  perform set_config('request.jwt.claim.sub',outsider::text,true);
  if exists(select 1 from public.sipsa_acquisitions where id=acq) or exists(select 1 from public.sipsa_acquisition_batches where acquisition_id=acq) then raise exception 'tenant isolation failed';end if;
 end $check$;
-select 'PASS: reviewed profiles, worker scope, atomic multi-batch staging, replay, publication guard and tenant isolation' as result;
+select 'PASS: reviewed profiles, worker scope, atomic multi-batch staging, replay, publication guard, corrected snapshot and tenant isolation' as result;
 rollback;
