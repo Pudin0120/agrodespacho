@@ -1,0 +1,49 @@
+import Link from 'next/link'
+import {redirect} from 'next/navigation'
+import {supabase} from '../../../lib/supabase'
+import {QualityInspect,QualityRelease,type QualityLot} from '../../../features/operations/quality-forms'
+import '../operations.css'
+export const dynamic='force-dynamic'
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const states:Record<string,string>={unclassified:'Sin inspección registrada',ready:'Revisión interna vigente',hold:'Cuarentena',review_overdue:'Revisión vencida'}
+export default async function Quality({searchParams}:{searchParams:Promise<{org?:string;lot?:string;filter?:string;page?:string}>}){
+ const params=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()
+ if(!user)redirect('/')
+ const {data:members,error:memberError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','logistics','commercial','accountant'])
+ if(memberError)return <main className="workspace"><p role="alert">No se pudieron verificar los permisos.</p></main>
+ const member=members?.find(m=>m.organization_id===params.org)||(!params.org?members?.[0]:undefined)
+ if(!member)redirect('/')
+ const org=member.organization_id,admin=['owner','admin'].includes(member.role),operator=admin||member.role==='logistics',id=params.lot&&uuid.test(params.lot)?params.lot:''
+ const filter=params.filter&&Object.hasOwn(states,params.filter)?params.filter:'all'
+ const n=Number(params.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=25
+ const href=(f=filter,p=1,lot='')=>'/operations/quality?'+new URLSearchParams({org,filter:f,page:String(p),...(lot?{lot}:{})})
+ let q=client.from('lot_quality_status').select('*',{count:'exact'}).eq('organization_id',org).gt('on_hand_kg',0)
+ if(filter!=='all')q=q.eq('quality_state',filter)
+ const [company,list,selected,products,branches,presentations]=await Promise.all([
+ client.from('organizations').select('timezone,name').eq('id',org).single(),
+ q.order('review_due_on',{ascending:true,nullsFirst:false}).order('lot_id').range((page-1)*size,page*size-1),
+ id?client.from('lot_quality_status').select('*').eq('organization_id',org).eq('lot_id',id).maybeSingle():Promise.resolve({data:null,error:null}),
+ client.from('products').select('id,name').eq('organization_id',org).limit(1000),
+ client.from('branches').select('id,name').eq('organization_id',org).limit(1000),
+ client.from('presentations').select('id,name').eq('organization_id',org).limit(1000)])
+ if(company.error||!company.data)return <main className="workspace"><p role="alert">No se pudo consultar la empresa.</p></main>
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:company.data.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()),today=['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value).join('-')
+ const j=selected.data as QualityLot|null,empty=Promise.resolve({data:[],error:null})
+ const [history,releases]=await Promise.all([j?client.from('lot_quality_inspections').select('id,inspected_on,grade,harvested_on,review_due_on,sample_kg,defect_percent,temperature_c,outcome,note,hold_required').eq('organization_id',org).eq('lot_id',j.lot_id).order('sequence_no',{ascending:false}).limit(100):empty,j?client.from('lot_quality_releases').select('id,inspection_id,reason,created_at').eq('organization_id',org).eq('lot_id',j.lot_id).order('created_at',{ascending:false}).limit(100):empty])
+ const names=new Map([...(products.data??[]),...(branches.data??[]),...(presentations.data??[])].map(r=>[r.id,r.name]))
+ const error=[list,selected,products,branches,presentations,history,releases].some(r=>r.error),count=list.count??0
+ const product=(r:QualityLot)=>(names.get(r.product_id)??r.product_id)+' · '+(names.get(r.presentation_id)??r.presentation_id)
+ return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>CALIDAD AGRÍCOLA</small><nav><Link href={href('all')}>Control de calidad</Link><Link href={'/operations/warehouse?'+new URLSearchParams({org})}>Almacenes y conteos</Link><Link href={'/operations/quick?'+new URLSearchParams({org})}>Despacho rápido</Link></nav></aside><main className="workspace"><header><div><small>{company.data.name}</small><h1>Calidad y trazabilidad de lotes</h1><p>Inspecciones, clasificación, retención y fechas de revisión.</p></div><Link href={href(filter,page,id)}>Actualizar</Link></header>
+ <section className="panel"><p>Los lotes sin clasificación conservan la operación existente. Una inspección en cuarentena o con revisión vencida impide reservar y despachar. La fecha de revisión es un control interno definido por el operador, no una certificación de inocuidad o caducidad legal.</p><nav className="op-buttons">{[['all','Todos'],...Object.entries(states)].map(([k,label])=><Link key={k} href={href(k)} aria-current={k===filter?'page':undefined}>{label}</Link>)}</nav></section>
+ {error?<section className="panel"><p role="alert">No se pudo verificar el expediente. Operaciones deshabilitadas.</p></section>:<>
+ <section className="panel"><h2>Existencias físicas ({count})</h2><div className="table-wrap"><table><thead><tr>{['Lote','Producto','Sucursal','Peso físico','Clasificación','Estado','Próxima revisión','Detalle'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{((list.data??[]) as QualityLot[]).map(r=><tr key={r.lot_id}><td>{r.lot_code}</td><td>{product(r)}</td><td>{names.get(r.branch_id)??r.branch_id}</td><td>{r.on_hand_kg} kg</td><td>{r.grade??'—'}</td><td>{states[r.quality_state]??r.quality_state}</td><td>{r.review_due_on??'Sin fecha'}</td><td><Link href={href(filter,page,r.lot_id)}>Consultar</Link></td></tr>)}</tbody></table></div>{!count&&<p>Sin lotes en esta consulta.</p>}<div className="op-buttons">{page>1&&<Link href={href(filter,page-1)}>Anterior</Link>}<span>Página {page}</span>{page*size<count&&<Link href={href(filter,page+1)}>Siguiente</Link>}</div></section>
+ {id&&!j&&<section className="panel"><p>Lote no disponible.</p></section>}
+ {j&&<section className="panel" key={j.lot_id+':'+j.inspection_id+':'+j.release_id}><h2>{j.lot_code}</h2><p>{product(j)} · {names.get(j.branch_id)} · {j.on_hand_kg} kg físicos · {j.reserved_qty} unidades reservadas</p><p>{states[j.quality_state]} · Clasificación: {j.grade??'Sin registrar'} · Revisión: {j.review_due_on??'Sin fecha'}</p><p>Cosecha: {j.harvested_on??'No registrada'} · Defectos en muestra: {j.defect_percent===null?'—':j.defect_percent+' %'} · Temperatura: {j.temperature_c===null?'—':j.temperature_c+' °C'}</p><Link href={'/operations/warehouse?'+new URLSearchParams({org,id:j.lot_id})}>Consultar existencias</Link>
+ {operator&&<details><summary>Registrar inspección y clasificación</summary><QualityInspect org={org} lot={j} today={today}/></details>}
+ {j.quality_state==='hold'&&j.outcome==='conforming'&&j.review_due_on&&j.review_due_on>=today&&admin&&j.inspection_actor!==user.id&&<QualityRelease org={org} lot={j}/>}
+ {j.quality_state==='hold'&&<p>Requiere una inspección conforme vigente y autorización de otro administrador antes de volver a operar.</p>}
+ <h3>Historial de inspecciones (últimas 100)</h3>{(history.data??[]).map(i=><div className="op-record" key={i.id}><strong>{i.inspected_on} · {i.grade} · {i.outcome==='hold'?'Retención':'Conforme'}</strong><p>Muestra {i.sample_kg} kg · Defectos {i.defect_percent}% · Revisión {i.review_due_on} · Temperatura {i.temperature_c??'No registrada'}</p><p>{i.note}</p>{(releases.data??[]).filter(r=>r.inspection_id===i.id).map(r=><p key={r.id}>Liberación autorizada: {r.reason} · {r.created_at}</p>)}</div>)}
+ </section>}
+ </>}
+ </main></div>
+}
