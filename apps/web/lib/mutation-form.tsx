@@ -26,9 +26,9 @@ export function MutationForm({org,action,build,children,label,disabled=false,exe
   catch{setNotice({ok:false,text:'No se pudo preparar la solicitud. Revisa los datos.'});setRequestKey('')}
  }
  const receiptKey=notice?.key??requestKey
- return <form className="operation-form" onSubmit={submit}><fieldset disabled={busy||uncertain}>{children}<button disabled={busy||disabled}>{busy?'Procesando…':label}</button></fieldset>
+ return <form className="operation-form" aria-busy={busy} onSubmit={submit}><fieldset disabled={busy||uncertain||disabled}>{children}<button disabled={busy||disabled}>{busy?'Procesando…':label}</button></fieldset>
  {uncertain&&<button type="button" disabled={busy} onClick={()=>void send()}>Reintentar la misma solicitud</button>}
- {notice&&<p role={notice.ok?'status':'alert'} className={notice.ok?'success':'error'}>{notice.text}</p>}
+ {notice&&<p aria-atomic="true" role={notice.ok?'status':'alert'} className={notice.ok?'success':'error'}>{notice.text}</p>}
  {receiptKey&&<p className="muted">Referencia de solicitud: <code>{receiptKey}</code> · <Link href={'/integration/receipts?'+new URLSearchParams({org,req:receiptKey})}>Consultar confirmación</Link>{uncertain?' · No crees otra solicitud hasta aclarar esta.':''}</p>}
  </form>
 }
