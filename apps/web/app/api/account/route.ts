@@ -1,3 +1,4 @@
+import {boundedJson,BodyLimitError} from '../../../lib/bounded-body.mjs'
 import {createClient} from '@supabase/supabase-js'
 import {supabase} from '../../../lib/supabase'
 import {sameOrigin} from '../../../lib/request-origin'
@@ -21,7 +22,7 @@ export async function POST(request:Request){
  const len=Number(request.headers.get('content-length'))
  if(!Number.isSafeInteger(len)||len<1||len>8192)return reply({ok:false,message:'Tamaño de solicitud no válido.'},413)
  let p:Record<string,unknown>
- try{p=await request.json();if(!p||typeof p!=='object'||Array.isArray(p))return invalid()}catch{return invalid()}
+ try{p=await boundedJson(request,8192)}catch(e){return e instanceof BodyLimitError?reply({ok:false,message:e.message},e.status):invalid()}
  if(p.action==='request'){
   if(!emailValid(p.email))return invalid()
   // Do not disclose whether an account exists or provider delivery succeeded.
