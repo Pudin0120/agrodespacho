@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {createClient} from '@supabase/supabase-js'
 import {createServerClient} from '@supabase/ssr'
 import {randomUUID,createHash} from 'node:crypto'
+import {syntheticTotp} from './synthetic-totp.mjs'
 const api=process.env.NEXT_PUBLIC_SUPABASE_URL,app='http://127.0.0.1:3000',key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,secret=process.env.SUPABASE_EVIDENCE_SERVER_KEY
 if(api!=='http://127.0.0.1:54321'||process.env.CI!=='true'||!key||!secret)throw Error('This test is restricted to disposable loopback CI.')
 const opts={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}
@@ -169,8 +170,25 @@ check(await authCheck.auth.signInWithPassword({email:logistics.email,password:re
 await authCheck.auth.signOut({scope:'local'})
 console.log('PASS: password recovery from local email, generic request response, one-time code, password change and real session revocation')
 
+// Administrative health is tenant scoped and read-only.
+const health=check(await owner.client.rpc('operational_health',{org}),'health')
+assert.equal(health.version,1)
+assert.equal(health.communication_uncertain,0)
+assert.ok((await accountant.client.rpc('operational_health',{org})).error)
+assert.ok((await outsider.client.rpc('operational_health',{org})).error)
+r=await get('/admin/health?org='+org,owner);assert.equal(r.status,200);assert.match(await r.text(),/Salud operativa y recuperación/)
+r=await post('/api/account/mfa',{action:'enroll',password},owner,'https://example.invalid');assert.equal(r.status,403)
+r=await post('/api/account/mfa',{action:'enroll',password:'wrong'},owner);assert.equal(r.status,400)
+r=await post('/api/account/mfa',{action:'enroll',password},owner);assert.equal(r.status,200)
+const mfa=await r.json();assert.ok(mfa.ok&&mfa.factorId&&mfa.secret)
+assert.match(r.headers.get('cache-control')??'',/no-store/)
+r=await post('/api/account/mfa',{action:'verify',factorId:mfa.factorId,code:'invalid'},owner);assert.equal(r.status,400)
+const checkedAt=Date.now()
+r=await post('/api/account/mfa',{action:'verify',factorId:mfa.factorId,code:syntheticTotp(mfa.secret,checkedAt)},owner);assert.equal(r.status,200)
+assert.equal((await r.json()).aal,'aal2')
+console.log('PASS: tenant health permissions, origin checks, password confirmation and real synthetic TOTP enrollment')
 if(process.env.AGRO_RECOVERY_FIXTURE==='synthetic-ci'){
  const {writeFile}=await import('node:fs/promises')
  if(process.env.GITHUB_ACTIONS!=='true'||!process.env.RUNNER_TEMP)throw Error('Recovery probe requires isolated CI')
- await writeFile(process.env.RUNNER_TEMP+'/agro-recovery-probe.json',JSON.stringify({email:owner.email,password,org,otherOrg,evidence,sha256:createHash('sha256').update(image).digest('hex')}),{mode:0o600,flag:'wx'})
+ await writeFile(process.env.RUNNER_TEMP+'/agro-recovery-probe.json',JSON.stringify({email:owner.email,password,org,otherOrg,evidence,mfa:{factorId:mfa.factorId,secret:mfa.secret,checkedAt},sha256:createHash('sha256').update(image).digest('hex')}),{mode:0o600,flag:'wx'})
 }
