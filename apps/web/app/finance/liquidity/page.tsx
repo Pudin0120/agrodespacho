@@ -4,7 +4,7 @@ import {supabase} from '../../../lib/supabase'
 import {CashPlanCreate,CashPlanReview} from '../../../features/treasury/cash-plan-forms'
 import '../../operations/operations.css'
 export const dynamic='force-dynamic'
-const kinds:Record<string,string>={customer:'Cartera de clientes',producer:'Productores',transport:'Transportadores y descargadores',transport_refund:'Reintegros de transporte',legacy_receivable:'Cartera histórica',legacy_payable:'Obligaciones históricas',fiscal:'Obligaciones fiscales'}
+const kinds:Record<string,string>={customer:'Cartera de clientes',producer:'Productores',transport:'Transportadores y descargadores',transport_refund:'Reintegros de transporte',legacy_receivable:'Cartera histórica',legacy_payable:'Obligaciones históricas',fiscal:'Obligaciones fiscales',customer_refund:'Devoluciones pendientes a clientes'}
 const aging:Record<string,string>={current:'Al día',undated:'Sin vencimiento', '1_30':'1–30 días','31_60':'31–60 días','61_90':'61–90 días','90_plus':'Más de 90 días'}
 const states:Record<string,string>={draft:'Pendiente',approved:'Aprobada',rejected:'Rechazada',cancelled:'Cancelada',none:'Sin programación'}
 type Forecast={today:string;currency_code:string;recorded_cash:number;adjusted_start:number;unlinked_in:number;unlinked_out:number;undated_in:number;undated_out:number;later_in:number;later_out:number;minimum_balance:number;first_shortfall:string|null;aging:{direction:string;aging_bucket:string;amount:number}[];days:{day_value:string;inflow:number;outflow:number;projected_balance:number}[]}
