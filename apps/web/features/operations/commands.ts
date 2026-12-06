@@ -38,6 +38,8 @@ const catalogActions=new Set(['party.create','party.add_role','driver.configure'
 for(const a of ['party.create','party.add_role'])roles[a]=['owner','admin','commercial','logistics']
 for(const a of ['driver.configure','vehicle.create'])roles[a]=['owner','admin','logistics']
 roles['presentation.create']=['owner','admin','commercial']
+const sipsaProfileActions=new Set(['sipsa_profile.create','sipsa_profile.review','sipsa_profile.retire'])
+for(const a of sipsaProfileActions)roles[a]=['owner','admin']
 const sipsaActions=new Set(['sipsa.import','sipsa.approve','sipsa.reject','sipsa.map'])
 roles['sipsa.import']=['owner','admin','commercial']
 for(const a of ['sipsa.approve','sipsa.reject'])roles[a]=['owner','admin','accountant']
@@ -45,6 +47,9 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'required source header missing':'Completa todos los encabezados requeridos del archivo oficial.',
+ 'ambiguous source header mapping':'Los encabezados deben ser distintos y los códigos deben configurarse en pareja.',
+ 'approved acquisition profile required':'El perfil debe estar aprobado.',
  'communication consent changed or revoked':'El consentimiento cambió o fue revocado.',
  'communication consent revision changed':'El consentimiento cambió. Actualiza la página.',
  'communication source state changed':'La operación o los datos de origen cambiaron. Cancela el borrador.',
@@ -201,7 +206,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
  return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
- invoke:(client,p)=>communicationActions.has(act)?client.rpc('communication_command',{org,req,act,p}):contingencyActions.has(act)?client.rpc('rndc_contingency_command',{org,req,act,p}):costActions.has(act)?client.rpc('transport_cost_command',{org,req,act,p}):rndcActions.has(act)?client.rpc('transport_compliance_command',{org,req,act,p}):scaleActions.has(act)?client.rpc('scale_device_command',{org,req,act,p}):weighingActions.has(act)?client.rpc('weighing_command',{org,req,act,p}):transformActions.has(act)?client.rpc('lot_transform',{org,req,act,p}):qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ invoke:(client,p)=>communicationActions.has(act)?client.rpc('communication_command',{org,req,act,p}):contingencyActions.has(act)?client.rpc('rndc_contingency_command',{org,req,act,p}):costActions.has(act)?client.rpc('transport_cost_command',{org,req,act,p}):rndcActions.has(act)?client.rpc('transport_compliance_command',{org,req,act,p}):scaleActions.has(act)?client.rpc('scale_device_command',{org,req,act,p}):weighingActions.has(act)?client.rpc('weighing_command',{org,req,act,p}):transformActions.has(act)?client.rpc('lot_transform',{org,req,act,p}):qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaProfileActions.has(act)?client.rpc('sipsa_profile_command',{org,req,act,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
  classify:error=>{
  const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
  if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
@@ -209,5 +214,5 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
  if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
  return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
- },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/rndc','/operations/rndc-contingencies','/integration/communications','/operations/transport-costs','/operations/fleet','/operations/warehouse','/operations/quality','/operations/transformations','/operations/weighing','/operations/scales','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/sipsa-acquisition','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/rndc','/operations/rndc-contingencies','/integration/communications','/operations/transport-costs','/operations/fleet','/operations/warehouse','/operations/quality','/operations/transformations','/operations/weighing','/operations/scales','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
 }
