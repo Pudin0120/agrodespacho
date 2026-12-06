@@ -258,4 +258,14 @@ setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>5*60*1000)lock();},150
 addEventListener('pagehide',()=>{if(vault)lock();});
 addEventListener('pageshow',e=>{if(e.persisted)lock();});
 addEventListener('storage',e=>{if(e.key==='agro-field-vault-v1'&&vault&&!busy)lock();});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/field/sw.js',{scope:'/field/'}).catch(()=>say('No se pudo preparar el modo sin conexión. Revisa HTTPS y el navegador.'));
+const offlineReady=$('offlineReady');
+if('serviceWorker' in navigator){
+ offlineReady.textContent='Preparando recursos sin conexión…';
+ navigator.serviceWorker.register('/field/sw.js',{scope:'/field/',updateViaCache:'none'}).then(async reg=>{
+  const ready=()=>{offlineReady.textContent=reg.waiting?'Actualización disponible. Guarda tus borradores, bloquea y cierra todas las ventanas de campo antes de volver a abrir.':navigator.serviceWorker.controller?'Recursos de campo instalados. Los datos pendientes siguen siendo locales hasta confirmación.':'Primera instalación: vuelve a abrir esta pantalla para comprobar el modo sin conexión.';};
+  reg.addEventListener('updatefound',()=>{reg.installing?.addEventListener('statechange',ready);});
+  navigator.serviceWorker.addEventListener('controllerchange',ready);
+  ready();await navigator.serviceWorker.ready;ready();
+ }).catch(()=>{offlineReady.textContent='No se confirmó la instalación sin conexión. Revisa HTTPS y el navegador.';});
+}else offlineReady.textContent='Este navegador no admite la instalación sin conexión.';
+
