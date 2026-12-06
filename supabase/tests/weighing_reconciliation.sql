@@ -49,6 +49,7 @@ begin
  begin perform public.weighing_command(org,gen_random_uuid(),'weighing.review',jsonb_build_object('id',t1,'decision','matched','note','Revisión sin autorización'));raise exception 'unauthorized review';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claim.sub',owner_id::text,true);
  perform public.weighing_command(org,gen_random_uuid(),'weighing.configure','{"revision":1,"tolerance_kg":"1"}');
+ if not exists(select 1 from public.audit_events where organization_id=org and entity='weighing_policies' and record_key->>'revision'='2' and record_key->>'tolerance_kg'='1.000') then raise exception 'tolerance audit missing';end if;
  perform public.weighing_command(org,gen_random_uuid(),'weighing.review',jsonb_build_object('id',t1,'decision','matched','note','Tolerancia original verificada'));
  r:=public.weighing_command(org,gen_random_uuid(),'weighing.record',w||jsonb_build_object('previous_id',t1,'ticket_reference','TEST-002'));t2:=(r->>'id')::uuid;
  if not exists(select 1 from public.weighing_ticket_status where id=t1 and not current_ticket and tolerance_kg=2.5 and review_status='matched') or not exists(select 1 from public.weighing_ticket_status where id=t2 and current_ticket and tolerance_kg=1 and not within_tolerance) then raise exception 'history or policy snapshot incorrect';end if;
