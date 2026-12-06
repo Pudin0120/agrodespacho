@@ -33,9 +33,12 @@ export async function POST(request:Request){
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL
   if(!secret||!url)return fail('Verificador de archivos no configurado.',503)
   const form=await request.formData(),file=form.get('file')
-  const org=get(form,'org'),req=get(form,'request_id'),target=get(form,'target_id'),previous=get(form,'previous_id')
+  const org=get(form,'org'),req=get(form,'request_id'),target=get(form,'target_id'),previous=get(form,'previous_id'),fieldActor=get(form,'field_actor')
+  if(fieldActor&&(!uuid.test(fieldActor)||fieldActor!==user.id))return fail('Ingresa con la cuenta que capturó la fotografía.',403)
+  if(fieldActor&&(!['dispatch_photo','delivery_proof'].includes(get(form,'category'))||previous||get(form,'expires_on')||get(form,'purpose')!=='Captura de campo' ))return fail('Fotografía de campo no permitida.',400)
   if(!uuid.test(org)||!uuid.test(req)||!uuid.test(target)||(previous&&!uuid.test(previous))||!(file instanceof File)||file.size<1||file.size>LIMIT)return fail('Solicitud o archivo inválido.')
   const bytes=new Uint8Array(await file.arrayBuffer()),detected=mime(bytes)
+  if(fieldActor&&(detected!=='image/jpeg'||bytes.length>1024*1024))return fail('Formato de fotografía de campo no permitido.',415)
   if(!detected||file.type!==detected)return fail('Solo se admiten JPEG, PNG, WebP y PDF con firma de archivo compatible.',415)
   const sha=hash(bytes)
   const payload={category:get(form,'category'),target_id:target,previous_id:previous||null,original_name:file.name.replace(/[/\\\u0000-\u001f\u007f]/g,'_').slice(0,180),mime_type:detected,byte_size:bytes.length,sha256:sha,captured_on:get(form,'captured_on'),expires_on:get(form,'expires_on')||null,purpose:get(form,'purpose')}
