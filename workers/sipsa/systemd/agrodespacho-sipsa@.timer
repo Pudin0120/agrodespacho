@@ -1,0 +1,12 @@
+[Unit]
+Description=AgroDespacho SIPSA acquisition schedule (%i)
+
+[Timer]
+OnCalendar=Mon..Sat *-*-* 15:30:00 America/Bogota
+OnCalendar=Mon..Sat *-*-* 20:00:00 America/Bogota
+Persistent=true
+RandomizedDelaySec=180
+Unit=agrodespacho-sipsa@%i.service
+
+[Install]
+WantedBy=timers.target
