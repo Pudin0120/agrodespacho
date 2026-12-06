@@ -22,7 +22,13 @@ do $$ declare pres uuid; begin
  insert into public.presentations(organization_id,product_id,name,unit) values ('b0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001','Bulto','bag');
  raise exception 'direct presentation insert accepted'; exception when insufficient_privilege then null; end;
  pres:=(public.catalog_command('b0000000-0000-4000-8000-000000000001',gen_random_uuid(),'presentation.create','{"product_id":"c0000000-0000-4000-8000-000000000001","name":"Bulto","unit":"bag","nominal_kg":"50"}')->>'id')::uuid;
+ begin
  insert into public.daily_prices(organization_id,product_id,presentation_id,market,price_date,price_type,amount,created_by) values ('b0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001',pres,'Prueba',current_date,'sale',80000,'a0000000-0000-4000-8000-000000000002');
+ raise exception 'direct price insert accepted'; exception when insufficient_privilege then null; end;
+ perform public.price_record('b0000000-0000-4000-8000-000000000001',gen_random_uuid(),jsonb_build_object('product_id','c0000000-0000-4000-8000-000000000001','presentation_id',pres,'market','Prueba','price_date',current_date,'price_type','sale','amount','80000','source','Fuente sintética'));
+ begin update public.products set active=false;raise exception 'direct product update accepted';exception when insufficient_privilege then null;end;
+ begin insert into public.products(organization_id,sku,name,family) values ('b0000000-0000-4000-8000-000000000001','DIRECT','Directo','Test');raise exception 'direct product insert accepted';exception when insufficient_privilege then null;end;
+ perform public.product_register('b0000000-0000-4000-8000-000000000001',gen_random_uuid(),'{"sku":"AUDIT-NEW","name":"Producto sintético","family":"Prueba"}');
  if not exists(select 1 from public.daily_prices where created_by=auth.uid()) then raise exception 'price actor failed'; end if;
  begin update public.daily_prices set amount=0; raise exception 'price update accepted'; exception when insufficient_privilege then null; end;
  if not exists(select 1 from public.audit_events where entity='daily_prices' and actor_id=auth.uid()) then raise exception 'audit failed'; end if;
