@@ -28,7 +28,7 @@ export async function createProduct(data:FormData) {
  if(!user) redirect('/')
  const {data:membership,error:membershipError}=await client.from('memberships').select('role').eq('organization_id',org).eq('user_id',user.id).eq('active',true).maybeSingle()
  if(membershipError || !membership || !['owner','admin','commercial'].includes(membership.role)) redirect(target+'&error=permission')
- const {error}=await client.from('products').insert({organization_id:org,sku,name,family,variety:variety||null,grade:grade||null})
+ const {error}=await client.rpc('product_register',{org,req:crypto.randomUUID(),p:{sku,name,family,variety:variety||null,grade:grade||null}})
  if(error) redirect(target+'&error='+(error.code==='23505'?'duplicate':'product'))
  revalidatePath('/')
  redirect(target+'&saved=1')
