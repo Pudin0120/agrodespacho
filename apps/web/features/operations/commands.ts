@@ -10,6 +10,9 @@ const contingencyActions=new Set(['rndc_contingency.open','rndc_contingency.revi
 for(const a of contingencyActions)roles[a]=['rndc_contingency.open','rndc_contingency.report'].includes(a)?['owner','admin','logistics']:['owner','admin']
 const rndcActions=new Set(['rndc.configure','rndc.prepare','rndc.review','rndc.supersede','rndc.close_prepare','rndc.close_review'])
 for(const a of rndcActions)roles[a]=['rndc.prepare','rndc.close_prepare'].includes(a)?['owner','admin','logistics']:['owner','admin']
+const scaleActions=new Set(['scale.configure','scale.capture'])
+roles['scale.configure']=['owner','admin']
+roles['scale.capture']=['owner','admin','logistics']
 const weighingActions=new Set(['weighing.configure','weighing.record','weighing.review'])
 for(const a of weighingActions)roles[a]=a==='weighing.record'?['owner','admin','logistics']:['owner','admin']
 const transformActions=new Set(['lot.split','lot.merge'])
@@ -40,6 +43,17 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'scale revision changed or inactive':'La báscula cambió de configuración o fue deshabilitada. Actualiza y captura de nuevo.',
+ 'scale revision changed':'La configuración cambió. Actualiza la página.',
+ 'scale verification expired':'La vigencia de verificación registrada expiró.',
+ 'scale branch mismatch':'La báscula debe pertenecer a la sucursal de la operación.',
+ 'scale capture session reused':'La sesión de captura ya tiene un comprobante registrado.',
+ 'invalid or unstable gross scale frame':'La trama no contiene una lectura bruta estable válida en kg.',
+ 'scale reading exceeds capacity or resolution':'La lectura excede la capacidad o no coincide con la división registrada.',
+ 'unstable scale sample window':'Las muestras no tienen un peso estable idéntico.',
+ 'invalid or stale scale sample time':'Las muestras son antiguas o tienen tiempos inválidos.',
+ 'gross and tare windows overlap':'El bruto y la tara requieren ventanas separadas.',
+ 'scale capture requires same local business date':'Ambas lecturas deben corresponder a la fecha local actual.',
  'direct agro eligibility evidence required':'La contratación directa requiere propietario registrado, origen rural, destino urbano y productos frescos de servicio público.',
  'direct registration must precede first loading':'El registro externo debe ser anterior al primer cargue y las horas deben ser reales.',
  'direct agro limited to reviewed fresh vegetable classifications':'Comprueba la clasificación oficial de producto fresco y su soporte.',
@@ -178,7 +192,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
  return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
- invoke:(client,p)=>contingencyActions.has(act)?client.rpc('rndc_contingency_command',{org,req,act,p}):costActions.has(act)?client.rpc('transport_cost_command',{org,req,act,p}):rndcActions.has(act)?client.rpc('transport_compliance_command',{org,req,act,p}):weighingActions.has(act)?client.rpc('weighing_command',{org,req,act,p}):transformActions.has(act)?client.rpc('lot_transform',{org,req,act,p}):qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ invoke:(client,p)=>contingencyActions.has(act)?client.rpc('rndc_contingency_command',{org,req,act,p}):costActions.has(act)?client.rpc('transport_cost_command',{org,req,act,p}):rndcActions.has(act)?client.rpc('transport_compliance_command',{org,req,act,p}):scaleActions.has(act)?client.rpc('scale_device_command',{org,req,act,p}):weighingActions.has(act)?client.rpc('weighing_command',{org,req,act,p}):transformActions.has(act)?client.rpc('lot_transform',{org,req,act,p}):qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
  classify:error=>{
  const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
  if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
@@ -186,5 +200,5 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
  if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
  return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
- },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/rndc','/operations/rndc-contingencies','/operations/transport-costs','/operations/fleet','/operations/warehouse','/operations/quality','/operations/transformations','/operations/weighing','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/rndc','/operations/rndc-contingencies','/operations/transport-costs','/operations/fleet','/operations/warehouse','/operations/quality','/operations/transformations','/operations/weighing','/operations/scales','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
 }
