@@ -65,7 +65,7 @@ begin
  trip:=(r->>'id')::uuid;
  if not exists(select 1 from public.stock_lots where id=lot and reserved_qty=100 and reserved_kg=4900 and on_hand_qty=100) then raise exception 'FAIL reserve'; end if;
  expected_failure:=false;
- begin perform public.execute_operation(org,gen_random_uuid(),'dispatch.create',p); exception when unique_violation then expected_failure:=true; end;
+ begin perform public.execute_operation(org,gen_random_uuid(),'dispatch.create',p); exception when unique_violation then expected_failure:=true; when sqlstate '22023' then if sqlerrm='dispatch resource schedule conflict' then expected_failure:=true;else raise;end if; end;
  if not expected_failure then raise exception 'FAIL active assignment'; end if;
  perform public.execute_operation(org,gen_random_uuid(),'dispatch.cancel',jsonb_build_object('id',trip,'reason','test cancellation'));
  if not exists(select 1 from public.stock_lots where id=lot and reserved_qty=0 and on_hand_qty=100) then raise exception 'FAIL release'; end if;
