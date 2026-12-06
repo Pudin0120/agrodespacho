@@ -4,6 +4,8 @@ export type CommandResult=MutationResult
 const roles:Record<string,string[]>={}
 for(const action of ['purchase.create','purchase.close','purchase.cancel','sale.create','sale.close','sale.cancel']) roles[action]=['owner','admin','commercial']
 for(const action of ['dispatch.quick','dispatch.create','dispatch.depart','dispatch.cancel','dispatch.deliver']) roles[action]=['owner','admin','logistics']
+const transformActions=new Set(['lot.split','lot.merge'])
+for(const a of transformActions)roles[a]=['owner','admin']
 const qualityActions=new Set(['quality.inspect','quality.release'])
 roles['quality.inspect']=['owner','admin','logistics']
 roles['quality.release']=['owner','admin']
@@ -30,6 +32,15 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'transformation requires common capital origin and branch':'Los lotes deben compartir origen contable y sucursal.',
+ 'transformation requires unreserved operable stock':'Solo se transforman existencias libres, sin reservas ni bloqueos.',
+ 'transformation has unresolved operations':'Resuelve las operaciones, conteos y correcciones pendientes.',
+ 'transformation requires posted inventory capitalization':'La capitalización original debe estar confirmada.',
+ 'transformed inventory cost additions unsupported':'No se admiten costos adicionales en existencias transformadas.',
+ 'merge requires matching quality classification':'Las clasificaciones y estados de calidad deben coincidir.',
+ 'transformation quantity or weight invalid':'Revisa las cantidades y pesos de origen y remanentes.',
+ 'split requires a partial quantity':'La división debe dejar existencias en el lote de origen.',
+ 'merge requires complete input balances':'La consolidación utiliza todos los saldos de cada entrada.',
  'lot quality hold or review overdue':'El lote está en cuarentena o requiere nueva revisión para la fecha del despacho.',
  'quality inspection changed':'La inspección cambió. Actualiza el expediente antes de registrar otra.',
  'quality inspection requires physical stock at warehouse':'La inspección exige mercancía física en almacén, sin traslado pendiente.',
@@ -125,7 +136,7 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  const allowed=Object.hasOwn(roles,act)?roles[act]:[]
  if(!allowed.length)return {ok:false,message:'Operación no admitida.',retryable:false}
  return executeMutation({org,req,act,payload,maxBytes:240000,roles:allowed,
- invoke:(client,p)=>qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
+ invoke:(client,p)=>transformActions.has(act)?client.rpc('lot_transform',{org,req,act,p}):qualityActions.has(act)?client.rpc('lot_quality_command',{org,req,act,p}):warehouseActions.has(act)?client.rpc('warehouse_command',{org,req,act,p}):fleetActions.has(act)?client.rpc('fleet_command',{org,req,act,p}):scheduleActions.has(act)?client.rpc('logistics_schedule_command',{org,req,act,p}):routeActions.has(act)?client.rpc('route_template_command',{org,req,act,p}):act==='dispatch.quick'?client.rpc('quick_dispatch',{org,req,p}):sipsaActions.has(act)?client.rpc('sipsa_command',{org,req,act,p}):maintenanceActions.has(act)?client.rpc('catalog_maintain',{org,req,act,p}):catalogActions.has(act)?client.rpc('catalog_command',{org,req,act,p}):act==='price.record'?client.rpc('price_record',{org,req,p}):client.rpc('execute_operation',{org,req,act,p}),
  classify:error=>{
  const message=Object.hasOwn(messages,error.message)?messages[error.message]:undefined
  if(error.code==='42501')return {ok:false,message:'Operación no autorizada.',retryable:false}
@@ -133,5 +144,5 @@ export async function runOperation(org:string,req:string,act:string,payload:Reco
  if(error.code==='23503'||error.code==='P0002')return {ok:false,message:'Un registro relacionado ya no está disponible.',retryable:false}
  if(['23514','23502','22P02','22023','P0001','22003'].includes(error.code))return {ok:false,message:message||'Los datos no cumplen las reglas de esta operación.',retryable:false}
  return {ok:false,message:'No se pudo confirmar el resultado. Reintenta sin modificar los datos.',retryable:true}
- },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/fleet','/operations/warehouse','/operations/quality','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
+ },paths:['/operations','/operations/prices','/operations/sipsa','/operations/catalog','/operations/quick','/operations/routes','/operations/agenda','/operations/fleet','/operations/warehouse','/operations/quality','/operations/transformations','/operations/costing','/analytics','/','/integration','/integration/automation','/integration/workflow','/integration/processes','/finance']})
 }
