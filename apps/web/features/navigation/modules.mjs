@@ -61,6 +61,7 @@ export const groups=[
  entry('/integration/receipts','Confirmación de solicitudes','Consulta de operaciones idempotentes.',OPS),
  entry('/integration/integrity','Integridad empresarial','Conciliaciones entre módulos.',FIN)]},
  {id:'admin',label:'Administración',description:'Configuración y seguridad',entries:[
+ entry('/admin/health','Salud operativa','Pendientes críticos, recuperación y continuidad.',ADMIN,'seguridad observabilidad backup'),
  entry('/admin','Administración empresarial','Usuarios, permisos y configuración.',ADMIN),
  entry('/admin/setup','Puesta en marcha','Preparación inicial de la empresa.',ADMIN),
  entry('/admin/imports','Importación de catálogos','Incorporación revisada de datos maestros.',ADMIN)]}
