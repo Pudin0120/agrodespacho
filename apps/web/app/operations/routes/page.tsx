@@ -23,7 +23,7 @@ export default async function Routes({searchParams}:{searchParams:Promise<{org?:
  client.from('party_roles').select('party_id').eq('organization_id',org).eq('role','customer').limit(2000),
  tab==='destinations'?client.from('dispatch_destination_status').select('*',{count:'exact'}).eq('organization_id',org).eq('active',state==='active').order('label').order('id').range((page-1)*size,page*size-1):empty,
  tab==='routes'?client.from('dispatch_route_status').select('*',{count:'exact'}).eq('organization_id',org).eq('active',state==='active').order('name').order('id').range((page-1)*size,page*size-1):empty,
- client.from('dispatch_destination_status').select('*').eq('organization_id',org).eq('usable',true).order('label').limit(1000),
+ client.from('dispatch_destination_usage').select('*').eq('organization_id',org).order('completed_visits_90d',{ascending:false}).order('label').order('id').limit(1000),
  tab==='history'?client.from('dispatches').select('id,reference,scheduled_date,vehicle_plate_snapshot,status',{count:'exact'}).eq('organization_id',org).in('status',['reserved','in_transit','delivered','delivered_with_exceptions']).order('scheduled_date',{ascending:false}).order('id').range((page-1)*size,page*size-1):empty,
  tab==='routes'&&id?client.from('dispatch_route_status').select('*').eq('organization_id',org).eq('id',id).maybeSingle():Promise.resolve({data:null,error:null}),
  tab==='destinations'&&id?client.from('dispatch_destination_status').select('*').eq('organization_id',org).eq('id',id).maybeSingle():Promise.resolve({data:null,error:null})
