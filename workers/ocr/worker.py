@@ -18,6 +18,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 from extraction import extract, read_tsv
+from identity import classification, compare_identity
 
 MAX_FILE = 5 * 1024 * 1024
 MAX_OUTPUT = 8 * 1024 * 1024
@@ -56,7 +57,7 @@ class Client:
         # Only retry an identical request after transport failure.
         for attempt in range(2):
             try:
-                return json.loads(self.request("/rest/v1/rpc/ocr_command",request,160000))
+                return json.loads(self.request("/rest/v1/rpc/"+("driver_document_command" if act.startswith("identity.") else "ocr_command"),request,160000))
             except (TimeoutError, urllib.error.URLError) as exc:
                 if isinstance(exc,urllib.error.HTTPError) or attempt:
                     raise
@@ -109,7 +110,7 @@ def sandbox(work, args, timeout=60):
         raise Failure("limits")
     return captured.decode("utf-8",errors="replace")
 
-def process(content, mime, category=None):
+def process(content, mime, category=None, identity_job=None):
     extensions={"image/png":"png","image/jpeg":"jpg","image/webp":"webp","application/pdf":"pdf"}
     if mime not in extensions:
         raise Failure("unsupported")
@@ -142,7 +143,15 @@ def process(content, mime, category=None):
             raise Failure("empty")
         if len(raw.encode("utf-8"))>48000:
             raise Failure("limits")
+        if identity_job is not None:
+            # Do not return raw text, proposals, numbers, dates or OCR snippets.
+            return compare_identity(raw,identity_job)
+        hint=classification(raw)
+        if hint in ("identity","license"):
+            raise Failure("unsupported")
         proposals,warnings=extract(lines, category)
+        if hint!="uncertain":
+            warnings=(warnings+["Clasificación local sugerida: "+hint+". Verificar categoría original."])[:20]
         mean=round(sum(c*n for _,c,n in lines)/sum(n for _,_,n in lines),2)
         return {"engine_version":version,"page_count":pages,"mean_word_confidence":mean,
                 "raw_text":raw,"proposals":proposals,"warnings":warnings}
@@ -156,12 +165,13 @@ def bounded_int(low, high):
     return parse
 
 def run_batch(client, max_jobs=1, idle_seconds=0, poll_seconds=10, stopping=lambda: False,
-              sleep=time.sleep, clock=time.monotonic, processor=process):
+              sleep=time.sleep, clock=time.monotonic, processor=process, identity_mode=False):
     """Each claim has its own lease. Never release a possibly committed result."""
     claimed = submitted = failed = 0
     idle_deadline = None
     while claimed < max_jobs and not stopping():
-        job = client.rpc("ocr.claim", {})
+        prefix = "identity" if identity_mode else "ocr"
+        job = client.rpc(prefix+".claim", {})
         if job.get("status") == "empty":
             if not idle_seconds:
                 break
@@ -178,9 +188,9 @@ def run_batch(client, max_jobs=1, idle_seconds=0, poll_seconds=10, stopping=lamb
         claimed += 1
         base = {"id": job["id"], "lease_token": job["lease_token"]}
         try:
-            result = processor(client.download(job), job["mime_type"], job["category"])
+            result = processor(client.download(job), job["mime_type"], job["category"], identity_job=job) if identity_mode else processor(client.download(job), job["mime_type"], job["category"])
         except Failure as exc:
-            response = client.rpc("ocr.fail", dict(base, failure_code=exc.code))
+            response = client.rpc(prefix+".fail", dict(base, failure_code=exc.code))
             if response.get("status") not in ("queued", "failed"):
                 raise Failure("engine")
             failed += 1
@@ -188,7 +198,7 @@ def run_batch(client, max_jobs=1, idle_seconds=0, poll_seconds=10, stopping=lamb
             continue
         # A lost completion response must stop the batch, never send a failure
         # for a job which may already have entered independent review.
-        response = client.rpc("ocr.complete", dict(base, sha256=job["sha256"], **result))
+        response = client.rpc(prefix+".complete", dict(base, sha256=job["sha256"], **result))
         if response.get("status") != "review":
             raise Failure("engine")
         submitted += 1
@@ -198,6 +208,7 @@ def run_batch(client, max_jobs=1, idle_seconds=0, poll_seconds=10, stopping=lamb
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--organization",required=True)
+    parser.add_argument("--identity",action="store_true",help="Process only protected driver document checks")
     parser.add_argument("--max-jobs",type=bounded_int(1,100),default=1)
     parser.add_argument("--idle-seconds",type=bounded_int(0,300),default=0)
     parser.add_argument("--poll-seconds",type=bounded_int(2,60),default=10)
@@ -211,7 +222,7 @@ def main():
         stop = True
     signal.signal(signal.SIGINT,shutdown)
     signal.signal(signal.SIGTERM,shutdown)
-    claimed, submitted, failed = run_batch(client,args.max_jobs,args.idle_seconds,args.poll_seconds,lambda: stop)
+    claimed, submitted, failed = run_batch(client,args.max_jobs,args.idle_seconds,args.poll_seconds,lambda: stop,identity_mode=args.identity)
     print(f"Trabajos tomados: {claimed}; enviados a revisión: {submitted}; no completados: {failed}.")
     return 1 if failed else 0
 
