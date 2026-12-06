@@ -1,5 +1,6 @@
 'use client'
-import {useState} from 'react'
+import {useEffect,useState} from 'react'
+import {getAvailability,type Availability} from './availability'
 import Link from 'next/link'
 import {useRouter} from 'next/navigation'
 import {CommandForm} from './forms'
@@ -9,7 +10,7 @@ type InitialRoute={id:string;name:string;branch_id:string;stops:Destination[]}
 type Price={id:string;product_id:string;presentation_id:string|null;market:string;price_date:string;price_type:string;amount:number;currency_code:string;source:string|null}
 type Cargo={sale:string;lot:string;qty:string;kg:string;price:string}
 type Stop={customer:string;destination:string;contact:string;phone:string;mode:'existing'|'new';pricing:'fixed'|'open';rate:string;unit:string;items:Cargo[]}
-type Props={org:string;today:string;currency:string;canTrade:boolean;branches:Branch[];customers:Party[];products:Product[];presentations:Presentation[];drivers:(Driver&{name:string})[];vehicles:Vehicle[];sales:PendingSale[];lots:Lot[];prices:Price[];destinations:Destination[];initialRoute?:InitialRoute}
+type Props={org:string;today:string;initialDate?:string;currency:string;canTrade:boolean;branches:Branch[];customers:Party[];products:Product[];presentations:Presentation[];drivers:(Driver&{name:string})[];vehicles:Vehicle[];sales:PendingSale[];lots:Lot[];prices:Price[];destinations:Destination[];initialRoute?:InitialRoute}
 const cargo=():Cargo=>({sale:'',lot:'',qty:'',kg:'',price:''})
 const stop=():Stop=>({customer:'',destination:'',contact:'',phone:'',mode:'existing',pricing:'fixed',rate:'',unit:'',items:[cargo()]})
 const units:Record<string,string>={bag:'Bulto',kg:'Kilogramo',tonne:'Tonelada',crate:'Canastilla',unit:'Unidad',trip:'Viaje'}
@@ -18,9 +19,15 @@ const scaled=(s:string|number)=>Math.round(Number(s)*1000)
 const value=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 const validDecimal=(s:string,scale=3)=>new RegExp('^[0-9]{1,9}(\\.[0-9]{1,'+scale+'})?$').test(s)
 const amount=(s:string)=>/^[0-9]{1,12}(\.[0-9]{1,4})?$/.test(s)&&num(s)<1e12
-export function QuickDispatch({org,today,currency,canTrade,branches,customers,products,presentations,drivers,vehicles,sales,lots,prices,destinations,initialRoute}:Props){
+export function QuickDispatch({org,today,initialDate,currency,canTrade,branches,customers,products,presentations,drivers,vehicles,sales,lots,prices,destinations,initialRoute}:Props){
  const router=useRouter(),[completed,setCompleted]=useState(false)
- const [branch,setBranch]=useState(initialRoute?.branch_id??(branches.length===1?branches[0].id:'')),[driver,setDriver]=useState(''),[vehicle,setVehicle]=useState(''),[capacity,setCapacity]=useState(''),[date,setDate]=useState(today)
+ const [branch,setBranch]=useState(initialRoute?.branch_id??(branches.length===1?branches[0].id:'')),[driver,setDriver]=useState(''),[vehicle,setVehicle]=useState(''),[capacity,setCapacity]=useState(''),[date,setDate]=useState(initialDate??today)
+ const [availability,setAvailability]=useState<{day:string;ok:boolean;resources:Availability[]}|null>(null)
+ useEffect(()=>{let live=true;void getAvailability(org,date).then(r=>{if(live)setAvailability({day:date,ok:r.ok,resources:r.ok?r.resources:[]})}).catch(()=>{if(live)setAvailability({day:date,ok:false,resources:[]})});return()=>{live=false}},[org,date])
+ const availabilityReady=availability?.day===date&&availability.ok
+ const availabilityMap=new Map((availabilityReady?availability.resources:[]).map(r=>[r.resource_kind+':'+r.resource_id,r.availability]))
+ const resourceAvailable=(kind:string,id:string)=>['available','conditional'].includes(availabilityMap.get(kind+':'+id)??'')
+ const resourceLabel=(kind:string,id:string)=>({available:'Disponible',conditional:'Condicionado a finalizar viaje',blocked:'Bloqueado',reserved:'Reservado',in_transit:'En tránsito',inactive:'No habilitado'} as Record<string,string>)[availabilityMap.get(kind+':'+id)??'']??'Sin confirmar'
  const [stops,setStops]=useState<Stop[]>(()=>initialRoute?initialRoute.stops.map(d=>({...stop(),customer:d.customer_id,destination:d.destination,contact:d.contact_name,phone:d.contact_phone})): [stop()])
  const update=(i:number,patch:Partial<Stop>)=>setStops(old=>old.map((s,j)=>i===j?{...s,...patch}:s))
  const item=(i:number,j:number,patch:Partial<Cargo>)=>setStops(old=>old.map((s,k)=>k===i?{...s,items:s.items.map((r,l)=>l===j?{...r,...patch}:r)}:s))
@@ -30,6 +37,9 @@ export function QuickDispatch({org,today,currency,canTrade,branches,customers,pr
  const selectedTruck=vehicles.find(v=>v.id===vehicle),cap=vehicle==='new'?num(capacity):Number(selectedTruck?.capacity_kg??0)
  const totalItems=stops.reduce((n,s)=>n+s.items.length,0),totalKg=stops.flatMap(s=>s.items).reduce((n,r)=>n+(validDecimal(r.kg)?scaled(r.kg):0),0)/1000
  const byLot=new Map<string,{qty:number;kg:number}>(),bySale=new Map<string,number>(),issues=new Set<string>()
+ if(!availabilityReady)issues.add('Comprueba la disponibilidad de recursos para la fecha seleccionada.')
+ if(driver&&driver!=='new'&&availabilityReady&&!resourceAvailable('driver',driver))issues.add('El conductor no está disponible para esa fecha.')
+ if(vehicle&&vehicle!=='new'&&availabilityReady&&!resourceAvailable('vehicle',vehicle))issues.add('El vehículo no está disponible para esa fecha.')
  if(!branch||!driver||!vehicle)issues.add('Selecciona sucursal, conductor y vehículo.')
  if(driver&&driver!=='new'&&!eligibleDrivers.some(d=>d.party_id===driver))issues.add('El conductor no tiene vigencia para esa fecha.')
  if(vehicle&&(!Number.isFinite(cap)||cap<=0))issues.add('El vehículo necesita una capacidad válida.')
@@ -63,9 +73,9 @@ export function QuickDispatch({org,today,currency,canTrade,branches,customers,pr
  <section className="op-record"><h2>1. Transporte y origen</h2><p>{initialRoute?'Plantilla cargada: '+initialRoute.name+'. Revisa sus datos actuales y completa todas las cargas.':'Puedes preparar el viaje desde una ruta frecuente.'} <Link href={'/operations/routes?'+new URLSearchParams({org})}>Consultar rutas frecuentes</Link></p><div className="op-grid">
  <label>Sucursal<select required value={branch} onChange={e=>{setBranch(e.target.value);setStops(old=>old.map(s=>({...s,items:s.items.map(r=>({...r,lot:'',qty:'',kg:'',price:''}))})))}}><option value="">Seleccionar</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
  <label>Fecha programada<input type="date" required min={today} value={date} onChange={e=>setDate(e.target.value)}/></label>
- <label>Conductor<select required value={driver} onChange={e=>setDriver(e.target.value)}><option value="">Seleccionar</option>{eligibleDrivers.map(d=><option key={d.party_id} value={d.party_id}>{d.name} · {d.license_category??'Licencia sin categoría'}</option>)}<option value="new">+ Registrar conductor nuevo</option></select></label>
- <label>Vehículo<select required value={vehicle} onChange={e=>setVehicle(e.target.value)}><option value="">Seleccionar</option>{vehicles.filter(v=>Number(v.capacity_kg)>0).map(v=><option key={v.id} value={v.id}>{v.plate} · {v.vehicle_type} · {v.capacity_kg} kg</option>)}<option value="new">+ Registrar vehículo nuevo</option></select></label></div>
- {driver==='new'&&<div className="op-grid"><label>Nombre completo<input name="driver_name" required maxLength={180}/></label><label>Tipo de identificación<select name="document_type" required><option>CC</option><option>CE</option><option>PP</option><option>PEP</option><option>PPT</option></select></label><label>Número de documento<input name="document_number" required maxLength={40}/></label><label>Teléfono<input name="driver_phone" type="tel" maxLength={40}/></label><label>Licencia<select name="license" required defaultValue=""><option value="">Seleccionar</option>{['A1','A2','B1','B2','B3','C1','C2','C3'].map(c=><option key={c}>{c}</option>)}</select></label><label>Vencimiento<input name="license_expiry" type="date" required min={date}/></label><p>Si el documento ya está registrado, selecciona el conductor existente o actualiza su perfil en catálogos.</p></div>}
+ <label>Conductor<select required value={driver} onChange={e=>setDriver(e.target.value)}><option value="">Seleccionar</option>{eligibleDrivers.map(d=><option key={d.party_id} value={d.party_id} disabled={availabilityReady&&!resourceAvailable('driver',d.party_id)}>{d.name} · {d.license_category??'Licencia sin categoría'} · {resourceLabel('driver',d.party_id)}</option>)}<option value="new">+ Registrar conductor nuevo</option></select></label>
+ <label>Vehículo<select required value={vehicle} onChange={e=>setVehicle(e.target.value)}><option value="">Seleccionar</option>{vehicles.filter(v=>Number(v.capacity_kg)>0).map(v=><option key={v.id} value={v.id} disabled={availabilityReady&&!resourceAvailable('vehicle',v.id)}>{v.plate} · {v.vehicle_type} · {v.capacity_kg} kg · {resourceLabel('vehicle',v.id)}</option>)}<option value="new">+ Registrar vehículo nuevo</option></select></label></div>
+ <p role="status">{availability?.day!==date?'Consultando disponibilidad…':availabilityReady?'Disponibilidad comprobada para '+date+'. La confirmación vuelve a validar los recursos.':'No se pudo confirmar la disponibilidad. Cambia la fecha o actualiza la página.'} <Link href={'/operations/agenda?'+new URLSearchParams({org,day:date})}>Consultar agenda</Link></p>{driver==='new'&&<div className="op-grid"><label>Nombre completo<input name="driver_name" required maxLength={180}/></label><label>Tipo de identificación<select name="document_type" required><option>CC</option><option>CE</option><option>PP</option><option>PEP</option><option>PPT</option></select></label><label>Número de documento<input name="document_number" required maxLength={40}/></label><label>Teléfono<input name="driver_phone" type="tel" maxLength={40}/></label><label>Licencia<select name="license" required defaultValue=""><option value="">Seleccionar</option>{['A1','A2','B1','B2','B3','C1','C2','C3'].map(c=><option key={c}>{c}</option>)}</select></label><label>Vencimiento<input name="license_expiry" type="date" required min={date}/></label><p>Si el documento ya está registrado, selecciona el conductor existente o actualiza su perfil en catálogos.</p></div>}
  {vehicle==='new'&&<div className="op-grid"><label>Placa<input name="plate" required minLength={3} maxLength={12}/></label><label>Tipo<select name="vehicle_type" required><option>Camión</option><option>Camioneta</option><option>Mula</option><option>Tractocamión</option><option>Otro</option></select></label><label>Marca<input name="brand" maxLength={80}/></label><label>Año modelo<input name="year" type="number" min={1900} max={2100}/></label><label>Capacidad real (kg)<input required value={capacity} onChange={e=>setCapacity(e.target.value)} inputMode="decimal" pattern="[0-9]{1,9}(\\.[0-9]{1,3})?"/></label></div>}
  <div className="op-grid"><label>Referencia del despacho<input name="reference" maxLength={180}/></label><label>Observaciones<textarea name="notes" maxLength={500}/></label></div></section>
  <section className="op-record"><h2>2. Destinos, mercancía y precios</h2>
