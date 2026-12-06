@@ -66,6 +66,7 @@ begin
  select id into strict stop_key from public.dispatch_stops where dispatch_id=t2;
  second_mapping:=jsonb_set(mapping,'{stops,0,stop_id}',to_jsonb(stop_key));
  begin perform public.transport_compliance_command(org,gen_random_uuid(),'rndc.prepare',jsonb_build_object('dispatch_id',t2,'mapping',second_mapping));raise exception 'duplicate manifest accepted';exception when unique_violation then null;end;
+ begin perform public.transport_compliance_command(org,gen_random_uuid(),'rndc.prepare',jsonb_build_object('dispatch_id',t2,'mapping',jsonb_set(second_mapping,'{manifest_reference}','"TEST-MAN-002"')));raise exception 'duplicate remesa accepted';exception when unique_violation then if sqlerrm<>'external remesa already assigned to another dispatch' then raise;end if;end;
  perform public.execute_operation(org,gen_random_uuid(),'dispatch.depart',jsonb_build_object('id',t1));
  select id into strict item_key from public.dispatch_items where dispatch_id=t1;
  perform public.execute_operation(org,gen_random_uuid(),'dispatch.deliver',jsonb_build_object('id',t1,'item_id',item_key,'accepted_qty','1','rejected_qty','1','missing_qty','0','receiver_name','Receptor ficticio','notes','Entrega parcial'));
