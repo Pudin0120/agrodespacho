@@ -40,6 +40,11 @@ roles['sipsa.map']=['owner','admin']
 roles['price.record']=['owner','admin','commercial']
 roles['stock.receive']=['owner','admin','commercial','logistics']
 const messages:Record<string,string>={
+ 'direct agro eligibility evidence required':'La contratación directa requiere propietario registrado, origen rural, destino urbano y productos frescos de servicio público.',
+ 'direct registration must precede first loading':'El registro externo debe ser anterior al primer cargue y las horas deben ser reales.',
+ 'direct agro limited to reviewed fresh vegetable classifications':'Comprueba la clasificación oficial de producto fresco y su soporte.',
+ 'exact direct product mapping required':'Clasifica todos los productos del despacho una sola vez.',
+ 'direct reference must match trip registration':'La referencia debe corresponder al radicado de contratación directa.',
  'municipal destination outside origin':'El destino municipal debe pertenecer al mismo municipio de origen.',
  'active ministry contingency required':'La contingencia no está activa. Consulta el estado oficial y actualiza el expediente.',
  'reviewed ministry contingency required':'Selecciona una contingencia del Ministerio revisada.',
