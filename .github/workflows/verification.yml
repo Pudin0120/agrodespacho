@@ -1,7 +1,7 @@
 name: AgroDespacho verification
 on:
   push:
-    branches: [feature/application-foundation]
+    branches: [feature/application-foundation, develop, main]
   workflow_dispatch:
   pull_request:
     branches: [develop, main]
