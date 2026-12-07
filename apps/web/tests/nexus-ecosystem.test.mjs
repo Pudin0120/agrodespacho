@@ -20,3 +20,13 @@ test('quality and devices retain independent release and authorized editing',()=
  assert.match(read('operations/prices/page.tsx'),/canWrite&&company.data/)
  for(const p of ['intelligence','sipsa','sipsa-acquisition','quality','scales','prices'])assert.match(read('operations/'+p+'/page.tsx'),/<EcosystemHero /)
 })
+
+test('administration and evidence controls preserve permissions and independent reviews',()=>{
+ assert.match(read('admin/page.tsx'),/m.user_id!==uid&&\(owner\|\|!\['owner','admin'\].includes\(m.role\)\)/)
+ assert.match(read('admin/setup/page.tsx'),/readiness!.core_ready&&member.role==='owner'&&!confirmed/)
+ assert.match(read('admin/health/page.tsx'),/client.rpc\('operational_health',\{org\}\)/)
+ assert.match(read('integration/receipts/page.tsx'),/lookupCommandReceipt\(client,org,req\)/)
+ assert.match(read('evidence/page.tsx'),/action="evidence.approve" label="Aprobar evidencia" disabled=\{r.created_by===user.id\}/)
+ assert.match(read('evidence/ocr/page.tsx'),/selected.created_by===userId\|\|selected.worker_id===userId/)
+ assert.match(read('integration/workflow/page.tsx'),/recipient_id',user.id/)
+})

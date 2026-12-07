@@ -46,3 +46,11 @@
 @media(prefers-reduced-motion:no-preference){:root:not([data-motion=reduced]) .nx-eco-art{animation:nx-motion-art var(--nx-motion-settle) var(--nx-ease-enter) both}}
 @media(max-width:700px){.nx-eco-hero{grid-template-columns:minmax(0,1fr);border-radius:var(--nx-radius-panel)}}
 @media print{.nx-eco-hero{background:var(--panel);color:var(--text);box-shadow:none}.nx-eco-lockup,.nx-eco-hero p,.nx-eco-metrics strong,.nx-eco-metrics span,.nx-eco-metrics small{color:var(--text)}.nx-eco-art,.nx-eco-action{display:none}.nx-eco-card{break-inside:avoid}}
+
+.nx-eco-big{font:700 clamp(1.7rem,3vw,2.7rem)/1.2 var(--nx-font-display);font-variant-numeric:tabular-nums;color:var(--accent);overflow-wrap:anywhere}
+.nx-eco-meter{width:100%;height:14px;accent-color:var(--accent)}
+.nx-eco-checklist{display:grid;gap:8px}
+.nx-eco-check{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field)}
+.nx-eco-check>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nx-eco-check>a{display:inline-flex;align-items:center;min-height:44px;color:var(--link);font-weight:650}
+.nx-eco-facts code{font:400 var(--nx-size-xs)/1.5 var(--nx-font-mono);overflow-wrap:anywhere}
