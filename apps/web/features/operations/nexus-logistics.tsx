@@ -1,10 +1,10 @@
 import Link from 'next/link'
 import {NexusAreaIcon} from '../navigation/nexus-area-icon'
-import {capacityView,tripStages,planningDays} from './logistics-model.mjs'
+import {capacityView,tripStages,planningDays,weighingView} from './logistics-model.mjs'
 const nf=new Intl.NumberFormat('es-CO',{maximumFractionDigits:3})
 const percent=new Intl.NumberFormat('es-CO',{maximumFractionDigits:1})
 const statusLabels:Record<string,string>={reserved:'Reservado',in_transit:'En tránsito',delivered:'Entregado',delivered_with_exceptions:'Entregado con novedades',cancelled:'Cancelado',available:'Disponible',conditional:'Condicionado',blocked:'Bloqueado',inactive:'No habilitado',ready:'Sin bloqueo técnico registrado',maintenance:'Mantenimiento abierto',inspection_failed:'Inspección no conforme',documents_unavailable:'Documentación no disponible',due:'Preventivo pendiente',baseline_required:'Mantenimiento base pendiente',current:'Intervalo no vencido',not_configured:'Sin política preventiva'}
-const statusTones:Record<string,string>={reserved:'warning',in_transit:'info',delivered:'success',delivered_with_exceptions:'warning',cancelled:'danger',available:'success',conditional:'warning',blocked:'danger',inactive:'neutral',ready:'success',maintenance:'warning',inspection_failed:'danger',documents_unavailable:'warning',due:'warning',baseline_required:'warning',current:'success',not_configured:'neutral'}
+const statusTones:Record<string,string>={reserved:'warning',in_transit:'info',delivered:'success',delivered_with_exceptions:'warning',cancelled:'danger',available:'success',conditional:'warning',blocked:'danger',inactive:'neutral',ready:'success',maintenance:'warning',inspection_failed:'danger',documents_unavailable:'warning',due:'warning',baseline_required:'warning',current:'success',not_configured:'neutral',matched:'success',exception:'warning',pending:'warning',rejected:'danger',received:'success',discrepancy:'warning',loss_applied:'warning'}
 export function LogisticsStatus({status,label}:{status:string;label?:string}){
  return <span className="nx-op-record-status" data-tone={statusTones[status]??'neutral'}><span className="nx-op-status-dot" aria-hidden="true"/>{label??statusLabels[status]??status}</span>
 }
@@ -27,4 +27,10 @@ export function PlanningStrip({day,today,last,href}:{day:string;today:string;las
 }
 export function ResourceCard({label,status,capacity,kind}:{label:string;status:string;capacity:number|string|null;kind:string}){
  return <article className="nx-log-resource"><span className="nx-op-record-icon"><NexusAreaIcon area={kind==='vehicle'?'transport':'admin'}/></span><div><strong>{label}</strong><p>{capacity===null?'':nf.format(Number(capacity))+' kg de capacidad registrada'}</p><LogisticsStatus status={status}/>{status==='conditional'&&<p className="muted">Sujeto a finalizar el viaje actual.</p>}</div></article>
+}
+
+export function WeighingVisual({gross,tare,net,expected,difference,tolerance,within}:{gross:unknown;tare:unknown;net:unknown;expected:unknown;difference:unknown;tolerance:unknown;within:boolean}){
+ const data=weighingView(difference,tolerance)
+ const fmt=(v:unknown)=>{const n=typeof v==='number'||typeof v==='string'&&v.trim()?Number(v):NaN;return Number.isFinite(n)?nf.format(n)+' kg':'Sin registro'}
+ return <section className="nx-log-weighing" aria-label="Resumen del comprobante"><div className="nx-log-section-head"><h3>Balance de pesaje</h3><LogisticsStatus status={within?'matched':'exception'} label={within?'Dentro de tolerancia':'Fuera de tolerancia'}/></div><div className="nx-log-draft-grid">{[{label:'Peso bruto',value:gross},{label:'Tara',value:tare},{label:'Peso neto registrado',value:net},{label:'Peso de referencia',value:expected}].map(s=><div key={s.label}><span>{s.label}</span><strong>{fmt(s.value)}</strong></div>)}</div>{data&&<div className="nx-log-discrepancy"><div className="nx-log-section-head"><span>Diferencia registrada</span><strong>{fmt(data.difference)}</strong></div><div className="nx-log-discrepancy-track" aria-hidden="true"><span className="nx-log-discrepancy-band" style={{left:(50-data.band)+'%',width:2*data.band+'%'}}/><span className="nx-log-discrepancy-zero"/><span className="nx-log-discrepancy-marker" data-within={within} style={{left:data.marker+'%'}}/></div><div className="nx-log-capacity-values"><span>−{nf.format(data.tolerance)} kg de tolerancia</span><span>0</span><span>+{nf.format(data.tolerance)} kg de tolerancia</span></div><p className="muted">Zona central: tolerancia registrada. El estado de conciliación se conserva del comprobante.</p></div>}</section>
 }

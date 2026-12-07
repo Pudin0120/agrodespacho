@@ -66,3 +66,19 @@
 @media(max-width:500px){.nx-log-calendar{grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}.nx-log-calendar>a{padding:10px 1px;font-size:.7rem}.nx-log-calendar>a small{font-size:.65rem}.nx-log-progress ol{grid-template-columns:1fr}.nx-log-progress li{border-top:0;border-left:3px solid var(--line);padding:8px 10px}.nx-log-stop{padding:12px}}
 @media(prefers-reduced-motion:reduce){.nx-log-capacity-track>span{transition:none!important}}
 @media print{.nx-log-calendar,.nx-log-draft-note{display:none}.nx-log-draft,.nx-log-progress,.nx-log-fleet-card{box-shadow:none;break-inside:avoid}}
+
+.nx-log-weighing{display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--panel)}
+.nx-log-weighing .nx-log-draft-grid strong{font-size:clamp(1rem,2.1vw,1.45rem)}
+.nx-log-discrepancy{display:grid;gap:12px;padding:14px;background:var(--nx-field);border:1px solid var(--line);border-radius:var(--nx-radius-input)}
+.nx-log-discrepancy-track{position:relative;height:16px;background:var(--surface);border:1px solid var(--line);border-radius:999px}
+.nx-log-discrepancy-band{position:absolute;top:0;bottom:0;background:var(--accent-soft);border-inline:1px solid var(--accent)}
+.nx-log-discrepancy-zero{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
+.nx-log-discrepancy-marker{position:absolute;top:-3px;height:20px;width:6px;border-radius:4px;background:var(--warning);transform:translateX(-50%)}
+.nx-log-discrepancy-marker[data-within=true]{background:var(--ok)}
+.nx-log-route-card{display:grid;gap:12px;padding:18px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field);min-width:0}
+.nx-log-route-card h3,.nx-log-route-card p{margin:0}
+.nx-log-route-card a{display:inline-flex;min-height:44px;align-items:center;color:var(--link);font-weight:700}
+.nx-log-route-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px;margin:14px 0}
+.nx-log-route-graphic{display:flex;align-items:center;gap:6px;min-height:24px;color:var(--accent)}
+.nx-log-route-graphic>span{height:9px;width:9px;border-radius:50%;background:currentColor;flex:none}
+.nx-log-route-graphic>i{height:2px;background:var(--line);flex:1}

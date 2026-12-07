@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {capacityView,tripStages,planningDays} from '../features/operations/logistics-model.mjs'
+import {capacityView,tripStages,planningDays,weighingView} from '../features/operations/logistics-model.mjs'
 test('capacity gauge never hides overload or represents unknown as zero',()=>{
  assert.equal(capacityView(null,100),null)
  assert.equal(capacityView(10,0),null)
@@ -36,4 +36,20 @@ test('visual changes preserve dispatch mutation and availability rules',()=>{
  assert.match(agenda,/<PlanningStrip/)
  assert.match(agenda,/<Reschedule org=\{org\}/)
  assert.match(agenda,/<ReleaseBlock org=\{org\}/)
+})
+
+test('weighing discrepancy remains signed, bounded and does not invent missing measurements',()=>{
+ assert.equal(weighingView(null,10),null)
+ assert.equal(weighingView(2,-1),null)
+ assert.deepEqual(weighingView(-20,10),{difference:-20,tolerance:10,marker:0,band:25})
+ assert.equal(weighingView(0,0).marker,50)
+ assert.equal(weighingView(20,10).marker,100)
+})
+test('routes and weighing retain original commands and reviewer separation',()=>{
+ const routes=readFileSync(new URL('../app/operations/routes/page.tsx',import.meta.url),'utf8')
+ const weighing=readFileSync(new URL('../app/operations/weighing/page.tsx',import.meta.url),'utf8')
+ assert.match(routes,/<RouteFromTrip org=\{org\}/)
+ assert.match(routes,/<ArchiveRouteRecord org=\{org\}/)
+ assert.match(weighing,/<WeighingVisual/)
+ assert.match(weighing,/admin&&t.created_by!==user.id&&<WeighingReview/)
 })
