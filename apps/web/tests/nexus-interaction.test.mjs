@@ -32,3 +32,12 @@ test('table migration preserves inventory and ledger query limits',()=>{
  assert.match(read('finance/ledger/page.tsx'),/\.range\(\(page-1\)\*size,page\*size-1\)/)
  assert.match(read('finance/ledger/page.tsx'),/action="ledger.post"/)
 })
+
+test('additional report tables preserve original RPC and catalog command controls',()=>{
+ const read=p=>readFileSync(new URL('../app/'+p,import.meta.url),'utf8')
+ assert.match(read('analytics/page.tsx'),/client.rpc\('bi_report',\{org,from_day:from,to_day:to,dimension,horizon\}\)/)
+ assert.match(read('finance/liquidity/page.tsx'),/client.rpc\('cash_forecast',\{org,horizon\}\)/)
+ assert.match(read('operations/catalog/page.tsx'),/<NexusDataTable label="Catálogo de vehículos" searchable=\{false\}/)
+ assert.match(read('operations/catalog/page.tsx'),/<VehicleEditForm key=\{v.revision\}/)
+ assert.match(read('operations/catalog/page.tsx'),/action="presentation.status"/)
+})

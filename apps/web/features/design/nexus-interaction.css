@@ -45,3 +45,11 @@
 @media(max-width:600px){.nx-command-actions>button{width:100%}.nx-command-receipt-actions>*{flex:1 1 auto}.nx-data-toolbar>label{flex-basis:100%}.nx-data-viewport{max-height:60vh}}
 @media(prefers-reduced-motion:reduce){.nx-command-progress>span{animation:none;width:100%;opacity:.65}}
 @media print{.nx-data-toolbar,.nx-data-scroll-buttons,.nx-data-tip,.nx-command-receipt-actions,.nx-command-retry,.nx-command-progress{display:none!important}.nx-data-viewport{max-height:none;overflow:visible}.nx-data-viewport thead th{position:static}.nx-command-receipt{break-inside:avoid}}
+
+/* Preserve readable forms embedded in authorized table cells. */
+.nx-data-viewport td:has(details){min-width:150px}
+.nx-data-viewport td details[open]{min-width:min(380px,75vw);white-space:normal}
+.nx-data-viewport td details summary{cursor:pointer;padding-block:8px;color:var(--link)}
+.nx-data-viewport td .operation-form{min-width:0}
+.nx-data-viewport td .operation-form label{white-space:normal}
+.nx-data-viewport td small{display:block}
