@@ -45,3 +45,5 @@ test('financial extension retains independent review and no fiscal emission',()=
  assert.match(read('documents/page.tsx'),/No hay firma, transmisión ni validación externa/)
  assert.match(read('documents/page.tsx'),/action="document.queue.cancel"/)
 })
+
+test('financial display supports exact PostgreSQL numeric(24,2) and larger aggregates',()=>{assert.equal(decimalCents('9999999999999999999999.99'),999999999999999999999999n);assert.equal(formatFinancialAmount('9999999999999999999999.99','USD','en-US'),'$9,999,999,999,999,999,999,999.99');assert.equal(decimalCents('-90071992547409.92'),-9007199254740992n);assert.equal(decimalCents(-90071992547409.92),null)})

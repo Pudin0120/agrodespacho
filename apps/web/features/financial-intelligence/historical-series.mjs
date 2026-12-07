@@ -25,7 +25,7 @@ function extract(org,period,record,version){
  check(record.snapshot?.month_start===period.month_start&&record.snapshot?.currency_code===period.currency_code,'HISTORY_SOURCE_SCOPE_MISMATCH')
  const statement=buildApprovedStatements(record,org,period.period_id,version)
  const classification=new Map(record.mappings.map(m=>[m.account_id,m.bucket]))
- return {statement,classification}
+ return {statement,classification,accounts:new Map(record.accounts.map(a=>[a.account_id,a]))}
 }
 export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endVersion=null}={}){
  check(uuid.test(org)&&(endVersion===null||uuid.test(endVersion)),'INVALID_SCOPE')
@@ -53,7 +53,7 @@ export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endV
    records.push({month_start:month,status:'no_approved_classification',period_id:p.period_id,currency_code:p.currency_code,classification_version_id:null,revision:null,metrics:null,change_from_previous:null})
    previous=null;continue
   }
-  const s=result.statement,map=result.classification
+  const s=result.statement,map=result.classification,accounts=result.accounts
   let changed=0,adjacentChanged=false
   for(const [account,bucket] of map){
    const prior=seenMappings.get(account)
@@ -64,12 +64,23 @@ export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endV
   // If a prior cumulative account disappeared in an adjacent month, the closed sources are not comparable.
   const disappearing=previous?[...previous.mapping.keys()].filter(k=>!map.has(k)).length:0
   if(disappearing)changes.push({month_start:month,previous_month:previous.statement.month_start,code:'cumulative_accounts_missing',count:disappearing})
-  const comparable=previous!==null&&previous.statement.currency_code===s.currency_code&&!adjacentChanged&&!disappearing
+  let discontinuities=0
+  if(previous&&previous.statement.currency_code===s.currency_code){
+   for(const [id,a] of accounts){
+    const prior=previous.accounts.get(id)
+    if(moneyToMinor(a.cumulative_debit)!==(prior?moneyToMinor(prior.cumulative_debit):0n)+moneyToMinor(a.month_debit)
+    ||moneyToMinor(a.cumulative_credit)!==(prior?moneyToMinor(prior.cumulative_credit):0n)+moneyToMinor(a.month_credit)){
+     discontinuities++
+     changes.push({month_start:month,previous_month:previous.statement.month_start,code:'cumulative_movement_mismatch',account_id:id})
+    }
+   }
+  }
+  const comparable=previous!==null&&previous.statement.currency_code===s.currency_code&&!adjacentChanged&&!disappearing&&!discontinuities
   const metrics={operating_revenue:s.income_statement.operating_revenue,direct_costs:s.income_statement.direct_costs,operating_profit:s.income_statement.operating_profit,net_profit:s.income_statement.net_profit,total_assets:s.balance_sheet.total_assets,total_liabilities:s.balance_sheet.total_liabilities,total_equity:s.balance_sheet.total_equity,working_capital:s.balance_sheet.working_capital,cash:s.balance_sheet.buckets.cash}
   const delta=comparable?Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,fmt(moneyToMinor(v)-moneyToMinor(previous.metrics[k]))])):null
-  records.push({month_start:month,status:'approved',period_id:p.period_id,currency_code:p.currency_code,classification_version_id:s.classification.id,revision:s.classification.revision,metrics,change_from_previous:delta,classification_changes:changed,cumulative_accounts_missing:disappearing})
+  records.push({month_start:month,status:'approved',period_id:p.period_id,currency_code:p.currency_code,classification_version_id:s.classification.id,revision:s.classification.revision,metrics,change_from_previous:delta,classification_changes:changed,cumulative_accounts_missing:disappearing,movement_discontinuities:discontinuities})
   statements.push(s);currencySet.add(s.currency_code)
-  previous={statement:s,mapping:map,metrics}
+  previous={statement:s,mapping:map,accounts,metrics}
  }
  const blockers=[]
  if(statements.length!==months.length)blockers.push('incomplete_months')
@@ -84,7 +95,7 @@ export async function loadHistoricalSeries(client,org,endMonth,count=12,endVersi
  const q=await client.from('ledger_close_snapshots').select('organization_id,period_id,month_start,currency_code',{count:'exact'}).eq('organization_id',org).gte('month_start',window[0]).lte('month_start',endMonth).order('month_start',{ascending:true}).limit(count+1)
  check(q&&!q.error&&Array.isArray(q.data)&&q.count===q.data.length&&q.data.length<=count,'HISTORY_SOURCE_UNAVAILABLE')
  const ids=new Set(),months=new Set(window)
- for(const p of q.data)check(p&&p.organization_id===org&&uuid.test(p.period_id)&&months.has(p.month_start)&&!ids.has(p.period_id)&&(ids.add(p.period_id),true),'HISTORY_SOURCE_SCOPE_MISMATCH')
+ for(const p of q.data){check(p&&p.organization_id===org&&uuid.test(p.period_id)&&months.has(p.month_start)&&!ids.has(p.period_id),'HISTORY_SOURCE_SCOPE_MISMATCH');ids.add(p.period_id)}
  const envelopes=[]
  for(let i=0;i<q.data.length;i+=4){
   const batch=await Promise.all(q.data.slice(i,i+4).map(async p=>{

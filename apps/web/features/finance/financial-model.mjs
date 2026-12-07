@@ -23,7 +23,7 @@ export function chartSegments(rows){
 export function decimalCents(value){
  if(typeof value!=='string'&&typeof value!=='number')return null
  if(typeof value==='number'&&!Number.isFinite(value))return null
- const raw=String(value).trim(),match=/^(-?)(\d{1,18})(?:\.(\d{1,2}))?$/.exec(raw)
+ const raw=String(value).trim(),match=/^(-?)(\d{1,38})(?:\.(\d{1,2}))?$/.exec(raw)
  if(!match)return null
  const cents=BigInt(match[2])*100n+BigInt((match[3]??'').padEnd(2,'0'))
  if(typeof value==='number'&&cents>BigInt(Number.MAX_SAFE_INTEGER))return null
