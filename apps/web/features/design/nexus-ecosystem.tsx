@@ -30,3 +30,8 @@ export function ComplianceBoundary({mode}:{mode:keyof typeof complianceBoundarie
  const item=complianceBoundaries[mode]
  return <section className="nx-eco-boundary" aria-label="Alcance de este espacio"><ControlStatus label={item.label} tone="info"/><p>{item.detail}</p></section>
 }
+
+export function ProcessCoverage({completed,total}:{completed:number;total:number}){
+ const valid=Number.isSafeInteger(completed)&&Number.isSafeInteger(total)&&total>0&&completed>=0&&completed<=total
+ return <div className="nx-eco-process-coverage">{valid?<><strong>{completed} / {total} pasos</strong><progress max={total} value={completed} aria-label={completed+' de '+total+' pasos completados'}/></>:<span className="muted">Avance no verificable</span>}</div>
+}

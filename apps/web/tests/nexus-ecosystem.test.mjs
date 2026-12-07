@@ -43,3 +43,12 @@ test('fiscal workspaces retain explicit boundaries and existing server contracts
  assert.match(read('operations/rndc-contingencies/page.tsx'),/active.data.created_by!==user.id/)
  assert.match(read('operations/rndc/page.tsx'),/No genera radicados oficiales/)
 })
+
+test('enterprise control surfaces preserve source authorization and independent review',()=>{
+ for(const p of ['integration/automation','integration/communications','integration/integrity','integration/processes','evidence/attestations','evidence/identity'])assert.match(read(p+'/page.tsx'),/<EcosystemHero /,p)
+ assert.match(read('integration/communications/page.tsx'),/mask\(m.recipient_address\)/)
+ assert.match(read('integration/communications/page.tsx'),/m.created_by!==user.id/)
+ assert.match(read('integration/integrity/page.tsx'),/!j.finding_present&&admin&&j.opened_by!==user.id/)
+ assert.match(read('evidence/identity/page.tsx'),/j.created_by!==user.id&&j.worker_id!==user.id/)
+ assert.match(read('evidence/attestations/page.tsx'),/a.effective_status==='pending'&&a.signer_id===user.id/)
+})
