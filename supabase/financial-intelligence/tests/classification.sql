@@ -64,6 +64,7 @@ begin
  r:=public.fi_classification_command(org,gen_random_uuid(),'fi.classification.create',p||'{"note":"New classification"}'::jsonb);version2:=(r->>'id')::uuid;
  if r->>'revision'<>'2' or version2=version1 then raise exception 'version history overwritten';end if;
  if public.fi_read_approved_baseline(org,period_id_value,version2) is not null then raise exception 'unapproved version returned';end if;
+ if public.fi_read_approved_baseline(org,period_id_value) is distinct from first_envelope then raise exception 'draft replaced approved baseline';end if;
  perform set_config('request.jwt.claim.sub',reviewer::text,true);
  perform public.fi_classification_command(org,gen_random_uuid(),'fi.classification.review',jsonb_build_object('id',version2,'decision','approved','note','Second independent review'));
  envelope:=public.fi_read_approved_baseline(org,period_id_value);
