@@ -81,6 +81,8 @@ jobs:
         run: node --test tests/nexus-logistics.test.mjs
       - name: NEXUS financial presentation contracts
         run: node --test tests/nexus-finance.test.mjs
+      - name: NEXUS interaction contracts
+        run: node --test tests/nexus-interaction.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build

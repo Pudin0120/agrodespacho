@@ -1,0 +1,47 @@
+/* NEXUS Interaction Engine — command feedback and bounded data views. */
+.nx-command-form{gap:14px}
+.nx-command-form fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:14px}
+.nx-command-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding-top:8px;border-top:1px solid var(--line)}
+.nx-command-actions>button{min-width:min(100%,180px)}
+.nx-command-hint{font-size:var(--nx-size-xs);color:var(--muted);flex:1 1 160px}
+.operation-form .nx-command-feedback{display:grid;gap:7px;padding:16px;border:1px solid var(--line);border-inline-start:4px solid var(--nx-info);border-radius:var(--nx-radius-card);background:var(--nx-field);overflow-wrap:anywhere}
+.nx-command-feedback strong{font-family:var(--nx-font-display);font-size:var(--nx-size-lg)}
+.nx-command-feedback p,.nx-command-retry p{margin:0;color:var(--muted);font-size:var(--nx-size-sm)}
+.operation-form .nx-command-feedback[data-state=confirmed]{border-inline-start-color:var(--ok)}
+.operation-form .nx-command-feedback[data-state=failed],.operation-form .nx-command-feedback[data-state=invalid]{border-inline-start-color:var(--error)}
+.operation-form .nx-command-feedback[data-state=uncertain]{border-inline-start-color:var(--warning)}
+.nx-command-progress{display:block;height:6px;border-radius:999px;background:var(--surface);overflow:hidden}
+.nx-command-progress>span{display:block;height:100%;width:35%;background:var(--accent);border-radius:inherit;animation:nx-command-pulse 1.3s var(--nx-ease) infinite alternate}
+@keyframes nx-command-pulse{to{transform:translateX(185%)}}
+.nx-command-retry{display:grid;gap:10px;padding:14px;border:1px solid var(--warning);border-radius:var(--nx-radius-card)}
+.nx-command-retry button{justify-self:start}
+.nx-command-receipt{display:grid;gap:10px;padding:14px;background:var(--nx-field);border:1px solid var(--line);border-radius:var(--nx-radius-card);min-width:0}
+.nx-command-receipt>div:first-child{display:grid;gap:6px}
+.nx-command-receipt strong{font-size:var(--nx-size-sm)}
+.nx-command-receipt code{font-size:var(--nx-size-xs);overflow-wrap:anywhere;user-select:all}
+.nx-command-receipt-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.nx-command-receipt-actions a{display:inline-flex;align-items:center;min-height:44px;color:var(--link);text-decoration:underline;text-underline-offset:3px;font-size:var(--nx-size-sm)}
+.operation-form .nx-command-receipt p[role=status]{margin:0;padding:8px;background:transparent;color:var(--muted);font-size:var(--nx-size-xs)}
+.nx-command-form:has(.nx-command-feedback[data-state=invalid]) :is(input,select,textarea):user-invalid{border-color:var(--error);box-shadow:0 0 0 1px var(--error)}
+.nx-data-table{display:grid;gap:10px;min-width:0}
+.nx-data-toolbar{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.nx-data-toolbar>label{flex:1 1 220px}
+.nx-data-density,.nx-data-scroll-buttons{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.nx-data-density button,.nx-data-scroll-buttons button{font-size:var(--nx-size-xs)}
+.nx-data-density button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--text);box-shadow:inset 0 -2px var(--accent)}
+.nx-data-scroll-buttons button{min-width:44px;padding:8px}
+.nx-data-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.nx-data-meta p,.nx-data-tip{font-size:var(--nx-size-xs);color:var(--muted);margin:0}
+.nx-data-viewport{max-height:min(65vh,580px);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;scroll-padding-top:48px}
+.nx-data-viewport thead th{position:sticky;top:0;z-index:1;background:var(--surface);box-shadow:0 1px var(--line)}
+.nx-data-viewport td,.nx-data-viewport th{min-width:80px}
+.nx-data-viewport td[data-numeric=true],.nx-data-viewport th[data-numeric=true]{text-align:right;font-variant-numeric:tabular-nums}
+.nx-data-viewport tbody tr:nth-child(even){background:color-mix(in srgb,var(--surface) 35%,var(--panel))}
+.nx-data-viewport tbody tr:focus-within{background:var(--accent-soft)}
+.nx-data-viewport a{color:var(--link);text-decoration:underline;text-underline-offset:3px}
+.nx-data-table[data-density=compact] .nx-data-viewport :is(th,td){padding:6px 10px;font-size:var(--nx-size-xs)}
+.nx-data-viewport .nx-data-empty{text-align:center;padding:24px;color:var(--muted);white-space:normal}
+.nx-table-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;padding:0;border:0}
+@media(max-width:600px){.nx-command-actions>button{width:100%}.nx-command-receipt-actions>*{flex:1 1 auto}.nx-data-toolbar>label{flex-basis:100%}.nx-data-viewport{max-height:60vh}}
+@media(prefers-reduced-motion:reduce){.nx-command-progress>span{animation:none;width:100%;opacity:.65}}
+@media print{.nx-data-toolbar,.nx-data-scroll-buttons,.nx-data-tip,.nx-command-receipt-actions,.nx-command-retry,.nx-command-progress{display:none!important}.nx-data-viewport{max-height:none;overflow:visible}.nx-data-viewport thead th{position:static}.nx-command-receipt{break-inside:avoid}}
