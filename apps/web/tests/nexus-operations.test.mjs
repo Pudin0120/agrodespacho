@@ -1,0 +1,23 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {filterRecords} from '../features/operations/record-filter.mjs'
+const records=[{id:'a',search:'CAMIÓN 123 Tunja',status:'in_transit',statusLabel:'En tránsito'},{id:'b',search:'Compra 123 Bogotá',status:'closed',statusLabel:'Cerrada'}]
+test('local filtering is accent insensitive and supports multiple words',()=>{
+ assert.deepEqual(filterRecords(records,'camion tunja').map(r=>r.id),['a'])
+ assert.deepEqual(filterRecords(records,'transito').map(r=>r.id),['a'])
+ assert.deepEqual(filterRecords(records,'123','closed').map(r=>r.id),['b'])
+ assert.equal(filterRecords(records,'no coincide').length,0)
+ assert.equal(records.length,2)
+})
+test('commercial UI preserves existing commands and membership checks',()=>{
+ const page=readFileSync(new URL('../app/operations/page.tsx',import.meta.url),'utf8')
+ const forms=readFileSync(new URL('../features/operations/forms.tsx',import.meta.url),'utf8')
+ assert.match(page,/\.eq\('user_id',user.id\)\.eq\('active',true\)/)
+ assert.match(page,/trade&&o.status==='open'/)
+ assert.match(page,/logistics&&t.status==='reserved'/)
+ assert.match(page,/action="dispatch.depart"/)
+ assert.match(page,/<RecordExplorer/)
+ assert.match(forms,/action=\{kind\+'\.create'\}/)
+ assert.match(forms,/unit_price:pricing==='fixed'\?val\(f,'price'\+i\):null/)
+})
