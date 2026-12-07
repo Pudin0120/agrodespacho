@@ -73,6 +73,8 @@ jobs:
         run: node --test tests/nexus-design.test.mjs
       - name: NEXUS access and form contracts
         run: node --test tests/nexus-auth.test.mjs
+      - name: NEXUS executive dashboard contracts
+        run: node --test tests/nexus-dashboard.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
