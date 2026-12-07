@@ -59,3 +59,13 @@ test('view refresh failures do not turn confirmed commands into uncertain retrie
  assert.match(source,/try\{router.refresh\(\)\}catch\{setRefreshWarning\(true\)\}/)
  assert.match(source,/refreshWarning&&notice\?\.ok/)
 })
+
+test('final table integration preserves authorized mapping controls and provision confirmation',()=>{
+ const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+ assert.match(read('app/operations/sipsa/page.tsx'),/<NexusDataTable label="Comparación de referencias SIPSA" searchable=\{false\}/)
+ assert.match(read('app/operations/sipsa/page.tsx'),/<MappingForm org=\{org\} row=\{r\}/)
+ assert.match(read('app/provision/page.tsx'),/company_provisioning_status/)
+ assert.match(read('app/provision/page.tsx'),/<AuthShell /)
+ assert.match(read('features/admin/provision-form.tsx'),/pending.current=null;setUncertain\(false\);setConfirmed\(r.id\);try\{router.replace/)
+ assert.match(read('features/admin/provision-form.tsx'),/if\(confirmed\)return/)
+})

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import {NexusDataTable} from '../../features/design/nexus-data-table'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../lib/supabase'
 import {AgreementForm,FinanceTransition,CalculateForm,CashForm} from '../../features/finance/forms'
@@ -64,6 +65,6 @@ export default async function FinancePage({searchParams}:{searchParams:Promise<{
  {c.status==='settlement_draft'&&<section className="op-stop"><h3>Aprobación independiente</h3>{user.id===c.calculated_by&&<p className="muted">Otro usuario debe aprobar la liquidación.</p>}<FinanceTransition org={org} id={c.id} action="transport.approve" label="Aprobar liquidación" disabled={user.id===c.calculated_by}/></section>}
  {c.status==='settled'&&<section className="op-stop"><h3>Registro de movimientos</h3>{Number(balance?.amount_due??0)>0?<CashForm org={org} contract={c} kind="pay" today={today} max={Number(balance?.amount_due)}/>:Number(balance?.amount_recoverable??0)>0?<CashForm org={org} contract={c} kind="refund" today={today} max={Number(balance?.amount_recoverable)}/>:<p className={balance?.amount_due==null||balance?.amount_recoverable==null?"muted":"success"}>{balance?.amount_due==null||balance?.amount_recoverable==null?"Saldo no disponible; consulta tesorería.":"Sin saldo pendiente."}</p>}</section>}
  {adjustments.some(a=>a.contract_id===c.id)&&<section className="op-stop"><h3>Conceptos de ajuste</h3>{adjustments.filter(a=>a.contract_id===c.id).map(a=><p key={a.id}>{concepts[a.concept]??a.concept} · {money(a.amount,c.currency_code)} · {a.reason}</p>)}</section>}
- <section className="op-stop"><h3>Historial de movimientos registrados</h3><div className="table-wrap"><table><thead><tr>{['Fecha','Concepto','Valor','Medio','Referencia'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{cash.filter(e=>e.contract_id===c.id).map(e=><tr key={e.id}><td>{e.business_date}</td><td>{kinds[e.kind]??e.kind}</td><td>{money(e.amount,c.currency_code)}</td><td>{e.method}</td><td>{e.external_reference}</td></tr>)}</tbody></table></div></section>
+ <section className="op-stop"><h3>Historial de movimientos registrados</h3><NexusDataTable label="Movimientos del contrato"  scope="Movimientos cargados para el contrato seleccionado." columns={[{"label":"Fecha"},{"label":"Concepto"},{"label":"Valor","numeric":true},{"label":"Medio"},{"label":"Referencia"}]} rows={cash.filter(e=>e.contract_id===c.id).map(e=>({id:e.id,search:[e.business_date,kinds[e.kind]??e.kind,e.method,e.external_reference].join(' '),cells:[e.business_date,kinds[e.kind]??e.kind,money(e.amount,c.currency_code),e.method,e.external_reference]}))}/></section>
  </div></details>})}</section></>}</main></div>
 }
