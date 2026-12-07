@@ -7,9 +7,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export async function login(data:FormData) {
  const email=field(data,'email'), password=String(data.get('password')??'')
  if (!email || !password || email.length>254 || password.length>1024) redirect('/?error=login')
- const client=await supabase()
- const {error}=await client.auth.signInWithPassword({email,password})
- if(error) redirect('/?error=login')
+ let outcome='success'
+ try {
+  const client=await supabase()
+  const {error}=await client.auth.signInWithPassword({email,password})
+  if(error) outcome=error.status===429?'login_rate':error.code==='email_not_confirmed'?'login_confirm':(error.status??0)>=500||error.name==='AuthRetryableFetchError'?'login_service':'login'
+ } catch {outcome='login_service'}
+ if(outcome!=='success') redirect('/?error='+outcome)
  redirect('/')
 }
 export async function logout() {

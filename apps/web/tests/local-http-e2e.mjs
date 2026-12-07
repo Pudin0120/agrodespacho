@@ -3,6 +3,7 @@ import {createClient} from '@supabase/supabase-js'
 import {createServerClient} from '@supabase/ssr'
 import {randomUUID,createHash} from 'node:crypto'
 import {syntheticTotp} from './synthetic-totp.mjs'
+import {modulesForRole,moduleHref} from '../features/navigation/modules.mjs'
 const api=process.env.NEXT_PUBLIC_SUPABASE_URL,app='http://127.0.0.1:3000',key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,secret=process.env.SUPABASE_EVIDENCE_SERVER_KEY
 if(api!=='http://127.0.0.1:54321'||process.env.CI!=='true'||!key||!secret)throw Error('This test is restricted to disposable loopback CI.')
 const opts={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}
@@ -129,6 +130,48 @@ assert.doesNotMatch(forbiddenCatalog,/Conductor ocasional CI|CITEST1|Productor C
 r=await get('/field/sw.js');assert.equal(r.status,200);assert.equal(r.headers.get('service-worker-allowed'),'/field/');assert.doesNotMatch(r.headers.get('cache-control')??'',/immutable/)
 console.log('PASS: authenticated HTTP, tenant selection, field delivery replay and conflicts, CSV authorization, trace page, real synthetic upload/download integrity and evidence category isolation, catalog lifecycle, direct mutation denial and filtered pages')
 
+
+// Exercise the actual HTML login form, not only preconstructed SSR cookies.
+const noCompanyEmail='no-company-'+randomUUID()+'@example.invalid'
+check(await service.auth.admin.createUser({email:noCompanyEmail,password,email_confirm:true}),'create unassigned login fixture')
+const loginPage=await get('/')
+assert.equal(loginPage.status,200)
+const loginHtml=await loginPage.text()
+const loginAction=loginHtml.match(/name="(\$ACTION_ID_[^"]+)"/)?.[1]
+assert.ok(loginAction,'Native login form server action not rendered')
+const nativeLogin=new FormData()
+nativeLogin.set(loginAction,'')
+nativeLogin.set('email',noCompanyEmail)
+nativeLogin.set('password',password)
+const loginResponse=await fetch(app+'/',{method:'POST',headers:{Origin:app},body:nativeLogin,redirect:'manual'})
+assert.equal(loginResponse.status,303,'Native login must redirect')
+const nativeCookies=loginResponse.headers.getSetCookie().map(v=>v.split(';',1)[0]).join('; ')
+assert.ok(nativeCookies,'Native login must issue a session cookie')
+const pending=await get('/',{cookie:()=>nativeCookies})
+assert.equal(pending.status,200)
+const pendingHtml=await pending.text()
+assert.match(pendingHtml,/acceso empresarial pendiente/)
+assert.match(pendingHtml,/Crear empresa autorizada/)
+assert.doesNotMatch(pendingHtml,/Registrar producto/)
+console.log('PASS: actual login form, session cookie and authenticated user without membership')
+
+// Visit every owner-visible workspace in populated and empty companies.
+// Fail on HTTP errors or the shared server error boundary; do not mistake
+// an empty-state or an unconfigured external integration for a crash.
+const panelFailures=[]
+const paths=modulesForRole('owner').flatMap(g=>g.entries).map(e=>e.path)
+for(const [actor,company,label] of [[owner,org,'populated'],[outsider,otherOrg,'empty']]){
+ for(const path of paths){
+  const url=moduleHref(path,company)
+  try {
+   const response=await get(url,actor)
+   const html=await response.text()
+   if(response.status!==200||/No se pudo cargar esta pantalla|Application error: a server-side exception|NEXT_HTTP_ERROR_FALLBACK;500/.test(html))panelFailures.push(label+' '+path+' status='+response.status)
+  } catch {panelFailures.push(label+' '+path+' request failed')}
+ }
+}
+assert.deepEqual(panelFailures,[],'Panel navigation failures')
+console.log('PASS: '+paths.length+' owner module routes in populated and empty companies')
 
 // Real Auth sessions and local-only recovery email. Never print codes or tokens.
 r=await get('/account',owner);assert.equal(r.status,200);assert.match(await r.text(),/Seguridad de cuenta/)
