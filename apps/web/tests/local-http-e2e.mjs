@@ -206,6 +206,10 @@ for(const [actor,company,label] of [[owner,org,'populated'],[outsider,otherOrg,'
 assert.deepEqual(panelFailures,[],'Panel navigation failures')
 console.log('PASS: '+paths.length+' owner module routes in populated and empty companies')
 
+// Exercise real browser rendering with the existing synthetic administrator session.
+const {runNexusBrowserAudit}=await import('./nexus-browser-audit.mjs')
+await runNexusBrowserAudit({app,org,cookie:admin.cookie()})
+
 // Real Auth sessions and local-only recovery email. Never print codes or tokens.
 r=await get('/account',owner);assert.equal(r.status,200);assert.match(await r.text(),/Seguridad de cuenta/)
 const second=createClient(api,key,opts)

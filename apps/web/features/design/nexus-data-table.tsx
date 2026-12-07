@@ -1,6 +1,6 @@
 'use client'
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode,type KeyboardEvent} from 'react'
-import {filterTableRows,scrollState,tableScrollTarget} from './interaction-model.mjs'
+import {createTableSearch,scrollState,tableScrollTarget} from './interaction-model.mjs'
 import {NexusButton} from './primitives'
 import {motionReduced} from './motion.mjs'
 type Column={label:string;numeric?:boolean}
@@ -8,16 +8,19 @@ type Row={id:string;search:string;cells:ReactNode[]}
 export function NexusDataTable({label,columns,rows,scope='Registros cargados en esta pantalla.',searchable=true}:{label:string;columns:Column[];rows:Row[];scope?:string;searchable?:boolean}){
  const id=useId(),viewport=useRef<HTMLDivElement>(null),table=useRef<HTMLTableElement>(null)
  const [query,setQuery]=useState(''),[density,setDensity]=useState<'comfortable'|'compact'>('comfortable'),[wrap,setWrap]=useState(false),[scroll,setScroll]=useState({overflow:false,back:false,forward:false})
- const filtered=useMemo(()=>searchable?filterTableRows(rows,query):rows,[rows,query,searchable])
+ const search=useMemo(()=>searchable?createTableSearch(rows):null,[rows,searchable])
+ const filtered=useMemo(()=>search?search(query):rows,[rows,query,search])
  useEffect(()=>{
   const node=viewport.current,target=table.current
   if(!node||!target)return
-  const update=()=>{const next=scrollState(node.scrollLeft,node.clientWidth,node.scrollWidth);setScroll(old=>old.overflow===next.overflow&&old.back===next.back&&old.forward===next.forward?old:next)}
+  let frame=0
+  const measure=()=>{frame=0;const next=scrollState(node.scrollLeft,node.clientWidth,node.scrollWidth);setScroll(old=>old.overflow===next.overflow&&old.back===next.back&&old.forward===next.forward?old:next)}
+  const update=()=>{if(!frame)frame=requestAnimationFrame(measure)}
   update();node.addEventListener('scroll',update,{passive:true})
   const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(update)
   observer?.observe(node);observer?.observe(target)
   window.addEventListener('resize',update)
-  return()=>{observer?.disconnect();node.removeEventListener('scroll',update);window.removeEventListener('resize',update)}
+  return()=>{if(frame)cancelAnimationFrame(frame);observer?.disconnect();node.removeEventListener('scroll',update);window.removeEventListener('resize',update)}
  },[filtered.length,density,wrap])
  function move(direction:number){const node=viewport.current;if(node)node.scrollBy({left:direction*Math.max(150,node.clientWidth*.8),behavior:motionReduced(document.documentElement.dataset.motion,window.matchMedia('(prefers-reduced-motion: reduce)').matches)?'instant':'smooth'})}
  function keyboard(e:KeyboardEvent<HTMLDivElement>){

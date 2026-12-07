@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {filterTableRows,scrollState,tableScrollTarget} from '../features/design/interaction-model.mjs'
+import {filterTableRows,createTableSearch,scrollState,tableScrollTarget} from '../features/design/interaction-model.mjs'
 const rows=[{id:1,search:'Camión Tunja'},{id:2,search:'Compra Bogotá'},{id:3,search:'PAPA Tunja'}]
 test('search remains bounded to authorized loaded rows',()=>{
  assert.deepEqual(filterTableRows(rows,'camion tunja').map(x=>x.id),[1])
@@ -68,4 +68,13 @@ test('final table integration preserves authorized mapping controls and provisio
  assert.match(read('app/provision/page.tsx'),/<AuthShell /)
  assert.match(read('features/admin/provision-form.tsx'),/pending.current=null;setUncertain\(false\);setConfirmed\(r.id\);try\{router.replace/)
  assert.match(read('features/admin/provision-form.tsx'),/if\(confirmed\)return/)
+})
+
+test('search index retains original rows and is rebuilt for the supplied dataset',()=>{
+ const first=createTableSearch(rows),other=createTableSearch([{id:9,search:'Otro catálogo'}])
+ assert.equal(first('')[0],rows[0])
+ assert.deepEqual(first('camión tunja').map(r=>r.id),[1])
+ assert.deepEqual(first('bogota').map(r=>r.id),[2])
+ assert.deepEqual(other('camion'),[])
+ assert.equal(first(''),rows)
 })

@@ -99,3 +99,15 @@ button:disabled{opacity:.55;cursor:not-allowed}
 }
 @media(forced-colors:active){.workspace .op-buttons>a[aria-current=page],.nx-data-toolbar>button[aria-pressed=true]{outline:2px solid Highlight}}
 @media print{.workspace .table-wrap{overflow:visible;max-width:none;border:0}.workspace .table-wrap :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:5px}.workspace .table-wrap td code{white-space:normal}.workspace .panel:has(.table-wrap){break-inside:auto}.workspace .table-wrap thead{display:table-header-group}}
+
+/* Final viewport safeguards: contain wide records locally, never mask overflow globally. */
+@media(max-width:900px){.shell{grid-template-columns:minmax(0,1fr)}}
+.workspace>*,.workspace-topbar>*,.nx-auth-access>*,.nx-auth-brand>*{min-width:0}
+.workspace .roadmap>span,.workspace .companies>a{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:420px){
+ .nx-auth-access-top .nx-appearance-controls{width:100%;justify-content:space-between}
+ .nx-auth-lockup>span{min-width:0;overflow-wrap:anywhere}
+ .workspace-topbar-links .nx-appearance-controls{justify-content:flex-start}
+ .nx-data-density,.nx-data-toolbar{min-width:0}
+ .nx-data-toolbar>label{min-width:0}
+}

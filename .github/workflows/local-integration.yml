@@ -82,6 +82,10 @@ jobs:
             sleep 2
           done
           exit 1
+      - name: Install isolated Chromium test tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/nexus-browser" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          node "$RUNNER_TEMP/nexus-browser/node_modules/playwright/cli.js" install chromium --with-deps
       - name: Authenticated local HTTP end-to-end test
         env:
           AGRO_RECOVERY_FIXTURE: synthetic-ci
