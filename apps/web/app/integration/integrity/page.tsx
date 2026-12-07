@@ -14,7 +14,7 @@ const fmt=(v:unknown)=>typeof v==='boolean'?(v?'Sí':'No'):v===null||v===undefin
 type Finding={check_kind:string;source_id:string;label:string;recorded:Record<string,unknown>;expected:Record<string,unknown>}
 type Review=Finding&{id:string;status:string;revision:number;opened_by:string;opened_at:string;finding_present:boolean}
 function Comparison({recorded,expected}:{recorded:Record<string,unknown>;expected:Record<string,unknown>}){
- return <div className="table-wrap"><table><thead><tr><th>Campo</th><th>Registrado</th><th>Esperado</th></tr></thead><tbody>{Array.from(new Set([...Object.keys(recorded),...Object.keys(expected)])).map(k=><tr key={k}><td>{labels[k]??k}</td><td>{fmt(recorded[k])}</td><td>{fmt(expected[k])}</td></tr>)}</tbody></table></div>
+ return <NexusDataTable label="Comparación de integridad" scope="Campos de la instantánea consultada; no realiza correcciones." columns={[{"label":"Campo"},{"label":"Registrado"},{"label":"Esperado"}]} rows={Array.from(new Set([...Object.keys(recorded),...Object.keys(expected)])).map(k=>({id:k,search:labels[k]??k,cells:[labels[k]??k,fmt(recorded[k]),fmt(expected[k])]}))}/>
 }
 export default async function Integrity({searchParams}:{searchParams:Promise<{org?:string;tab?:string;kind?:string;id?:string;page?:string}>}){
  const params=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()

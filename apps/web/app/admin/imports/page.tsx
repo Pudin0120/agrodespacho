@@ -39,7 +39,7 @@ export default async function CatalogImports({searchParams}:{searchParams:Promis
  {j.status==='validated'&&<ImportFinalize org={org} id={j.id} revision={j.revision}/>}
  {['validated','invalid'].includes(j.status)&&<ImportFinalize org={org} id={j.id} revision={j.revision} cancel/>}
  {j.status==='invalid'&&<p>Corrige el archivo original y crea un lote nuevo. Las filas de este lote no se pueden confirmar; su contenido temporal ya fue descartado.</p>}
- <h3>Resultado por registro (sin datos personales)</h3><div className="table-wrap"><table><thead><tr><th>Registro</th><th>Validación</th><th>Observación</th><th>Identificador creado</th></tr></thead><tbody>{(lines.data??[]).map(r=><tr key={r.row_no}><td>{r.row_no}</td><td>{r.status==='valid'?'Válido':r.status==='committed'?'Importado':'Inválido'}</td><td>{r.error_code?errors[r.error_code]??'Error de validación':'—'}</td><td>{r.result_id??'—'}</td></tr>)}</tbody></table></div></section>}
+ <h3>Resultado por registro (sin datos personales)</h3><NexusDataTable label="Validación de filas" scope="Hasta 200 filas del lote; válido no significa importado." columns={[{"label":"Registro","numeric":true},{"label":"Validación"},{"label":"Observación"},{"label":"Identificador creado"}]} rows={(lines.data??[]).map(r=>({id:String(r.row_no),search:[r.row_no,r.status==='valid'?'Válido':r.status==='committed'?'Importado':'Inválido',r.error_code?errors[r.error_code]:'',r.result_id].join(' '),cells:[r.row_no,r.status==='valid'?'Válido':r.status==='committed'?'Importado':'Inválido',r.error_code?errors[r.error_code]??'Error de validación':'—',r.result_id??'—']}))}/></section>}
  </>}
  </main></div>
 }
