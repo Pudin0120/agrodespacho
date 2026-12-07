@@ -154,6 +154,17 @@ assert.match(pendingHtml,/acceso empresarial pendiente/)
 assert.match(pendingHtml,/Crear empresa autorizada/)
 assert.doesNotMatch(pendingHtml,/Registrar producto/)
 console.log('PASS: actual login form, session cookie and authenticated user without membership')
+// Theme is a presentation-only cookie. It must render identically at SSR
+// without affecting authentication or accepting arbitrary values.
+for(const [value,expected] of [['dark','dark'],['light','light'],['system','system'],['invalid','system']]){
+ const response=await get('/?org='+org,{cookie:()=>owner.cookie()+'; agro_nexus_theme='+value})
+ assert.equal(response.status,200)
+ const html=await response.text()
+ assert.match(html,new RegExp('<html[^>]*data-theme="'+expected+'"'))
+ assert.match(html,/CI Empresa A/)
+ assert.match(html,/Tema visual/)
+}
+console.log('PASS: server-rendered theme preference and unchanged authenticated access')
 
 // Visit every owner-visible workspace in populated and empty companies.
 // Fail on HTTP errors or the shared server error boundary; do not mistake

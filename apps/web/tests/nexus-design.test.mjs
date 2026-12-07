@@ -33,3 +33,17 @@ test('shared root imports one token source and honors system and reduced motion'
  assert.match(components,/prefers-reduced-motion:reduce/)
  assert.doesNotMatch(workspace,/--bg:\s*#/)
 })
+
+test('self-hosted fonts match verified upstream bytes and include redistribution licenses',async()=>{
+ const {createHash}=await import('node:crypto')
+ const fonts=[["manrope.ttf","75274da58537d6123b14f2cd0c355ad4681fc2b3"],["space-grotesk.ttf","a1b2e6c26093066510a31147e7aec9abdc8d6c5e"],["ibm-plex-mono.ttf","0c9770d5183ba60dc4350d3e011b782a320761ae"]]
+ for(const [name,sha] of fonts){
+  const bytes=readFileSync(new URL('../features/design/fonts/'+name,import.meta.url))
+  assert.equal(bytes.readUInt32BE(0),0x00010000)
+  assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),sha)
+ }
+ for(const file of ['MANROPE-OFL.txt','SPACE-GROTESK-OFL.txt','IBM-PLEX-MONO-OFL.txt'])assert.match(readFileSync(new URL('../features/design/fonts/'+file,import.meta.url),'utf8'),/SIL OPEN FONT LICENSE/)
+ const fontsCss=readFileSync(new URL('../features/design/fonts.css',import.meta.url),'utf8')
+ assert.doesNotMatch(fontsCss,/https?:\/\//)
+ assert.equal([...fontsCss.matchAll(/font-display: swap/g)].length,3)
+})

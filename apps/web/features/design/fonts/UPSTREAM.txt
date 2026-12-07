@@ -1,0 +1,3 @@
+manrope.ttf  75274da58537d6123b14f2cd0c355ad4681fc2b3  https://github.com/google/fonts/blob/main/ofl/manrope/Manrope[wght].ttf
+space-grotesk.ttf  a1b2e6c26093066510a31147e7aec9abdc8d6c5e  https://github.com/google/fonts/blob/main/ofl/spacegrotesk/SpaceGrotesk[wght].ttf
+ibm-plex-mono.ttf  0c9770d5183ba60dc4350d3e011b782a320761ae  https://github.com/google/fonts/blob/main/ofl/ibmplexmono/IBMPlexMono-Regular.ttf
