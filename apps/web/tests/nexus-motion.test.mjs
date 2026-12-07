@@ -32,3 +32,10 @@ test('loading and error do not represent unconfirmed transactions as complete',(
  assert.match(read('app/loading.tsx'),/No se ha confirmado ninguna operación nueva/)
  assert.match(read('app/error.tsx'),/consulta su estado antes de crear una nueva solicitud/)
 })
+
+test('motion feedback is integrated into commercial, financial, logistics and executive links',()=>{
+ for(const p of ['features/operations/nexus-operations.tsx','features/operations/nexus-logistics.tsx','features/finance/nexus-finance.tsx','features/analytics/executive-dashboard.tsx','features/analytics/home-overview.tsx','app/page.tsx'])assert.match(read(p),/<LinkFeedback\/>/,p)
+ assert.match(read('features/design/nexus-data-table.tsx'),/motionReduced\(document.documentElement.dataset.motion,window.matchMedia/)
+ assert.match(read('features/operations/nexus-logistics.tsx'),/aria-current=\{day===d\?'date':undefined\}/)
+ assert.match(read('app/page.tsx'),/m.path.endsWith\('\.html'\)\?<a/)
+})

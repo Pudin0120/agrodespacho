@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import {LinkFeedback} from '../design/link-feedback'
 import {NexusAreaIcon} from '../navigation/nexus-area-icon'
 import {capacityView,tripStages,planningDays,weighingView} from './logistics-model.mjs'
 const nf=new Intl.NumberFormat('es-CO',{maximumFractionDigits:3})
@@ -23,7 +24,7 @@ export function PlanningStrip({day,today,last,href}:{day:string;today:string;las
  const days=planningDays(day,today,last)
  const dayFormat=new Intl.DateTimeFormat('es-CO',{weekday:'short',timeZone:'UTC'})
  const monthFormat=new Intl.DateTimeFormat('es-CO',{month:'short',timeZone:'UTC'})
- return <nav className="nx-log-calendar" aria-label="Seleccionar fecha de planificación">{days.map(d=>{const date=new Date(d+'T00:00:00Z');return <Link key={d} href={href(d)} aria-current={day===d?'date':undefined}><span>{dayFormat.format(date)}</span><strong>{date.getUTCDate()}</strong><small>{monthFormat.format(date)}{d===today?' · Hoy':''}</small></Link>})}</nav>
+ return <nav className="nx-log-calendar" aria-label="Seleccionar fecha de planificación">{days.map(d=>{const date=new Date(d+'T00:00:00Z');return <Link key={d} href={href(d)} aria-current={day===d?'date':undefined}><span>{dayFormat.format(date)}</span><strong>{date.getUTCDate()}</strong><small>{monthFormat.format(date)}{d===today?' · Hoy':''}</small><LinkFeedback/></Link>})}</nav>
 }
 export function ResourceCard({label,status,capacity,kind}:{label:string;status:string;capacity:number|string|null;kind:string}){
  return <article className="nx-log-resource"><span className="nx-op-record-icon"><NexusAreaIcon area={kind==='vehicle'?'transport':'admin'}/></span><div><strong>{label}</strong><p>{capacity===null?'':nf.format(Number(capacity))+' kg de capacidad registrada'}</p><LogisticsStatus status={status}/>{status==='conditional'&&<p className="muted">Sujeto a finalizar el viaje actual.</p>}</div></article>

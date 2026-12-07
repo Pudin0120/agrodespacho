@@ -54,3 +54,29 @@
 }
 @media(max-width:600px){.nx-load-silhouette{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-load-silhouette>span:last-child{grid-column:1/-1}.nx-motion-control>span{display:none}.nx-motion-control select{font-size:var(--nx-size-xs)}}
 @media print{.nx-link-feedback,.nx-motion-control,.nx-load-silhouette{display:none!important}*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Shared feedback stays in the link box and never shifts text or hides a pending form. */
+.nx-fin-steps>a,.nx-op-steps>a,.nx-overview-heading>a,.nx-overview-lead>a,.nx-overview-stat>a,.nx-bi-metric a,.nx-bi-quality a{gap:8px}
+.nx-op-steps>a>span:nth-child(2),.nx-fin-steps>a>span:first-child{min-width:0;overflow-wrap:anywhere}
+.nx-log-calendar>a{position:relative;padding-bottom:24px}
+.nx-log-calendar>a .nx-link-feedback{position:absolute;bottom:4px;left:calc(50% - 8px)}
+.nx-log-calendar>a:has(.nx-link-feedback[data-pending=true]){border-color:var(--accent)}
+.module-tile:has(.nx-link-feedback){position:relative}
+.module-tile .nx-link-feedback{position:absolute;bottom:16px;right:16px}
+.module-tile:has(.nx-link-feedback[data-pending=true]){border-color:var(--accent)}
+.module-tile:has(.nx-link-feedback) .module-action{padding-inline-end:22px}
+.module-heading>a{display:inline-flex;align-items:center;gap:6px}
+@keyframes nx-motion-copy{from{transform:translateY(4px)}to{transform:translateY(0)}}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-motion=reduced]) :is(.nx-directory-copy,.nx-op-hero-copy,.nx-bi-hero>div:first-child,.nx-fin-hero>div:first-child,.nx-home-hero>div:first-child){animation:nx-motion-copy var(--nx-motion-reveal) var(--nx-ease-enter)}
+ :root:not([data-motion=reduced]) :is(.nx-directory-stats,.nx-op-stats,.nx-fin-hero-stats,.nx-bi-hero-value){animation:nx-motion-copy var(--nx-motion-reveal) var(--nx-ease-enter) var(--nx-motion-stagger) both}
+ :root:not([data-motion=reduced]) :is(.nx-command-form,.nx-data-table,.nx-record-explorer) :is(input:not([type=checkbox]):not([type=radio]),select,textarea){transition:border-color var(--nx-motion-fast) var(--nx-ease),box-shadow var(--nx-motion-fast) var(--nx-ease)}
+ :root:not([data-motion=reduced]) :is(.nx-command-form,.nx-data-table,.nx-record-explorer) :is(input:not([type=checkbox]):not([type=radio]),select,textarea):focus-visible{border-color:var(--focus)}
+ :root:not([data-motion=reduced]) .nx-log-discrepancy-marker{transition:left var(--nx-motion-hover) var(--nx-ease)}
+}
+@media(max-width:500px){
+ .nx-op-steps>a{gap:5px}
+ .nx-op-steps>a .nx-link-feedback,.nx-fin-steps>a .nx-link-feedback{width:12px}
+ .nx-op-steps>a .nx-link-indicator,.nx-fin-steps>a .nx-link-indicator{width:10px;height:10px}
+}
+@media(forced-colors:active){.nx-link-feedback[data-pending=true] .nx-link-indicator{border-color:ButtonText;border-inline-end-color:transparent}}
