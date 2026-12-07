@@ -60,3 +60,12 @@ test('inventory migration workspaces retain original operation guards',()=>{
  assert.match(read('operations/costing/page.tsx'),/disabled=\{user.id===c.created_by\}/)
  assert.match(read('operations/transport-costs/page.tsx'),/selected&&\(!single\?/)
 })
+
+test('remaining accounting views use ecosystem presentation and preserve transaction guards',()=>{
+ for(const p of ['finance/ledger/customer-refunds','finance/ledger/inventory','finance/ledger/sales-tax','finance/legacy','finance/tax','finance/tax/potato'])assert.match(read(p+'/page.tsx'),/<EcosystemHero /,p)
+ assert.match(read('finance/legacy/page.tsx'),/j.accounting_status==='posted'&&Number\(j.amount_due\)>0/)
+ assert.match(read('finance/ledger/customer-refunds/page.tsx'),/r.created_by===user.id/)
+ assert.match(read('finance/tax/page.tsx'),/disabled=\{r.created_by===userId\}/)
+ assert.match(read('finance/tax/potato/page.tsx'),/d.created_by!==user.id/)
+ assert.match(read('finance/ledger/inventory/page.tsx'),/s.readiness==='ready'&&<SourceVoucher/)
+})
