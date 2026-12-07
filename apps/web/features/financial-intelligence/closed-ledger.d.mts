@@ -1,0 +1,2 @@
+export class FinancialReadError extends Error {readonly code:string;constructor(code:string)}
+export function loadClosedBaseline(client:unknown,org:string,period:string):Promise<null|{reconciliation:unknown;accounts:unknown[];classification:{status:'provisional';projection_ready:false;mappings:unknown[];conflicts:unknown[]};source_counts:{journal_lines:number;ledger_rules:number;cash_maps:number}}>
