@@ -52,3 +52,11 @@ test('enterprise control surfaces preserve source authorization and independent 
  assert.match(read('evidence/identity/page.tsx'),/j.created_by!==user.id&&j.worker_id!==user.id/)
  assert.match(read('evidence/attestations/page.tsx'),/a.effective_status==='pending'&&a.signer_id===user.id/)
 })
+
+test('inventory migration workspaces retain original operation guards',()=>{
+ for(const p of ['admin/imports','admin/opening','operations/opening','operations/transformations','operations/costing','operations/transport-costs'])assert.match(read(p+'/page.tsx'),/<EcosystemHero /,p)
+ assert.match(read('admin/imports/page.tsx'),/j.status==='validated'&&<ImportFinalize/)
+ assert.match(read('admin/opening/page.tsx'),/cutoff\?<OpeningStage/)
+ assert.match(read('operations/costing/page.tsx'),/disabled=\{user.id===c.created_by\}/)
+ assert.match(read('operations/transport-costs/page.tsx'),/selected&&\(!single\?/)
+})
