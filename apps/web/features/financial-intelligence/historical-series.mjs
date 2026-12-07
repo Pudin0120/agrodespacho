@@ -1,0 +1,99 @@
+import {moneyToMinor,minorToMoney} from './foundation.mjs'
+import {FinancialReadError} from './closed-ledger.mjs'
+import {buildApprovedStatements} from './historical-statements.mjs'
+
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function check(ok,code){if(!ok)throw new FinancialReadError(code)}
+const monthPattern=/^(?!0000)\d{4}-(0[1-9]|1[0-2])-01$/
+function monthIndex(month){
+ check(typeof month==='string'&&monthPattern.test(month),'INVALID_MONTH')
+ return Number(month.slice(0,4))*12+Number(month.slice(5,7))-1
+}
+export function monthWindow(endMonth,count){
+ const end=monthIndex(endMonth)
+ check(Number.isSafeInteger(count)&&count>=1&&count<=36&&end-count+1>=12,'INVALID_HISTORY_WINDOW')
+ return Array.from({length:count},(_,i)=>{
+  const n=end-count+1+i
+  return String(Math.floor(n/12)).padStart(4,'0')+'-'+String(n%12+1).padStart(2,'0')+'-01'
+ })
+}
+const metricKeys=['operating_revenue','direct_costs','operating_profit','net_profit','total_income','total_costs','total_expenses']
+const fmt=v=>minorToMoney(v)
+const sumField=(items,key)=>fmt(items.reduce((total,r)=>total+moneyToMinor(r.income_statement[key]),0n))
+function extract(org,period,record,version){
+ if(record===null)return null
+ check(record.snapshot?.month_start===period.month_start&&record.snapshot?.currency_code===period.currency_code,'HISTORY_SOURCE_SCOPE_MISMATCH')
+ const statement=buildApprovedStatements(record,org,period.period_id,version)
+ const classification=new Map(record.mappings.map(m=>[m.account_id,m.bucket]))
+ return {statement,classification}
+}
+export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endVersion=null}={}){
+ check(uuid.test(org)&&(endVersion===null||uuid.test(endVersion)),'INVALID_SCOPE')
+ const months=monthWindow(endMonth,count),wanted=new Set(months)
+ check(Array.isArray(periods)&&Array.isArray(envelopes)&&periods.length===envelopes.length&&periods.length<=months.length,'INVALID_HISTORY_SOURCE')
+ const byMonth=new Map(),periodIds=new Set()
+ for(let i=0;i<periods.length;i++){
+  const p=periods[i]
+  check(p&&p.organization_id===org&&uuid.test(p.period_id)&&wanted.has(p.month_start)&&/^[A-Z]{3}$/.test(p.currency_code)&&!byMonth.has(p.month_start)&&!periodIds.has(p.period_id),'HISTORY_SOURCE_SCOPE_MISMATCH')
+  byMonth.set(p.month_start,{period:p,envelope:envelopes[i]});periodIds.add(p.period_id)
+ }
+ if(endVersion!==null)check(byMonth.has(endMonth),'PINNED_PERIOD_NOT_FOUND')
+ const records=[],statements=[],seenMappings=new Map(),currencySet=new Set(),changes=[]
+ let previous=null
+ for(const month of months){
+  const entry=byMonth.get(month)
+  if(!entry){
+   records.push({month_start:month,status:'no_close_snapshot',period_id:null,currency_code:null,classification_version_id:null,revision:null,metrics:null,change_from_previous:null})
+   previous=null;continue
+  }
+  const p=entry.period
+  const result=extract(org,p,entry.envelope,month===endMonth?endVersion:null)
+  if(result===null){
+   check(!(month===endMonth&&endVersion!==null),'PINNED_CLASSIFICATION_NOT_FOUND')
+   records.push({month_start:month,status:'no_approved_classification',period_id:p.period_id,currency_code:p.currency_code,classification_version_id:null,revision:null,metrics:null,change_from_previous:null})
+   previous=null;continue
+  }
+  const s=result.statement,map=result.classification
+  let changed=0,adjacentChanged=false
+  for(const [account,bucket] of map){
+   const prior=seenMappings.get(account)
+   if(prior&&prior.bucket!==bucket){changed++;changes.push({month_start:month,previous_month:prior.month_start,account_id:account,previous_bucket:prior.bucket,bucket})}
+   if(previous?.mapping.has(account)&&previous.mapping.get(account)!==bucket)adjacentChanged=true
+   seenMappings.set(account,{bucket,month_start:month})
+  }
+  // If a prior cumulative account disappeared in an adjacent month, the closed sources are not comparable.
+  const disappearing=previous?[...previous.mapping.keys()].filter(k=>!map.has(k)).length:0
+  if(disappearing)changes.push({month_start:month,previous_month:previous.statement.month_start,code:'cumulative_accounts_missing',count:disappearing})
+  const comparable=previous!==null&&previous.statement.currency_code===s.currency_code&&!adjacentChanged&&!disappearing
+  const metrics={operating_revenue:s.income_statement.operating_revenue,direct_costs:s.income_statement.direct_costs,operating_profit:s.income_statement.operating_profit,net_profit:s.income_statement.net_profit,total_assets:s.balance_sheet.total_assets,total_liabilities:s.balance_sheet.total_liabilities,total_equity:s.balance_sheet.total_equity,working_capital:s.balance_sheet.working_capital,cash:s.balance_sheet.buckets.cash}
+  const delta=comparable?Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,fmt(moneyToMinor(v)-moneyToMinor(previous.metrics[k]))])):null
+  records.push({month_start:month,status:'approved',period_id:p.period_id,currency_code:p.currency_code,classification_version_id:s.classification.id,revision:s.classification.revision,metrics,change_from_previous:delta,classification_changes:changed,cumulative_accounts_missing:disappearing})
+  statements.push(s);currencySet.add(s.currency_code)
+  previous={statement:s,mapping:map,metrics}
+ }
+ const blockers=[]
+ if(statements.length!==months.length)blockers.push('incomplete_months')
+ if(currencySet.size>1)blockers.push('multiple_currencies')
+ if(changes.length)blockers.push('classification_or_account_continuity_changed')
+ const totals=blockers.length?null:Object.fromEntries(metricKeys.map(k=>[k,sumField(statements,k)]))
+ return {schema_version:1,organization_id:org,start_month:months[0],end_month:endMonth,month_count:months.length,approved_months:statements.length,missing_months:months.length-statements.length,currency_code:currencySet.size===1?[...currencySet][0]:null,months:records,comparability:{changes,blockers},period_income_totals:totals}
+}
+export async function loadHistoricalSeries(client,org,endMonth,count=12,endVersion=null){
+ check(uuid.test(org)&&(endVersion===null||uuid.test(endVersion)),'INVALID_SCOPE')
+ const window=monthWindow(endMonth,count)
+ const q=await client.from('ledger_close_snapshots').select('organization_id,period_id,month_start,currency_code',{count:'exact'}).eq('organization_id',org).gte('month_start',window[0]).lte('month_start',endMonth).order('month_start',{ascending:true}).limit(count+1)
+ check(q&&!q.error&&Array.isArray(q.data)&&q.count===q.data.length&&q.data.length<=count,'HISTORY_SOURCE_UNAVAILABLE')
+ const ids=new Set(),months=new Set(window)
+ for(const p of q.data)check(p&&p.organization_id===org&&uuid.test(p.period_id)&&months.has(p.month_start)&&!ids.has(p.period_id)&&(ids.add(p.period_id),true),'HISTORY_SOURCE_SCOPE_MISMATCH')
+ const envelopes=[]
+ for(let i=0;i<q.data.length;i+=4){
+  const batch=await Promise.all(q.data.slice(i,i+4).map(async p=>{
+   const r=await client.rpc('fi_read_approved_baseline',{org,period:p.period_id,version:p.month_start===endMonth?endVersion:null})
+   if(r?.error?.code==='42501')throw new FinancialReadError('FORBIDDEN')
+   check(r&&!r.error&&Object.hasOwn(r,'data'),'HISTORY_SOURCE_UNAVAILABLE')
+   return r.data
+  }))
+  envelopes.push(...batch)
+ }
+ return buildHistoricalSeries(org,endMonth,count,q.data,envelopes,{endVersion})
+}
