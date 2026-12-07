@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
-const {pendingSummary,recordState}=await import('data:text/javascript;base64,'+Buffer.from(read('public/field/field-ui.js')).toString('base64'))
+const {pendingSummary,recordState,loadSummary,photoQuota}=await import('data:text/javascript;base64,'+Buffer.from(read('public/field/field-ui.js')).toString('base64'))
 test('pending counts distinguish missing photographs from zero',()=>{
  const state={drafts:[{status:'draft'},{status:'attempted'}],dispatch_drafts:[{status:'conflict'}],receipts:[{}]}
  assert.deepEqual(pendingSummary(state,[{status:'draft'}]),{deliveries:2,dispatches:1,photos:1,total:4,receipts:1,attention:2})
@@ -22,11 +22,35 @@ test('field shell keeps every existing control and navigation clears on lock',()
 })
 test('offline cache adds only same-origin static presentation assets',()=>{
  const sw=read('public/field/sw.js'),html=read('public/field/index.html')
- assert.match(sw,/agro-field-shell-v6/)
+ assert.match(sw,/agro-field-shell-v7/)
  assert.match(sw,/'\/field\/field-ui.js'/)
  assert.match(sw,/credentials:'omit'/)
  assert.match(sw,/!allowed.has\(u.pathname\)/)
  assert.doesNotMatch(sw,/['"]\/api\//)
  assert.match(html,/default-src 'none'/)
  assert.doesNotMatch(html,/<script[^>]*>[^<]+<\/script>|style="/)
+})
+
+test('advisory load capacity uses bounded decimal weights and exposes overload',()=>{
+ assert.equal(loadSummary([''],100),null)
+ assert.equal(loadSummary(['1.0001'],100),null)
+ assert.equal(loadSummary(['10'],'0'),null)
+ const excess=loadSummary(['60.001','40.001'],'100');assert.equal(excess.weight,100.002);assert.equal(excess.excess,.002);assert.equal(excess.fill,100);assert.equal(excess.state,'excess')
+ assert.equal(loadSummary(['90'],'100').state,'near')
+ assert.equal(loadSummary(['100'],'100').state,'full')
+})
+test('photo quota never reports inaccessible photos as zero',()=>{
+ assert.deepEqual(photoQuota(10,false),{count:10,remaining:0})
+ assert.equal(photoQuota(0,true),null)
+ assert.equal(photoQuota(11,false),null)
+})
+test('dispatch validation and local identity are preserved',()=>{
+ const c=read('public/field/commercial.js'),a=read('public/field/app.js')
+ assert.match(c,/validateDispatchAgainstQueue\(/)
+ assert.match(c,/await persist\(update\(d.req,\{\.\.\.d,status:'attempted'\}\)\)/)
+ assert.match(c,/call\(d,'dispatch_submit'\)/)
+ assert.match(a,/generation!==unlockGeneration/)
+ assert.match(a,/if\(vault!==opened\|\|generation!==unlockGeneration\)return/)
+ assert.match(a,/await addPhoto\(current,dispatch.value,category.value,day.value,bytes\)/)
+ assert.match(a,/bytes.fill\(0\)/)
 })

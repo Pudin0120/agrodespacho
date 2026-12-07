@@ -95,3 +95,19 @@ footer{font-size:.82rem;color:var(--muted)}
 @media(max-width:380px){.field-quantity-grid{grid-template-columns:1fr}.field-header{gap:7px}.network-pill{font-size:.68rem}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(forced-colors:active){button,.network-pill,.record-badge{border:1px solid ButtonText}}
+
+.field-load-indicator,.field-photo-quota{display:grid;gap:10px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--field);box-shadow:none}
+.field-load-indicator h3,.field-photo-quota h3{margin:0}
+.field-load-indicator p,.field-photo-quota p,.field-file-info{font-size:.85rem;color:var(--muted);margin:0}
+.field-load-indicator progress,.field-photo-quota progress{width:100%;height:16px;accent-color:var(--accent)}
+.field-load-indicator[data-state=near] progress,.field-load-indicator[data-state=full] progress{accent-color:var(--warning)}
+.field-load-indicator[data-state=excess]{border-color:var(--danger)}
+.field-load-indicator[data-state=excess] progress{accent-color:var(--danger)}
+.field-load-indicator[data-state=excess] p{color:var(--danger)}
+.field-load-card{border-left:3px solid var(--accent)}
+.field-dispatch-record{display:grid;gap:8px;margin:12px 0}
+.field-dispatch-record .record-badge{justify-self:start}
+.field-dispatch-record p{margin:0}
+.field-records article>.record-badge{margin-bottom:10px}
+.field-file-info{padding:12px;background:var(--accent-soft);border-radius:10px}
+@media(min-width:760px){#photoCapture form{grid-template-columns:repeat(2,minmax(0,1fr))}#photoCapture form>:is(p,button,label:has(input[type=checkbox])){grid-column:1/-1}}

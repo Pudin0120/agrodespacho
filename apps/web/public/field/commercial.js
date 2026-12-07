@@ -1,4 +1,5 @@
 import {isUuid,validateDispatchContext,validateDispatchAgainstQueue,recordFieldReceipt} from './vault.js';
+import {badge,createLoadIndicator} from './field-ui.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const short=id=>id.slice(0,8);
 const select=(rows,label,placeholder='Seleccionar')=>{
@@ -28,7 +29,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
   }
   return false;
  };
- host.append(el('h2','Preparar despachos'));
+ host.append(el('h3','Preparar despachos sin conexión'));
  host.append(el('p','Los borradores no reservan existencias ni crean ventas hasta que el servidor los confirma. El catálogo cifrado incluye nombres operativos, placas, destinos frecuentes y saldos, pero no números de identificación, teléfonos ni direcciones de contacto.'));
  if(s)host.append(btn('Descargar catálogo comercial',async()=>{
   if(!navigator.onLine)throw Error('Necesitas conexión para actualizar el catálogo.');
@@ -48,8 +49,10 @@ export function renderCommercial({getVault,persist,api,run,say}){
    const day=el('input');day.type='date';day.required=true;day.min=c.today;day.max=new Date(Date.parse(c.today+'T00:00:00Z')+90*86400000).toISOString().slice(0,10);day.value=c.today;field(form,'Fecha programada',day);
    const mode=select([{id:'existing'},...(c.can_trade?[{id:'new'}]:[])],x=>x.id==='new'?'Crear pedido y reservar':'Pedido existente');mode.value='existing';field(form,'Origen comercial',mode);
    const pricing=select([{id:'fixed'},{id:'open'}],x=>x.id==='fixed'?'Precio fijo pactado':'Precio por liquidar');pricing.value='fixed';field(form,'Negociación de pedido nuevo',pricing);
-   const loads=el('div');form.append(loads);
+   const loads=el('div');loads.className='field-records';
+   const indicator=createLoadIndicator();form.append(indicator.box,loads);
    const rows=[];
+   const updateCapacity=()=>indicator.update(rows.map(r=>r.kg.value),c.vehicles.find(v=>v.id===vehicle.value)?.capacity_kg);
    function choices(row){
     const old=row.lot.value,options=select(c.lots.filter(l=>l.branch_id===branch.value&&(!l.review_due_on||l.review_due_on>=day.value)),l=>l.product_name+' · '+l.presentation_name+' · '+l.lot_code+' · '+l.available_qty+' '+units[l.unit]);
     row.lot.replaceChildren(...options.children);row.lot.value=old;
@@ -60,19 +63,21 @@ export function renderCommercial({getVault,persist,api,run,say}){
     row.price.disabled=mode.value!=='new'||pricing.value!=='fixed';row.price.parentNode.hidden=row.price.disabled;
     row.qty.parentNode.firstChild.textContent='Cantidad ('+(l?units[l.unit]:'presentación')+')';
     row.info.textContent=l?'Saldo local: '+l.available_qty+' '+units[l.unit]+' · '+l.available_kg+' kg.':'Selecciona un lote.';
+    updateCapacity();
    }
    function add(){
     if(rows.length>=10)return;
-    const article=el('article'),heading=el('h3','Carga '+(rows.length+1));article.append(heading);
+    const article=el('article'),heading=el('h3','Carga '+(rows.length+1));article.className='field-load-card';article.append(heading);
     const lot=field(article,'Lote',select([],x=>x.id)),sale=field(article,'Partida de pedido',select([],x=>x.id)),qty=field(article,'Cantidad',input()),kg=field(article,'Peso real (kg)',input()),price=field(article,'Precio por presentación',input()),info=el('p');
     article.append(info);const row={article,lot,sale,qty,kg,price,info};rows.push(row);loads.append(article);
     lot.addEventListener('change',()=>{sale.value='';qty.value='';kg.value='';price.value='';choices(row);});
-    qty.addEventListener('input',()=>{const l=c.lots.find(x=>x.id===lot.value);if(l?.unit==='kg')kg.value=qty.value;else if(l?.unit==='tonne'&&/^\d{1,9}(\.\d{1,3})?$/.test(qty.value))kg.value=String(Math.round(Number(qty.value)*1000));});
+    qty.addEventListener('input',()=>{const l=c.lots.find(x=>x.id===lot.value);if(l?.unit==='kg')kg.value=qty.value;else if(l?.unit==='tonne'&&/^\d{1,9}(\.\d{1,3})?$/.test(qty.value))kg.value=String(Math.round(Number(qty.value)*1000));updateCapacity();});
+    kg.addEventListener('input',updateCapacity);
     choices(row);
    }
-   add();const actions=el('div');actions.className='actions';
+   add();vehicle.addEventListener('change',updateCapacity);const actions=el('div');actions.className='actions';
    const addButton=el('button','Agregar carga');addButton.type='button';addButton.addEventListener('click',add);
-   const remove=el('button','Quitar última carga');remove.type='button';remove.className='secondary';remove.addEventListener('click',()=>{if(rows.length>1)rows.pop().article.remove();});actions.append(addButton,remove);form.append(actions);
+   const remove=el('button','Quitar última carga');remove.type='button';remove.className='secondary';remove.addEventListener('click',()=>{if(rows.length>1){rows.pop().article.remove();updateCapacity();}});actions.append(addButton,remove);form.append(actions);
    for(const control of [branch,dest,day,mode,pricing])control.addEventListener('change',()=>{pricing.disabled=mode.value!=='new';pricing.parentNode.hidden=pricing.disabled;for(const row of rows)choices(row);});
    pricing.disabled=true;pricing.parentNode.hidden=true;
    const check=el('input');check.type='checkbox';check.required=true;const attest=el('label','Confirmo las cargas y los precios pactados, si aplica.');attest.prepend(check);form.append(attest,el('button','Guardar borrador cifrado'));
@@ -89,10 +94,10 @@ export function renderCommercial({getVault,persist,api,run,say}){
    host.append(form);
   }else host.append(el('p','Límite de diez despachos pendientes alcanzado.'));
  }
- host.append(el('h2','Despachos pendientes'));
+ host.append(el('h3','Despachos pendientes'));
  for(const d of queue){
-  const article=el('article'),p=d.payload;
-  article.append(el('h3','Solicitud '+short(d.req)+' · '+p.scheduled_date),el('p',p.mode==='existing'?'Pedido existente':p.pricing==='fixed'?'Pedido nuevo con precio fijo':'Pedido nuevo por liquidar'),el('p','Destino '+short(p.destination_id)+' · conductor '+short(p.driver_id)+' · vehículo '+short(p.vehicle_id)),el('p',p.items.length+' cargas · '+p.items.reduce((n,x)=>n+Number(x.weight_kg),0).toLocaleString('es-CO')+' kg'),el('p',d.status==='draft'?'Pendiente de envío':d.status==='attempted'?'Envío anterior sin confirmación':'Conflicto: revisar los datos en el ERP.'));
+  const article=el('article'),p=d.payload;article.className='field-dispatch-record';
+  article.append(badge(d.status),el('h3','Solicitud '+short(d.req)+' · '+p.scheduled_date),el('p',p.mode==='existing'?'Pedido existente':p.pricing==='fixed'?'Pedido nuevo con precio fijo':'Pedido nuevo por liquidar'),el('p','Destino '+short(p.destination_id)+' · conductor '+short(p.driver_id)+' · vehículo '+short(p.vehicle_id)),el('p',p.items.length+' cargas · '+p.items.reduce((n,x)=>n+Number(x.weight_kg),0).toLocaleString('es-CO')+' kg'),el('p',d.status==='draft'?'Pendiente de envío':d.status==='attempted'?'Envío anterior sin confirmación':'Conflicto: revisar los datos en el ERP.'));
   for(const line of p.items)article.append(el('p','Lote '+short(line.lot_id)+' · '+line.quantity+' · '+line.weight_kg+' kg'+(line.unit_price?' · precio unitario '+line.unit_price:'')));
   article.append(btn('Consultar confirmación',async()=>{const r=await call(d,'dispatch_receipt');if(await confirm(d,r))return;say(r.ok&&r.status==='unknown'?'El servidor aún no confirma la solicitud.':r.message??'No se pudo verificar.');}));
   if(d.status!=='conflict')article.append(btn(d.status==='draft'?'Confirmar reserva en servidor':'Reintentar misma solicitud',async()=>{

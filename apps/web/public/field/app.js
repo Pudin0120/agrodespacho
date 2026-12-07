@@ -1,14 +1,14 @@
 import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid,recordFieldReceipt} from './vault.js';
 import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
 import {renderCommercial} from './commercial.js';
-import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation} from './field-ui.js';
+import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation,photoQuota} from './field-ui.js';
 const $=id=>document.getElementById(id),status=$('status');
-let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false;
+let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false,unlockGeneration=0;
 const unitLabels={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
 const say=text=>{status.textContent=text;};
 function el(tag,text,klass){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(klass)node.className=klass;return node;}
 function button(text,fn,klass){const node=el('button',text,klass);node.type='button';node.addEventListener('click',()=>run(fn));return node;}
-async function run(fn){if(busy)return;busy=true;document.body.dataset.busy='true';say('Comprobando la operación…');try{await fn();}catch(e){say(e instanceof Error?e.message:'Operación no confirmada.');}finally{busy=false;delete document.body.dataset.busy;lastActivity=Date.now();}}
+async function run(fn){if(busy)return;busy=true;const previous=status.textContent;document.body.dataset.busy='true';say('Comprobando la operación…');try{await fn();}catch(e){say(e instanceof Error?e.message:'Operación no confirmada.');}finally{if(status.textContent==='Comprobando la operación…')say(previous);busy=false;delete document.body.dataset.busy;lastActivity=Date.now();}}
 async function api(path,body){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
  try{
@@ -20,7 +20,7 @@ async function api(path,body){
  finally{clearTimeout(timer);}
 }
 function lock(){
- clearFieldNavigation();vault=null;photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();$('syncCenter').replaceChildren();
+ unlockGeneration++;clearFieldNavigation();vault=null;photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();$('syncCenter').replaceChildren();
  say('Espacio local bloqueado.');
 }
 function renderSyncCenter(){
@@ -209,6 +209,7 @@ async function sendPhoto(id){
 function renderPhotos(){
  if(!vault)return;
  const capture=$('photoCapture'),queue=$('photos');capture.replaceChildren();queue.replaceChildren();
+ const quota=photoQuota(photoList.length,photoProblem);if(quota){const indicator=el('section',null,'field-photo-quota'),meter=el('progress');meter.max=10;meter.value=quota.count;meter.setAttribute('aria-label','Fotografías pendientes de diez permitidas');indicator.append(el('h3','Capacidad local de evidencias'),meter,el('p',quota.count+' de 10 fotografías pendientes · '+quota.remaining+' espacios disponibles. La recepción del archivo no equivale a aprobación documental.'));capture.append(indicator);}
  if(photoProblem){queue.append(el('p','No se pudieron abrir las fotografías cifradas. No se modificaron los archivos. Bloquea y vuelve a abrir o, si necesitas eliminar el espacio, usa el control de borrado.'));return;}
  const s=vault.state.snapshot,dispatches=[...new Set([...(s?.items??[]),...vault.state.drafts].map(i=>i.dispatch_id))];
  if(s&&dispatches.length&&photoList.length<10){
@@ -218,6 +219,7 @@ function renderPhotos(){
   file.type='file';file.accept='image/jpeg,image/png,image/webp';file.setAttribute('capture','environment');file.required=true;
   day.type='date';day.required=true;const now=new Date();day.value=String(now.getFullYear()).padStart(4,'0')+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');day.max=day.value;
   for(const [label,node] of [['Despacho',dispatch],['Tipo de fotografía',category],['Fecha de captura',day],['Cámara o imagen',file]]){const l=el('label',label);l.append(node);form.append(l);}
+  const fileInfo=el('p','Selecciona una imagen de la mercancía o entrega. Se comprimirá antes de guardarse.','field-file-info');fileInfo.setAttribute('role','status');form.append(fileInfo);file.addEventListener('change',()=>{const selected=file.files?.[0];fileInfo.textContent=selected?'Imagen seleccionada · '+Math.ceil(selected.size/1024).toLocaleString('es-CO')+' KB originales. El tamaño cifrado se confirma al guardar.':'No hay imagen seleccionada.';});
   const consent=el('label','Confirmo que la imagen muestra la mercancía o entrega y no contiene cédulas, licencias, personas identificables ni información personal innecesaria. '),check=el('input');check.type='checkbox';check.required=true;consent.prepend(check);form.append(consent,el('button','Guardar fotografía cifrada'));
   form.addEventListener('submit',e=>{e.preventDefault();run(async()=>{
    const current=vault,selected=file.files?.[0];if(!selected)throw Error('Selecciona una fotografía.');
@@ -248,8 +250,10 @@ function renderPhotos(){
 }
 async function confirmCommitted(d,id){await persist(recordFieldReceipt(vault.state,'delivery',d.req,id));}
 $('unlockForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
- const phrase=$('phrase').value;$('phrase').value='';
- vault=await openVault(phrase);await refreshPhotos(vault);$('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');$('lock').focus();
+ const phrase=$('phrase').value;$('phrase').value='';const generation=++unlockGeneration;
+ const opened=await openVault(phrase);if(generation!==unlockGeneration||document.visibilityState==='hidden')return;
+ vault=opened;await refreshPhotos(opened);if(vault!==opened||generation!==unlockGeneration)return;
+ $('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');$('lock').focus();
 });});
 $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const org=$('org').value.trim();if(!isUuid(org))throw Error('Identificador de empresa inválido.');
@@ -259,7 +263,7 @@ $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>
  if(previous&&(vault.state.drafts.length||(vault.state.dispatch_drafts??[]).length)&&(previous.actor_id!==next.actor_id||previous.organization_id!==next.organization_id))throw Error('Los borradores pertenecen a otra cuenta o empresa. Confírmalos con su cuenta original antes de cambiar.');
  await persist({...vault.state,snapshot:next,receipts:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.receipts??[]:[],dispatch_context:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.dispatch_context??null:null});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
 });});
-$('lock').addEventListener('click',()=>{if(!busy)lock();});
+$('lock').addEventListener('click',()=>{if(!busy){lock();$('phrase').focus();}});
 $('forget').addEventListener('click',()=>run(async()=>{
  if(!window.confirm('Se eliminarán todos los borradores y fotografías locales, incluso los de envío incierto. Esto NO anula operaciones del servidor. ¿Continuar?'))return;
  await eraseVault(vault,erasePhotosUnderLock);lock();say('Espacio local eliminado de este navegador.');
@@ -268,7 +272,8 @@ const updateNetwork=()=>{const node=$('network');node.dataset.state=navigator.on
 addEventListener('online',updateNetwork);addEventListener('offline',updateNetwork);updateNetwork();
 for(const event of ['pointerdown','keydown'])addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
 setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>5*60*1000)lock();},15000);
-addEventListener('pagehide',()=>{if(vault)lock();});
+addEventListener('pagehide',()=>{if(vault||busy)lock();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!vault&&busy)unlockGeneration++;});
 addEventListener('pageshow',e=>{if(e.persisted)lock();});
 addEventListener('storage',e=>{if(e.key==='agro-field-vault-v1'&&vault&&!busy)lock();});
 const offlineReady=$('offlineReady');
