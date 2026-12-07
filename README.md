@@ -1,40 +1,71 @@
-# AgroDespacho ERP | Núcleo de datos 0.1.0
+# AgroDespacho ERP
 
-Base inicial independiente de GeriCare. Estado: dos migraciones aplicadas en Supabase Cloud, pruebas SQL de aislamiento ejecutadas allí; ejecución local pendiente. Este paquete no incluye una aplicación web operativa todavía.
+ERP agrocomercial, logístico, documental, financiero y contable. El núcleo utiliza Next.js, Supabase Auth, PostgreSQL, Storage y controles RLS por empresa. La rama main contiene la aplicación integrada; la emisión fiscal real, proveedores externos y validación de dispositivos tienen requisitos adicionales.
 
-## Arranque local (Ubuntu)
+## Ubuntu: ejecutar la aplicación
 
-Requisitos: Docker Engine en ejecución, Node.js LTS y npm. PostgreSQL client (`sudo apt install postgresql-client`) es opcional, para ejecutar pruebas y semilla. Consultar los procedimientos oficiales antes de instalar Docker: https://docs.docker.com/engine/install/ubuntu/.
-
-1. Descomprime el paquete en tu directorio de proyectos y abre una terminal en `agrodespacho/`.
-2. Ejecuta `bash scripts/start-local.sh`. El script inicializa la configuración de Supabase CLI si no existe y levanta los contenedores locales. La primera ejecución necesita internet para descargar dependencias e imágenes. No usa comandos de despliegue remoto.
-3. Ejecuta `npx --yes supabase@3.4.0 status` para consultar las URL, el puerto de PostgreSQL y la URL de Studio. Si existe otro stack Supabase local con los mismos puertos, detén ese stack desde su directorio o asigna puertos distintos a AgroDespacho antes de empezar.
-4. Para probar la base, usa la URL de conexión PostgreSQL local que indica `status` (normalmente `postgresql://postgres:postgres@127.0.0.1:54322/postgres`):
+Requiere Node.js 22, npm y Git. Docker solo es necesario para Supabase local.
 
 ```bash
-psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -v ON_ERROR_STOP=1 -f supabase/tests/foundation.sql
+git fetch origin
+git switch main
+git pull --ff-only origin main
+npm ci --ignore-scripts
+cd apps/web
+npm ci --ignore-scripts
+cp -n .env.example .env.local
+chmod 600 .env.local
 ```
 
-5. Opcional: en Studio local abre Authentication > Users, crea un usuario ficticio con contraseña propia, y luego inicializa una empresa de prueba con `psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -f scripts/seed-demo.sql`. El script solicita el correo del usuario existente y crea datos expresamente simulados. No lo ejecutes contra la nube.
+### Opción A: Supabase Cloud (sin Docker)
 
-Si se necesita detener el entorno, ejecuta `npx --yes supabase@3.4.0 stop` desde este directorio. No uses `db reset` en bases con datos que debas conservar: borra datos del entorno objetivo. Los scripts no invocan `db reset`.
+Configura apps/web/.env.local:
 
-## Nube
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://zvenidjptmwlmfgvcnql.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=TU_CLAVE_PUBLICABLE
+SUPABASE_EVIDENCE_SERVER_KEY=TU_CLAVE_SECRETA
+AGRODESPACHO_APP_ORIGIN=http://127.0.0.1:3000
+AGRODESPACHO_FISCAL_GATEWAY_ORIGIN=
+AGRODESPACHO_FISCAL_GATEWAY_BINDINGS=[]
+```
 
-Proyecto: agrodespacho, ref `zvenidjptmwlmfgvcnql`. Las migraciones incluidas ya se aplicaron allí. No las vuelvas a ejecutar manualmente en el SQL Editor. Antes de futuras publicaciones comprueba el ref y el historial de migraciones; CLI v3 solicita explícitamente operaciones remotas (`--remote`). Nunca vincules este repositorio con el ref de GeriCare. No copies datos personales entre entornos automáticamente.
+La clave secreta es exclusivamente del servidor, permite acceso privilegiado y nunca debe publicarse. No es necesaria para iniciar sesión; sí para ciertas operaciones de evidencia. No ejecutes las semillas ni pruebas SQL o recuperación contra Cloud. El proyecto alojado ya tiene las migraciones de la versión integrada.
 
-No se ha creado una cuenta de aplicación, empresa real ni datos de demostración en la nube. El alta inicial de propietarios y miembros deberá hacerse mediante un proceso administrativo autorizado. No se ha habilitado el almacenamiento de cédulas ni otras evidencias.
+Desde apps/web:
 
-## Límites del alcance actual
+```bash
+node scripts/check-development-config.mjs
+npm run dev
+```
 
-- 11 tablas con RLS, 26 políticas; permisos preliminares por rol y empresa; no hay administración de usuarios desde UI ni restricción granular por sucursal todavía.
-- Auditoría de eventos de mutación (entidad, operación, clave, actor, fecha). No registra aún diferencias antes/después ni lecturas. Administradores de la base pueden modificar la auditoría; no es un registro inmutable externo.
-- Los precios son registros históricos append-only para usuarios de la aplicación, no un sistema completo de vigencias/correcciones. La deduplicación de importaciones, precisión por moneda y reglas tributarias se definirán en fases siguientes.
-- El test SQL realiza transacciones temporales y rollback; se verificó en nube. No se ejecutó el stack local en este entorno por ausencia de Docker/CLI/psql y acceso a paquetes.
-- Los datos semilla son ficticios, no representan cotizaciones, identidades ni capacidades legales verificadas.
+Abre http://127.0.0.1:3000 (no alternes con localhost; las cookies y las comprobaciones de origen dependen de la dirección). Para probar el modo compilado: npm run build y npm run start.
 
-## Siguiente incremento
+### Opción B: Supabase local (aislado de producción)
 
-Next.js + TypeScript, autenticación SSR, alta controlada de organización/usuario, panel multiempresa, catálogos con formularios y validaciones, pruebas de permisos por rol y pruebas E2E. Luego: compras, ventas, lotes, reservas, despachos y entregas; liquidaciones y contabilidad; integraciones externas.
+Desde la raíz, con Docker funcionando sin sudo:
 
-Referencias oficiales: https://supabase.com/docs/guides/local-development y https://supabase.com/docs/guides/local-development/database-migrations.
+```bash
+npm ci --ignore-scripts
+npm run db:start
+npm run db:migrate
+npm run db:status
+```
+
+Usa API_URL, PUBLISHABLE_KEY (o ANON_KEY) y SERVICE_ROLE_KEY (o SECRET_KEY) del estado local en las variables correspondientes de apps/web/.env.local. El API local normalmente está en http://127.0.0.1:54321, Studio en http://127.0.0.1:54323 y el correo de pruebas en http://127.0.0.1:54324. Ejecuta los mismos comandos de inicio web. No uses db reset ni stop --no-backup si hay datos a conservar.
+
+## Autenticación y alta empresarial
+
+1. Crea una cuenta de prueba desde Authentication > Users > Add user en el proyecto correcto, o mediante supabase.auth.admin.createUser en un servidor de confianza. Confirma el correo cuando corresponda. No insertes usuarios ni hashes directamente en auth.users.
+2. Comprueba el inicio de sesión. Una cuenta sin membresías debe ver «Sesión iniciada · acceso empresarial pendiente». Esto es distinto de un error de autenticación.
+3. Para una empresa existente, un administrador autorizado emite una invitación y el usuario la acepta desde /join. Para una empresa nueva, el operador de la plataforma debe emitir una autorización individual vigente y de un solo uso en private.company_provisioning_grants; el usuario confirmado la consume en /provision. No se concede acceso por registrarse.
+4. Tras crear una empresa, /admin/setup muestra los requisitos pendientes: sucursales, catálogos, preferencias, cuentas, períodos y revisión independiente. Ciertas operaciones requieren un segundo usuario autorizado.
+5. La recuperación de contraseña usa un código de seis dígitos, no un enlace. En Cloud, Authentication > Emails > Reset password debe usar la plantilla supabase/templates/recovery.html (contiene {{ .Token }}). La configuración local no se aplica automáticamente al servicio alojado. Verifica SMTP, límites y plantilla antes de probar recuperación. El servidor de correo predeterminado tiene restricciones de destinatarios; configura SMTP propio para usuarios externos.
+
+En local, scripts/seed-demo.sql es una semilla opcional de datos ficticios para una cuenta creada previamente. No utilizar en Cloud.
+
+## Verificación
+
+Los workflows en .github/workflows verifican tipos, compilación, dependencias, suites SQL locales, HTTP, aislamiento, PWA y recuperación cifrada. Consulta la ejecución del commit exacto en GitHub Actions. Un resultado de CI exitoso no certifica configuraciones de Auth/SMTP Cloud, hardware, emisión fiscal ni el comportamiento en cada navegador.
+
+Referencias: https://supabase.com/docs/guides/auth/users, https://supabase.com/docs/guides/auth/auth-email-templates, https://supabase.com/docs/guides/auth/auth-smtp.
