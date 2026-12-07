@@ -30,3 +30,16 @@ test('administration and evidence controls preserve permissions and independent 
  assert.match(read('evidence/ocr/page.tsx'),/selected.created_by===userId\|\|selected.worker_id===userId/)
  assert.match(read('integration/workflow/page.tsx'),/recipient_id',user.id/)
 })
+
+test('fiscal workspaces retain explicit boundaries and existing server contracts',()=>{
+ for(const p of ['fiscal','preflight','factus-preparation','providers','simulation','simulation/worklist','responses','incidents','external']){
+  const source=read('finance/documents/'+p+'/page.tsx')
+  assert.match(source,/<EcosystemHero /,p)
+  assert.match(source,/<ComplianceBoundary mode=/,p)
+ }
+ assert.match(read('finance/documents/fiscal/page.tsx'),/r.created_by!==user.id/)
+ assert.match(read('finance/documents/preflight/page.tsx'),/source.data.environment==='sandbox'/)
+ assert.match(read('finance/documents/simulation/page.tsx'),/queueQ.data.environment==='sandbox'/)
+ assert.match(read('operations/rndc-contingencies/page.tsx'),/active.data.created_by!==user.id/)
+ assert.match(read('operations/rndc/page.tsx'),/No genera radicados oficiales/)
+})

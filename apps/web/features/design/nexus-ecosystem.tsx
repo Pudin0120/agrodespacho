@@ -18,3 +18,15 @@ export function ReviewCoverage({approved,total,rejected}:{approved:unknown;total
  const v=reviewCoverage(approved,total,rejected)
  return <div className="nx-eco-coverage"><div className="nx-eco-head"><strong>Revisión de partes</strong><ControlStatus label={!v?'No verificable':v.state==='rejected'?'Con rechazo':v.state==='complete'?'Todas aprobadas':'Pendiente'} tone={!v?'neutral':v.state==='rejected'?'danger':v.state==='complete'?'success':'warning'}/></div>{v?<><progress value={v.approved} max={v.total} aria-label={v.approved+' de '+v.total+' partes aprobadas'}/><p>{v.approved} aprobadas · {v.rejected} rechazadas · {v.pending} restantes de {v.total}</p></>:<p>No se puede determinar la cobertura de revisión.</p>}</div>
 }
+
+const complianceBoundaries={
+ internal:{label:'Preparación y revisión interna',detail:'No constituye emisión, autorización fiscal ni certificación de cumplimiento.'},
+ sandbox:{label:'Entorno de pruebas',detail:'Los perfiles y representaciones de prueba no habilitan producción. Consulta los resultados registrados antes de actuar.'},
+ simulation:{label:'Simulación local',detail:'Los resultados generados por el contrato local no son respuestas de una autoridad fiscal.'},
+ external:{label:'Registro de evidencia externa',detail:'La revisión interna no verifica por sí sola la aceptación de una autoridad ni transmite documentos.'},
+ transport:{label:'Control documental interno',detail:'No genera radicados oficiales ni comprueba automáticamente la disponibilidad del RNDC.'}
+} as const
+export function ComplianceBoundary({mode}:{mode:keyof typeof complianceBoundaries}){
+ const item=complianceBoundaries[mode]
+ return <section className="nx-eco-boundary" aria-label="Alcance de este espacio"><ControlStatus label={item.label} tone="info"/><p>{item.detail}</p></section>
+}

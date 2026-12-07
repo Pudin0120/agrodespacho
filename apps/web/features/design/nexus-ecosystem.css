@@ -54,3 +54,9 @@
 .nx-eco-check>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .nx-eco-check>a{display:inline-flex;align-items:center;min-height:44px;color:var(--link);font-weight:650}
 .nx-eco-facts code{font:400 var(--nx-size-xs)/1.5 var(--nx-font-mono);overflow-wrap:anywhere}
+
+.nx-eco-boundary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--line);border-inline-start:4px solid var(--nx-info);border-radius:var(--nx-radius-card);background:var(--panel)}
+.nx-eco-boundary p{margin:0;color:var(--muted);flex:1 1 220px;font-size:var(--nx-size-sm)}
+.nx-eco-filter-card{color:var(--text);text-decoration:none}
+.nx-eco-filter-card[aria-current=page]{border-color:var(--accent);box-shadow:inset 0 -3px var(--accent);background:var(--accent-soft)}
+.nx-eco-filter-card small{color:var(--muted)}
