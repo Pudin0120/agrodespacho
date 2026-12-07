@@ -87,6 +87,8 @@ jobs:
         run: node --test tests/nexus-field.test.mjs
       - name: NEXUS motion and navigation contracts
         run: node --test tests/nexus-motion.test.mjs
+      - name: NEXUS ecosystem contracts
+        run: node --test tests/nexus-ecosystem.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build
