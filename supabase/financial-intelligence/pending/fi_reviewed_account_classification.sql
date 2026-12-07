@@ -229,7 +229,7 @@ revoke all on function public.fi_classification_command(uuid,uuid,text,jsonb) fr
 grant execute on function public.fi_classification_command(uuid,uuid,text,jsonb) to authenticated;
 -- The approved envelope uses frozen account-level amounts, not the live journal.
 create function public.fi_read_approved_baseline(org uuid,period uuid,version uuid default null) returns jsonb
-language plpgsql stable security invoker set search_path='' as $
+language plpgsql stable security invoker set search_path='' as $$
 declare s public.ledger_close_snapshots%rowtype; v public.fi_classification_status%rowtype; accounts jsonb; mappings jsonb;
 begin
  if auth.uid() is null or not private.has_role(org,array['owner','admin','accountant']) then raise exception 'not authorized' using errcode='42501';end if;
@@ -251,7 +251,7 @@ begin
  'monthly_income',s.monthly_income::text,'monthly_cost',s.monthly_cost::text,'monthly_expense',s.monthly_expense::text,
  'debit_total',s.debit_total::text,'credit_total',s.credit_total::text,'purchase_clearing_balance',s.purchase_clearing_balance::text,'consignment_clearing_balance',s.consignment_clearing_balance::text,'voucher_count',s.voucher_count::text),
  'accounts',accounts,'mappings',mappings);
-end $;
+end $$;
 revoke all on function public.fi_read_approved_baseline(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fi_read_approved_baseline(uuid,uuid,uuid) to authenticated;
 commit;
