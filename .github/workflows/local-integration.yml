@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   local:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       NEXT_TELEMETRY_DISABLED: '1'
@@ -33,6 +33,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # Install audit tooling before creating any synthetic database credentials.
+      - name: Install isolated browser and Lighthouse tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/nexus-browser" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.56.1 lighthouse@13.7.0
+          node "$RUNNER_TEMP/nexus-browser/node_modules/playwright/cli.js" install chromium --with-deps
       - name: Verify migration baseline
         run: node scripts/check-migrations.mjs
       - name: Start disposable Supabase
@@ -82,10 +87,6 @@ jobs:
             sleep 2
           done
           exit 1
-      - name: Install isolated Chromium test tooling
-        run: |
-          npm install --prefix "$RUNNER_TEMP/nexus-browser" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.56.1
-          node "$RUNNER_TEMP/nexus-browser/node_modules/playwright/cli.js" install chromium --with-deps
       - name: Authenticated local HTTP end-to-end test
         env:
           AGRO_RECOVERY_FIXTURE: synthetic-ci
@@ -129,6 +130,11 @@ jobs:
       - name: Verify restored authentication and storage authorization
         working-directory: apps/web
         run: node tests/recovery-probe.mjs
+      - name: Lighthouse public surface audit
+        working-directory: apps/web
+        run: |
+          unset SUPABASE_EVIDENCE_SERVER_KEY NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+          node tests/nexus-lighthouse.mjs
       - name: Remove temporary test backup and keys
         if: always()
         run: rm -rf "$RUNNER_TEMP/agro-recovery" "$RUNNER_TEMP/agro-recovery-probe.json"

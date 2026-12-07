@@ -14,6 +14,7 @@ export async function runNexusBrowserAudit({app,org,cookie}){
   const response=await page.goto(app+path,{waitUntil:'load',timeout:45000})
   assert.equal(response?.status(),200,'HTTP '+path.split('?')[0])
   await page.locator('main h1').first().waitFor({state:'visible',timeout:15000})
+  await page.waitForFunction(()=>!document.querySelector('.workspace-loading'),{},{timeout:15000})
   const metrics=await page.evaluate(async()=>{
    await document.fonts.ready
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
