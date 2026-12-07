@@ -57,6 +57,12 @@ create index fi_version_creator_idx on public.fi_classification_versions(created
 create table public.fi_classification_lines(
  organization_id uuid not null,version_id uuid not null,account_id uuid not null,
  account_class text not null,bucket text not null,account_code text not null,account_name text not null,
+ normal_side text not null check(normal_side in ('debit','credit')),
+ cumulative_debit numeric not null check(cumulative_debit>=0 and scale(cumulative_debit)<=2),
+ cumulative_credit numeric not null check(cumulative_credit>=0 and scale(cumulative_credit)<=2),
+ month_debit numeric not null check(month_debit>=0 and month_debit<=cumulative_debit and scale(month_debit)<=2),
+ month_credit numeric not null check(month_credit>=0 and month_credit<=cumulative_credit and scale(month_credit)<=2),
+ check(cumulative_debit>0 or cumulative_credit>0),
  primary key(organization_id,version_id,account_id),
  foreign key(organization_id,version_id) references public.fi_classification_versions(organization_id,id),
  foreign key(organization_id,account_id) references public.ledger_accounts(organization_id,id),
@@ -114,6 +120,21 @@ begin
    and j.business_date<s.month_start+interval '1 month' and j.account_id=l.account_id and j.account_class=l.account_class
   )
  ) then raise exception 'classification does not cover closed journal exactly' using errcode='22023';end if;
+ -- Every mapped account must retain exactly the movement frozen at submission.
+ if exists(
+  select 1 from public.fi_classification_lines l
+  join (
+   select j.account_id,j.account_class,j.normal_side,j.code,j.account_name,
+    sum(j.debit) cumulative_debit,sum(j.credit) cumulative_credit,
+    coalesce(sum(j.debit) filter(where j.business_date>=s.month_start),0) month_debit,
+    coalesce(sum(j.credit) filter(where j.business_date>=s.month_start),0) month_credit
+   from public.ledger_journal j where j.organization_id=org and j.currency_code=s.currency_code and j.business_date<s.month_start+interval '1 month'
+   group by j.account_id,j.account_class,j.normal_side,j.code,j.account_name
+  ) a on a.account_id=l.account_id
+  where l.organization_id=org and l.version_id=vid and
+   row(l.account_class,l.normal_side,l.account_code,l.account_name,l.cumulative_debit,l.cumulative_credit,l.month_debit,l.month_credit)
+   is distinct from row(a.account_class,a.normal_side,a.code,a.account_name,a.cumulative_debit,a.cumulative_credit,a.month_debit,a.month_credit)
+ ) then raise exception 'classification source changed since submission' using errcode='22023';end if;
  select
  coalesce(sum(j.debit-j.credit) filter(where j.account_class='asset'),0) assets,
  coalesce(sum(j.credit-j.debit) filter(where j.account_class='liability'),0) liabilities,
@@ -139,7 +160,7 @@ create function private.fi_classification_command(org uuid,req uuid,act text,p j
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid();prior private.command_requests%rowtype;v public.fi_classification_versions%rowtype;
  s public.ledger_close_snapshots%rowtype; rid uuid; period_value uuid; note_value text; decision_value text;
- item jsonb; account_value uuid; bucket_value text; a public.ledger_accounts%rowtype; rev integer; answer jsonb;
+ item jsonb; rev integer; answer jsonb;
 begin
  if actor is null or not private.has_role(org,array['owner','admin','accountant']) then raise exception 'not authorized' using errcode='42501';end if;
  if req is null or coalesce(act,'') not in ('fi.classification.create','fi.classification.review')
@@ -161,12 +182,27 @@ begin
   select coalesce(max(revision),0)+1 into rev from public.fi_classification_versions where organization_id=org and period_id=period_value;
   insert into public.fi_classification_versions(organization_id,period_id,revision,note,created_by) values(org,period_value,rev,note_value,actor) returning id into rid;
   for item in select value from jsonb_array_elements(p->'mappings') loop
-   if jsonb_typeof(item) is distinct from 'object' or (item-'account_id'-'bucket')<>'{}'::jsonb then raise exception 'invalid mapping entry' using errcode='22023';end if;
-   account_value:=(item->>'account_id')::uuid;bucket_value:=item->>'bucket';
-   select * into strict a from public.ledger_accounts where organization_id=org and id=account_value and is_postable;
-   if not exists(select 1 from public.fi_account_buckets b where b.bucket=bucket_value and b.account_class=a.account_class) then raise exception 'bucket incompatible with account class' using errcode='22023';end if;
-   insert into public.fi_classification_lines(organization_id,version_id,account_id,account_class,bucket,account_code,account_name) values(org,rid,a.id,a.account_class,bucket_value,a.code,a.name);
+   if jsonb_typeof(item) is distinct from 'object' or (item-'account_id'-'bucket')<>'{}'::jsonb
+    or jsonb_typeof(item->'account_id') is distinct from 'string' or jsonb_typeof(item->'bucket') is distinct from 'string'
+    or (item->>'account_id')!~*'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   then raise exception 'invalid mapping entry' using errcode='22023';end if;
   end loop;
+  if exists(
+   select 1 from jsonb_array_elements(p->'mappings') m
+   left join public.ledger_accounts a on a.organization_id=org and a.id=(m->>'account_id')::uuid and a.is_postable
+   left join public.fi_account_buckets b on b.bucket=m->>'bucket' and b.account_class=a.account_class
+   where a.id is null or b.bucket is null
+  ) then raise exception 'bucket incompatible with account class' using errcode='22023';end if;
+  insert into public.fi_classification_lines(organization_id,version_id,account_id,account_class,bucket,account_code,account_name,normal_side,cumulative_debit,cumulative_credit,month_debit,month_credit)
+  select org,rid,j.account_id,j.account_class,m->>'bucket',j.code,j.account_name,j.normal_side,
+   sum(j.debit),sum(j.credit),coalesce(sum(j.debit) filter(where j.business_date>=s.month_start),0),
+   coalesce(sum(j.credit) filter(where j.business_date>=s.month_start),0)
+  from jsonb_array_elements(p->'mappings') m join public.ledger_journal j on j.organization_id=org and j.account_id=(m->>'account_id')::uuid
+   and j.currency_code=s.currency_code and j.business_date<s.month_start+interval '1 month'
+  group by j.account_id,j.account_class,m->>'bucket',j.code,j.account_name,j.normal_side;
+  if (select count(*) from public.fi_classification_lines where organization_id=org and version_id=rid)<>jsonb_array_length(p->'mappings')
+  or (select count(distinct (m->>'account_id')::uuid) from jsonb_array_elements(p->'mappings') m)<>jsonb_array_length(p->'mappings')
+  then raise exception 'duplicate or inactive historical mapping' using errcode='22023';end if;
   perform private.fi_validate_classification(org,rid);
   answer:=jsonb_build_object('id',rid,'revision',rev,'status','draft');
  else
@@ -191,4 +227,31 @@ create function public.fi_classification_command(org uuid,req uuid,act text,p js
 language sql security invoker set search_path='' as $$select private.fi_classification_command(org,req,act,p)$$;
 revoke all on function public.fi_classification_command(uuid,uuid,text,jsonb) from public,anon,authenticated;
 grant execute on function public.fi_classification_command(uuid,uuid,text,jsonb) to authenticated;
+-- The approved envelope uses frozen account-level amounts, not the live journal.
+create function public.fi_read_approved_baseline(org uuid,period uuid,version uuid default null) returns jsonb
+language plpgsql stable security invoker set search_path='' as $
+declare s public.ledger_close_snapshots%rowtype; v public.fi_classification_status%rowtype; accounts jsonb; mappings jsonb;
+begin
+ if auth.uid() is null or not private.has_role(org,array['owner','admin','accountant']) then raise exception 'not authorized' using errcode='42501';end if;
+ if period is null then raise exception 'closed period required' using errcode='22023';end if;
+ select * into v from public.fi_classification_status where organization_id=org and period_id=period
+ and status='approved' and (version is null or id=version) order by revision desc limit 1;
+ if not found then return null;end if;
+ select * into strict s from public.ledger_close_snapshots where organization_id=org and period_id=period;
+ select coalesce(jsonb_agg(jsonb_build_object(
+ 'organization_id',org,'period_id',period,'currency_code',s.currency_code,'account_id',l.account_id,
+ 'account_class',l.account_class,'normal_side',l.normal_side,'code',l.account_code,'account_name',l.account_name,
+ 'cumulative_debit',l.cumulative_debit::text,'cumulative_credit',l.cumulative_credit::text,
+ 'month_debit',l.month_debit::text,'month_credit',l.month_credit::text) order by l.account_id),'[]'::jsonb),
+ coalesce(jsonb_agg(jsonb_build_object('organization_id',org,'account_id',l.account_id,'bucket',l.bucket) order by l.account_id),'[]'::jsonb)
+ into accounts,mappings from public.fi_classification_lines l where l.organization_id=org and l.version_id=v.id;
+ return jsonb_build_object('schema_version',1,'classification',jsonb_build_object('id',v.id,'organization_id',org,'period_id',period,'revision',v.revision,'status','approved','created_by',v.created_by,'reviewed_by',v.reviewed_by,'reviewed_at',v.reviewed_at),
+ 'snapshot',jsonb_build_object('organization_id',org,'period_id',period,'month_start',s.month_start,'currency_code',s.currency_code,'closed_by',s.closed_by,'closed_at',s.closed_at,
+ 'assets',s.assets::text,'liabilities',s.liabilities::text,'equity',s.equity::text,'cumulative_result',s.cumulative_result::text,
+ 'monthly_income',s.monthly_income::text,'monthly_cost',s.monthly_cost::text,'monthly_expense',s.monthly_expense::text,
+ 'debit_total',s.debit_total::text,'credit_total',s.credit_total::text,'purchase_clearing_balance',s.purchase_clearing_balance::text,'consignment_clearing_balance',s.consignment_clearing_balance::text,'voucher_count',s.voucher_count::text),
+ 'accounts',accounts,'mappings',mappings);
+end $;
+revoke all on function public.fi_read_approved_baseline(uuid,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.fi_read_approved_baseline(uuid,uuid,uuid) to authenticated;
 commit;
