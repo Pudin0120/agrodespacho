@@ -83,6 +83,8 @@ jobs:
         run: node --test tests/nexus-finance.test.mjs
       - name: NEXUS interaction contracts
         run: node --test tests/nexus-interaction.test.mjs
+      - name: NEXUS field shell contracts
+        run: node --test tests/nexus-field.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build

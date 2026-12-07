@@ -1,13 +1,14 @@
 import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid,recordFieldReceipt} from './vault.js';
 import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
 import {renderCommercial} from './commercial.js';
+import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation} from './field-ui.js';
 const $=id=>document.getElementById(id),status=$('status');
 let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false;
 const unitLabels={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
 const say=text=>{status.textContent=text;};
 function el(tag,text,klass){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(klass)node.className=klass;return node;}
 function button(text,fn,klass){const node=el('button',text,klass);node.type='button';node.addEventListener('click',()=>run(fn));return node;}
-async function run(fn){if(busy)return;busy=true;try{await fn();}catch(e){say(e instanceof Error?e.message:'Operación no confirmada.');}finally{busy=false;lastActivity=Date.now();}}
+async function run(fn){if(busy)return;busy=true;document.body.dataset.busy='true';say('Comprobando la operación…');try{await fn();}catch(e){say(e instanceof Error?e.message:'Operación no confirmada.');}finally{busy=false;delete document.body.dataset.busy;lastActivity=Date.now();}}
 async function api(path,body){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
  try{
@@ -19,13 +20,19 @@ async function api(path,body){
  finally{clearTimeout(timer);}
 }
 function lock(){
- vault=null;photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();$('syncCenter').replaceChildren();
+ clearFieldNavigation();vault=null;photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();$('syncCenter').replaceChildren();
  say('Espacio local bloqueado.');
 }
 function renderSyncCenter(){
  const host=$('syncCenter');host.replaceChildren();if(!vault)return;
- const state=vault.state,dispatches=state.dispatch_drafts??[],pending=state.drafts.length+dispatches.length+photoList.length;
- const heading=el('h2','Centro de sincronización');host.append(heading,el('p',pending+' pendientes · '+(state.receipts??[]).length+' confirmaciones conservadas.'));
+ const state=vault.state,summary=pendingSummary(state,photoList,photoProblem),pending=state.drafts.length+(state.dispatch_drafts??[]).length+photoList.length;
+ updateFieldNavigation(summary);
+ const heading=el('h2','Centro de sincronización');host.append(el('p','NEXUS / SYNC CENTER','eyebrow'),heading);
+ const metrics=el('div',null,'sync-grid');
+ for(const [label,value,tone] of [['Entregas pendientes',summary.deliveries,'neutral'],['Despachos pendientes',summary.dispatches,'neutral'],['Fotografías pendientes',summary.photos,'neutral'],['Requieren revisión',summary.attention,'warning']]){
+  const metric=el('div',null,'sync-metric');metric.dataset.tone=tone;metric.append(el('span',label),el('strong',value===null?'—':String(value)));metrics.append(metric);
+ }
+ host.append(metrics,el('p',summary.receipts+' confirmaciones conservadas. '+(summary.total===null?'No se conoce el total de pendientes: fotografías inaccesibles.':summary.total+' registros pendientes.'),'muted'));
  if(state.snapshot&&Date.now()-Date.parse(state.snapshot.captured_at)>86400000)host.append(el('p','La lista de entregas tiene más de 24 horas. Verifica los datos al recuperar conexión.'));
  if(photoProblem)host.append(el('p','No se pudieron abrir las fotografías. La consulta no eliminará archivos inaccesibles.'));
  if(pending)host.append(button('Conciliar pendientes con el servidor',reconcilePending,'secondary'));
@@ -34,7 +41,7 @@ function renderSyncCenter(){
   const granted=await navigator.storage.persist();
   say(granted?'El navegador concedió almacenamiento persistente. No sustituye una copia de seguridad.':'El navegador no concedió persistencia; evita limpiar sus datos y sincroniza cuanto antes.');
  },'secondary'));
- const history=el('details'),summary=el('summary','Historial local de confirmaciones (últimas 100)');history.append(summary);
+ const history=el('details'),historyTitle=el('summary','Historial local de confirmaciones (últimas 100)');history.append(historyTitle);
  for(const r of state.receipts??[]){
   const kind={delivery:'Entrega',dispatch:'Despacho',photo:'Fotografía'}[r.kind];
   history.append(el('p',kind+' · '+r.id+' · '+new Date(r.confirmed_at).toLocaleString('es-CO')));
@@ -92,7 +99,11 @@ function render(){
   if(drafts.some(d=>d.item_id===item.item_id))continue;
   const article=el('article'),form=el('form');
   article.append(el('h3','Despacho '+short(item.dispatch_id)+' · parada '+item.stop_number),el('p','Partida '+short(item.item_id)+' · '+item.quantity+' '+unitLabels[item.unit]+' · '+item.scheduled_date));
-  const accepted=quantityInput(form,'Aceptado',item.quantity,item.unit),rejected=quantityInput(form,'Rechazado','0',item.unit),missing=quantityInput(form,'Faltante','0',item.unit);
+  const quantities=el('div',null,'field-quantity-grid');form.append(quantities);
+  const accepted=quantityInput(quantities,'Aceptado',item.quantity,item.unit),rejected=quantityInput(quantities,'Rechazado','0',item.unit),missing=quantityInput(quantities,'Faltante','0',item.unit);
+  const check=el('p',null,'field-quantity-check');check.setAttribute('role','status');form.append(check);
+  const review=()=>{try{validateParts(item,[accepted.value.trim(),rejected.value.trim(),missing.value.trim()]);check.dataset.state='valid';check.textContent='Las cantidades coinciden con la partida descargada. Falta confirmación del servidor.';}catch{check.dataset.state='invalid';check.textContent='Revisa las cantidades y su unidad; deben coincidir con la partida descargada.';}};
+  for(const input of [accepted,rejected,missing])input.addEventListener('input',review);review();
   const submit=el('button','Guardar borrador sin conexión');form.append(submit);
   form.addEventListener('submit',e=>{e.preventDefault();run(async()=>{
    const values=[accepted.value.trim(),rejected.value.trim(),missing.value.trim()];validateParts(item,values);
@@ -105,6 +116,7 @@ function render(){
  if(!$('items').children.length)$('items').append(el('p','No hay partidas disponibles para preparar.','muted'));
  for(const d of drafts){
   const article=el('article');article.append(el('h3','Partida '+short(d.item_id)),el('p','Despacho '+short(d.dispatch_id)+' · '+d.quantity+' '+unitLabels[d.unit]),el('p','Aceptado '+d.accepted_qty+' · rechazado '+d.rejected_qty+' · faltante '+d.missing_qty),el('p',d.status==='draft'?'Pendiente de envío':d.status==='attempted'?'Envío previo sin confirmación; consultar estado antes de reenviar.':'Conflicto: revisa el despacho en el ERP antes de cualquier otra acción.'));
+  article.prepend(badge(d.status));
   const actions=el('div',null,'actions');
   actions.append(button('Consultar confirmación',async()=>{
    const s=vault.state.snapshot;
@@ -226,6 +238,7 @@ function renderPhotos(){
  }));
  for(const m of photoList){
   const article=el('article');article.append(el('h3',(m.category==='delivery_proof'?'Entrega':'Carga')+' · despacho '+short(m.dispatch_id)),el('p',m.captured_on+' · '+Math.ceil(m.size/1024)+' KB'),el('p',m.status==='draft'?'Pendiente de envío':'Envío previo sin confirmación. Conserva el mismo archivo y solicitud.'));
+  article.prepend(badge(m.status));
   const actions=el('div',null,'actions');actions.append(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>sendPhoto(m.req)));
   if(m.status==='attempted')actions.append(button('Consultar confirmación',async()=>{const current=vault;if(!navigator.onLine)throw Error('Necesitas conexión para consultar la recepción.');const state=await confirmPhotoReceipt(current,m);if(state!=='committed')say(state==='reserved'?'Existe una reserva sin carga verificada. Reintenta la misma fotografía.':'El servidor todavía no registra esta solicitud.');},'secondary'));
   if(m.status==='draft')actions.append(button('Descartar fotografía',async()=>{if(window.confirm('¿Eliminar esta fotografía que aún no se envió?')){await removePhoto(vault,m.req);await refreshPhotos();say('Fotografía descartada.');}},'secondary'));
@@ -236,7 +249,7 @@ function renderPhotos(){
 async function confirmCommitted(d,id){await persist(recordFieldReceipt(vault.state,'delivery',d.req,id));}
 $('unlockForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const phrase=$('phrase').value;$('phrase').value='';
- vault=await openVault(phrase);await refreshPhotos(vault);$('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');
+ vault=await openVault(phrase);await refreshPhotos(vault);$('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');$('lock').focus();
 });});
 $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const org=$('org').value.trim();if(!isUuid(org))throw Error('Identificador de empresa inválido.');
@@ -251,7 +264,7 @@ $('forget').addEventListener('click',()=>run(async()=>{
  if(!window.confirm('Se eliminarán todos los borradores y fotografías locales, incluso los de envío incierto. Esto NO anula operaciones del servidor. ¿Continuar?'))return;
  await eraseVault(vault,erasePhotosUnderLock);lock();say('Espacio local eliminado de este navegador.');
 }));
-const updateNetwork=()=>{$('network').textContent=navigator.onLine?'Conexión disponible':'Sin conexión';};
+const updateNetwork=()=>{const node=$('network');node.dataset.state=navigator.onLine?'online':'offline';node.textContent=navigator.onLine?'Red disponible':'Sin conexión';};
 addEventListener('online',updateNetwork);addEventListener('offline',updateNetwork);updateNetwork();
 for(const event of ['pointerdown','keydown'])addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
 setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>5*60*1000)lock();},15000);

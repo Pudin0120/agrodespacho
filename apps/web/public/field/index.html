@@ -1,1 +1,44 @@
-<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#174c37"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'"><title>AgroDespacho · Campo</title><link rel="manifest" href="/field/manifest.webmanifest"><link rel="icon" href="/field/icon.svg"><link rel="stylesheet" href="/field/style.css"><script type="module" src="/field/app.js"></script></head><body><header><img src="/field/icon.svg" alt="" width="48" height="48"><div><h1>AgroDespacho</h1><p>Operación de campo</p></div><span id="network" role="status">Verificando conexión</span></header><main><p id="offlineReady" role="status"></p><p id="status" role="status" aria-live="polite"></p><section id="unlock"><h2>Espacio local protegido</h2><p>Usa una frase de al menos 12 caracteres, distinta a tu contraseña del ERP. No se almacenan nombres de receptores, documentos de identidad ni credenciales. El catálogo comercial, los precios pactados, los borradores y las fotografías operativas se cifran localmente.</p><form id="unlockForm"><label>Frase de acceso local<input type="password" id="phrase" minlength="12" maxlength="200" required autocomplete="off"></label><button>Desbloquear o crear espacio</button></form><p>Si pierdes la frase, no se pueden recuperar los borradores locales.</p></section><section id="workspace" hidden><div class="actions"><button id="lock" class="secondary">Bloquear</button><button id="forget" class="danger">Borrar espacio local</button><a href="/">Volver al ERP</a></div><section id="syncCenter" aria-label="Centro de sincronización"></section><h2>Preparar entregas</h2><form id="snapshotForm"><label>Identificador de empresa<input id="org" required autocomplete="off" placeholder="UUID de empresa"></label><button>Actualizar lista desde el servidor</button></form><p id="snapshotInfo"></p><p>La lista es una copia temporal, no una confirmación de disponibilidad. Las entregas deben verificarse y enviarse con conexión.</p><div id="items"></div><h2>Borradores pendientes</h2><div id="drafts"></div><h2>Fotografías de campo</h2><p>Máximo diez imágenes de carga o entrega, comprimidas y cifradas. No captures identificaciones ni información personal innecesaria. El envío requiere conexión y la cuenta original.</p><div id="photoCapture"></div><h2>Fotografías pendientes</h2><div id="photos"></div><div id="commercial"></div></section></main><footer>Captura de cantidades, fotografías operativas y borradores de despacho. La contabilidad, pagos y documentos personales requieren conexión.</footer></body></html>
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#133c30">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>AgroDespacho · NEXUS Campo</title>
+<link rel="manifest" href="/field/manifest.webmanifest">
+<link rel="icon" href="/field/icon.svg">
+<link rel="stylesheet" href="/field/style.css">
+<script type="module" src="/field/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Ir al contenido</a>
+<header class="field-header">
+ <a class="field-brand" href="/" aria-label="Volver a AgroDespacho ERP"><img src="/field/icon.svg" alt="" width="44" height="44"><div><strong>AGRO / NEXUS</strong><span>FIELD OPERATIONS</span></div></a>
+ <span id="network" class="network-pill" role="status">Verificando conexión</span>
+</header>
+<main id="main" tabindex="-1">
+ <div class="field-banner"><p class="eyebrow">NEXUS / CAMPO</p><h1>El campo no se detiene.</h1><p>Prepara entregas, despachos y evidencias en terreno. Conserva los borradores cifrados hasta confirmar las operaciones con el servidor.</p><div class="field-banner-art" aria-hidden="true"></div></div>
+ <p id="offlineReady" class="field-notice" role="status"></p>
+ <p id="status" class="field-notice field-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+ <section id="unlock" class="field-unlock" aria-labelledby="unlock-title"><p class="eyebrow">SEGURIDAD LOCAL</p><h2 id="unlock-title">Tu espacio de campo, protegido.</h2><p>Usa una frase de al menos 12 caracteres, distinta a tu contraseña del ERP. No se almacenan nombres de receptores, documentos de identidad ni credenciales. El catálogo comercial, los precios pactados, los borradores y las fotografías operativas se cifran localmente.</p><form id="unlockForm"><label for="phrase">Frase de acceso local<input type="password" id="phrase" minlength="12" maxlength="200" required autocomplete="off"></label><button>Desbloquear o crear espacio</button></form><p class="muted">Si pierdes la frase, no se pueden recuperar los borradores locales.</p></section>
+ <section id="workspace" hidden aria-label="Espacio de campo">
+  <div class="workspace-top"><div><p class="eyebrow">ESPACIO LOCAL ABIERTO</p><h2>Tu jornada operativa</h2></div><button id="lock" class="secondary" type="button">Bloquear</button></div>
+  <p class="muted">El espacio se bloquea automáticamente tras cinco minutos de inactividad.</p>
+  <section id="syncCenter" aria-label="Centro de sincronización"></section>
+  <section id="field-deliveries" class="field-area" aria-labelledby="deliveries-title"><div class="area-heading"><span class="area-number">01</span><div><p class="eyebrow">ENTREGAS</p><h2 id="deliveries-title">Preparar entregas</h2></div></div><form id="snapshotForm"><label for="org">Identificador de empresa<input id="org" required autocomplete="off" placeholder="UUID de empresa"></label><button>Actualizar lista desde el servidor</button></form><p id="snapshotInfo" class="field-context"></p><p class="muted">La lista es una copia temporal, no una confirmación de disponibilidad. Las entregas deben verificarse y enviarse con conexión.</p><div id="items" class="field-records"></div><h3 class="section-label">Borradores pendientes</h3><div id="drafts" class="field-records"></div></section>
+  <section id="field-dispatches" class="field-area" aria-labelledby="dispatch-title"><div class="area-heading"><span class="area-number">02</span><div><p class="eyebrow">DESPACHOS</p><h2 id="dispatch-title">Planificar mercancía</h2></div></div><div id="commercial"></div></section>
+  <section id="field-evidence" class="field-area" aria-labelledby="evidence-title"><div class="area-heading"><span class="area-number">03</span><div><p class="eyebrow">EVIDENCIAS</p><h2 id="evidence-title">Fotografías de campo</h2></div></div><p>Máximo diez imágenes de carga o entrega, comprimidas y cifradas. No captures identificaciones ni información personal innecesaria. El envío requiere conexión y la cuenta original.</p><div id="photoCapture"></div><h3 class="section-label">Fotografías pendientes</h3><div id="photos" class="field-records"></div></section>
+  <details class="field-settings"><summary>Administrar espacio local</summary><p>El borrado local no anula ninguna operación del servidor. Verifica primero los pendientes.</p><div class="actions"><button id="forget" class="danger" type="button">Borrar espacio local</button><a href="/">Volver al ERP</a></div></details>
+ </section>
+</main>
+<nav id="fieldNav" class="field-nav" hidden aria-label="Navegación de campo">
+ <a href="#syncCenter"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 7v5h-5M4 17v-5h5M5 8a8 8 0 0 1 13-2l2 6M4 12l2 6a8 8 0 0 0 13-2"/></svg><span>Sincronizar</span><small id="navSync" hidden></small></a>
+ <a href="#field-deliveries"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4zM4 9h16M9 4v5M9 15l2 2 4-4"/></svg><span>Entregas</span><small id="navDeliveries" hidden></small></a>
+ <a href="#field-dispatches"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5h12v12H3zM15 9h4l3 4v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Despachos</span><small id="navDispatches" hidden></small></a>
+ <a href="#field-evidence"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h5l2-3h4l2 3h5v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span>Evidencias</span><small id="navPhotos" hidden></small></a>
+</nav>
+<footer>Captura de cantidades, fotografías operativas y borradores de despacho. La contabilidad, pagos y documentos personales requieren conexión.</footer>
+</body>
+</html>
