@@ -69,6 +69,8 @@ jobs:
         run: node --test tests/navigation.test.mjs
       - name: Bounded HTTP request security checks
         run: node --test tests/bounded-body.test.mjs
+      - name: AGRO NEXUS theme and contrast contracts
+        run: node --test tests/nexus-design.test.mjs
       - name: TypeScript validation
         run: npm run typecheck
       - name: Production build

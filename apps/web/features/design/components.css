@@ -1,0 +1,36 @@
+/* Public component contracts for incremental AGRO / NEXUS migration. */
+.nx-panel { min-width:0; padding:clamp(16px,2.3vw,24px); border:1px solid var(--line); background:var(--panel); border-radius:var(--nx-radius-panel); box-shadow:var(--nx-shadow-low),var(--nx-inner-light); overflow-wrap:anywhere }
+.nx-eyebrow { font-size:var(--nx-size-xs); font-weight:700; text-transform:uppercase; letter-spacing:.085em; color:var(--muted) }
+.nx-metric { display:grid; gap:var(--nx-space-2); align-content:start }
+.nx-metric p { margin:0 }
+.nx-metric strong { font-family:var(--nx-font-display); font-size:clamp(1.75rem,3vw,2.75rem); line-height:1.12; letter-spacing:-.04em; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.nx-button { display:inline-flex; justify-content:center; align-items:center; gap:var(--nx-space-2); max-width:100%; overflow-wrap:anywhere }
+.nx-button--secondary { background:var(--surface); border-color:var(--nx-control-edge); color:var(--text) }
+.nx-button--ghost { background:transparent; color:var(--accent) }
+.nx-button--danger { background:color-mix(in srgb,var(--error) 9%,var(--panel)); border-color:var(--error); color:var(--error) }
+.nx-button--secondary:not(:disabled):hover,.nx-button--ghost:not(:disabled):hover { background:var(--accent-soft); color:var(--accent); box-shadow:none }
+.nx-button--danger:not(:disabled):hover { background:color-mix(in srgb,var(--error) 15%,var(--panel)); color:var(--error); box-shadow:none }
+.nx-spinner { flex:none; width:1rem; height:1rem; border:2px solid currentColor; border-inline-end-color:transparent; border-radius:50%; animation:nx-spin 800ms linear infinite }
+@keyframes nx-spin { to { transform:rotate(1turn) } }
+.nx-field { min-width:0; display:grid; gap:var(--nx-space-2) }
+.nx-field label { display:block }
+.nx-required,.nx-field-error { color:var(--error) }
+.nx-field-hint,.nx-field-error { font-size:var(--nx-size-sm); overflow-wrap:anywhere }
+.nx-field-hint { color:var(--muted) }
+.nx-field input[aria-invalid=true] { border-color:var(--error); box-shadow:0 0 0 1px var(--error) }
+.nx-status { --tone:var(--nx-neutral); display:inline-flex; align-items:center; gap:6px; padding:5px 9px; color:var(--tone); border:1px solid color-mix(in srgb,var(--tone) 40%,var(--line)); background:color-mix(in srgb,var(--tone) 8%,var(--panel)); border-radius:999px; font-size:var(--nx-size-xs); font-weight:650; line-height:1.4 }
+.nx-status--success { --tone:var(--ok) }
+.nx-status--warning { --tone:var(--warning) }
+.nx-status--danger { --tone:var(--error) }
+.nx-status--info { --tone:var(--nx-info) }
+.nx-status-dot { width:7px; height:7px; flex:none; background:currentColor; border-radius:50% }
+.nx-progress { height:7px; overflow:hidden; border-radius:999px; background:var(--surface); margin-block-start:18px }
+.nx-progress span { display:block; width:35%; height:100%; border-radius:inherit; background:var(--accent); animation:nx-progress 1.4s var(--nx-ease) infinite alternate }
+@keyframes nx-progress { from { transform:translateX(0) } to { transform:translateX(185%) } }
+.nx-theme-control { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:var(--nx-size-sm); padding-inline:4px; max-width:100% }
+.nx-theme-control svg { flex:none; color:var(--accent) }
+.nx-theme-control select { width:auto; min-width:0; max-width:100%; padding:8px; font-size:var(--nx-size-sm); color:var(--text) }
+@media(max-width:420px) { .nx-theme-control>span { display:none } }
+@media(prefers-reduced-motion:reduce) { .nx-spinner { animation:none; border-style:dotted } .nx-progress span { animation:none; width:100%; opacity:.65 } }
+@media(forced-colors:active) { .nx-button,.nx-panel,.nx-status,.nx-field input { border:1px solid ButtonText } .nx-status-dot { forced-color-adjust:none; background:CanvasText } }
+@media print { .nx-theme-control { display:none!important } .nx-panel { box-shadow:none!important; break-inside:avoid } .nx-progress { display:none } }
