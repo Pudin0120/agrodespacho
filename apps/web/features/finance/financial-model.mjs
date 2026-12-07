@@ -34,3 +34,14 @@ export function journalComparison(debit,credit){
  if(d===null||c===null||d<0n||c<0n)return 'unknown'
  return d===c?'equal':'different'
 }
+
+// Preserve exact decimal strings from the database in the presentation layer.
+export function formatFinancialAmount(value,currency,locale='es-CO'){
+ const cents=decimalCents(value)
+ if(cents===null)return '—'
+ const negative=cents<0n,absolute=negative?-cents:cents
+ const whole=absolute/100n,fraction=String(absolute%100n).padStart(2,'0')
+ const formatter=new Intl.NumberFormat(locale,{style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2})
+ const parts=formatter.formatToParts(negative?(whole===0n?-0:-whole):whole)
+ return parts.map(p=>p.type==='fraction'?fraction:p.value).join('')
+}

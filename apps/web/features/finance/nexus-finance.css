@@ -52,3 +52,20 @@
 @media(max-width:760px){.nx-fin-hero{grid-template-columns:minmax(0,1fr);border-radius:var(--nx-radius-panel)}}
 @media(max-width:500px){.nx-fin-record-icon{width:36px;height:36px}.nx-fin-chart-range{flex-wrap:wrap}.nx-fin-metrics{grid-template-columns:minmax(0,1fr)}}
 @media print{.nx-fin-hero{background:var(--panel);color:var(--text);box-shadow:none}.nx-fin-kicker,.nx-fin-hero-stats strong,.nx-fin-hero p,.nx-fin-hero-stats span,.nx-fin-hero-stats small{color:var(--text)}.nx-fin-art,.nx-fin-steps,.nx-fin-switch,.nx-fin-day-select,.nx-fin-hero-link{display:none}.nx-fin-metric,.nx-fin-account,.nx-fin-voucher{break-inside:avoid}}
+
+.nx-fin-review{display:grid;gap:8px;padding:16px;border:1px solid var(--line);border-inline-start:3px solid var(--nx-gold);border-radius:var(--nx-radius-card);background:var(--nx-field);margin-block:12px}
+.nx-fin-review[data-status=pending],.nx-fin-review[data-status=difference]{border-inline-start-color:var(--warning)}
+.nx-fin-review p{margin:0;color:var(--muted);font-size:var(--nx-size-sm)}
+.nx-fin-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.nx-fin-comparison>section{display:grid;align-content:start;gap:10px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field)}
+.nx-fin-comparison h3{margin:0}
+.nx-fin-comparison-item{display:grid;gap:5px;padding-block:10px;border-bottom:1px solid var(--line);min-width:0;overflow-wrap:anywhere}
+.nx-fin-comparison-item strong{font-variant-numeric:tabular-nums;font-family:var(--nx-font-display)}
+.nx-fin-comparison-item small{font-size:var(--nx-size-xs);color:var(--muted)}
+.nx-fin-finding{display:grid;gap:8px;padding:14px;border:1px solid var(--line);border-inline-start:3px solid var(--warning);border-radius:var(--nx-radius-card);margin-block:10px}
+.nx-fin-finding p{margin:0;color:var(--muted);overflow-wrap:anywhere}
+.nx-fin-document-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.nx-fin-document-card{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field)}
+.nx-fin-document-card h3,.nx-fin-document-card p{margin:0;overflow-wrap:anywhere}
+.nx-fin-document-card>a{display:inline-flex;align-items:center;min-height:44px;color:var(--link);font-weight:700;margin-top:auto}
+@media(max-width:650px){.nx-fin-comparison{grid-template-columns:minmax(0,1fr)}}

@@ -7,3 +7,4 @@ export function forecastRows(days:ForecastDay[],key:ForecastMetric):ForecastRow[
 export function chartSegments(rows:ForecastRow[]):{low:number;high:number;zero:number;points:ChartPoint[];segments:ChartPoint[][]}
 export function decimalCents(value:unknown):bigint|null
 export function journalComparison(debit:unknown,credit:unknown):'equal'|'different'|'unknown'
+export function formatFinancialAmount(value:unknown,currency:string,locale?:string):string

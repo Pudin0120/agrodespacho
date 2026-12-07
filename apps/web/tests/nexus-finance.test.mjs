@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {amountValue,forecastRows,chartSegments,decimalCents,journalComparison} from '../features/finance/financial-model.mjs'
+import {amountValue,forecastRows,chartSegments,decimalCents,journalComparison,formatFinancialAmount} from '../features/finance/financial-model.mjs'
 test('missing monetary data is not converted to zero',()=>{
  for(const v of [null,undefined,'',false,Infinity,'invalid'])assert.equal(amountValue(v),null)
  assert.equal(amountValue('0'),0)
@@ -29,4 +29,19 @@ test('original financial authorization and mutation contracts remain',()=>{
  assert.match(read('ledger/page.tsx'),/action="ledger.post" label="Aprobar y contabilizar" disabled=\{selected.created_by===user.id\}/)
  assert.match(read('liquidity/page.tsx'),/client.rpc\('cash_forecast',\{org,horizon\}\)/)
  assert.match(read('liquidity/page.tsx'),/<LiquidityChart days=\{f.days\}/)
+})
+
+test('exact monetary cards retain cents and distinguish absent values',()=>{
+ assert.equal(formatFinancialAmount(null,'COP'),'—')
+ assert.equal(formatFinancialAmount('1234567890123456.01','USD','en-US'),'$1,234,567,890,123,456.01')
+ assert.equal(formatFinancialAmount('-0.01','USD','en-US'),'-$0.01')
+ assert.equal(formatFinancialAmount('0','USD','en-US'),'$0.00')
+})
+test('financial extension retains independent review and no fiscal emission',()=>{
+ const read=p=>readFileSync(new URL('../app/finance/'+p,import.meta.url),'utf8')
+ assert.match(read('reconciliation/page.tsx'),/g.created_by===user.id\?<p>/)
+ assert.match(read('tax/obligations/page.tsx'),/disabled=\{review.created_by===userId\}/)
+ assert.match(read('ledger/closing/page.tsx'),/action="ledger.close"/)
+ assert.match(read('documents/page.tsx'),/No hay firma, transmisión ni validación externa/)
+ assert.match(read('documents/page.tsx'),/action="document.queue.cancel"/)
 })
