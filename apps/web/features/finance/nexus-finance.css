@@ -1,0 +1,54 @@
+/* AGRO / NEXUS · Financial intelligence. */
+.nx-fin-hero{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:24px;padding:clamp(24px,4vw,50px);border-radius:var(--nx-radius-hero);background:radial-gradient(ellipse at 100% 5%,var(--nx-nav-active),transparent 70%),var(--nx-nav);color:var(--nx-nav-ink);border:1px solid var(--nx-nav-edge);box-shadow:var(--nx-shadow-high)}
+.nx-fin-hero>div{min-width:0}
+.nx-fin-kicker{display:block;font:500 var(--nx-size-xs)/1.5 var(--nx-font-mono);letter-spacing:.06em;color:var(--nx-module-finance);margin-bottom:14px}
+.nx-fin-hero h2{font-size:clamp(2rem,4vw,3.8rem);letter-spacing:-.05em;line-height:1.06;overflow-wrap:anywhere}
+.nx-fin-hero p,.nx-fin-hero small{color:var(--nx-nav-muted)}
+.nx-fin-hero-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:12px;align-self:end}
+.nx-fin-hero-stats>div{min-width:0;display:grid;align-content:start;gap:6px;border-top:1px solid var(--nx-nav-edge);padding-top:12px}
+.nx-fin-hero-stats span,.nx-fin-hero-stats small{font-size:var(--nx-size-xs);color:var(--nx-nav-muted)}
+.nx-fin-hero-stats strong{font:700 clamp(1.4rem,2.8vw,2.4rem)/1.2 var(--nx-font-display);color:var(--nx-module-finance);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.nx-fin-art{position:absolute;z-index:-1;width:min(70%,550px);right:-8%;bottom:-10%;stroke:var(--nx-nav-edge);opacity:.45;pointer-events:none}
+.nx-fin-art circle{fill:var(--nx-module-finance)}
+.nx-fin-hero-link{display:inline-flex;min-height:44px;align-items:center;padding:10px 16px;border-radius:var(--nx-radius-input);background:var(--nx-module-finance);color:var(--nx-nav);font-weight:750;margin-top:8px}
+.nx-fin-hero a:focus-visible{outline-color:var(--nx-module-finance)}
+.nx-fin-steps{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--nx-nav-edge);padding-top:16px}
+.nx-fin-steps>a{display:inline-flex;align-items:center;min-height:44px;padding:8px 12px;border:1px solid var(--nx-nav-edge);border-radius:var(--nx-radius-input);font-size:var(--nx-size-sm);font-weight:650}
+.nx-fin-steps>a[aria-current=page]{background:var(--nx-nav-active);border-color:var(--nx-module-finance);box-shadow:inset 0 -2px var(--nx-module-finance)}
+.nx-fin-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.nx-fin-section-head h3{margin:0}
+.nx-fin-eyebrow{display:block;font:500 var(--nx-size-xs)/1.5 var(--nx-font-mono);letter-spacing:.05em;color:var(--muted)}
+.nx-fin-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin-block:12px}
+.nx-fin-metric{display:flex;flex-direction:column;gap:8px;min-width:0;padding:clamp(14px,2vw,20px);border:1px solid var(--line);border-top:3px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field)}
+.nx-fin-metric[data-tone=primary]{border-top-color:var(--nx-gold)}
+.nx-fin-metric[data-tone=warning]{border-top-color:var(--warning)}
+.nx-fin-metric>span{color:var(--muted);font-size:var(--nx-size-sm)}
+.nx-fin-metric strong{font:700 clamp(1.2rem,2.4vw,1.9rem)/1.2 var(--nx-font-display);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.nx-fin-metric small{font:400 var(--nx-size-xs)/1.5 var(--nx-font-mono);color:var(--muted)}
+.nx-fin-metric p{font-size:var(--nx-size-xs);color:var(--muted);margin:0}
+.nx-fin-record-icon{width:44px;height:44px;display:grid;place-items:center;flex:none;background:var(--nx-nav);color:var(--nx-module-finance);border-radius:var(--nx-radius-input)}
+.nx-fin-account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.nx-fin-account{display:grid;gap:12px;padding:18px;border:1px solid var(--line);border-top:3px solid var(--nx-gold);border-radius:var(--nx-radius-card);background:var(--nx-field);min-width:0}
+.nx-fin-account h3,.nx-fin-account p{margin:0}
+.nx-fin-account .nx-fin-metrics{margin:0}
+.nx-fin-account .nx-fin-metric{border:0;padding:0;background:transparent}
+.nx-fin-voucher,.nx-fin-chart{display:grid;gap:14px;padding:clamp(14px,2.6vw,24px);border:1px solid var(--line);border-radius:var(--nx-radius-panel);background:var(--panel);min-width:0}
+.nx-fin-switch{display:flex;flex-wrap:wrap;gap:6px}
+.nx-fin-switch button{background:var(--nx-field);color:var(--text);border:1px solid var(--nx-control-edge);font-size:var(--nx-size-sm)}
+.nx-fin-switch button[aria-pressed=true]{border-color:var(--nx-gold);background:var(--surface);box-shadow:inset 0 -2px var(--nx-gold)}
+.nx-fin-switch button:not(:disabled):hover{background:var(--surface);color:var(--text)}
+.nx-fin-chart-svg{width:100%;height:auto;overflow:visible;background:var(--nx-field);border:1px solid var(--line);border-radius:var(--nx-radius-card)}
+.nx-fin-chart-line{stroke:var(--nx-gold);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.nx-fin-chart-zero{stroke:var(--muted);stroke-dasharray:4 4;stroke-width:1}
+.nx-fin-point-positive{fill:var(--nx-gold)}
+.nx-fin-point-negative{fill:var(--error)}
+.nx-fin-chart-guide{stroke:var(--focus);stroke-width:1;stroke-dasharray:3 3}
+.nx-fin-chart-range{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:var(--nx-size-xs);overflow-wrap:anywhere}
+.nx-fin-day-select{max-width:320px}
+.nx-fin-chart-selection{background:var(--surface);padding:12px;border-radius:var(--nx-radius-input);margin:0}
+.nx-fin-voucher-link{display:grid;gap:8px;padding:14px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field);margin:10px 0}
+.nx-fin-voucher-link a{color:var(--link);font-weight:700;min-height:44px;display:inline-flex;align-items:center}
+.nx-fin-voucher-link p{margin:0}
+@media(max-width:760px){.nx-fin-hero{grid-template-columns:minmax(0,1fr);border-radius:var(--nx-radius-panel)}}
+@media(max-width:500px){.nx-fin-record-icon{width:36px;height:36px}.nx-fin-chart-range{flex-wrap:wrap}.nx-fin-metrics{grid-template-columns:minmax(0,1fr)}}
+@media print{.nx-fin-hero{background:var(--panel);color:var(--text);box-shadow:none}.nx-fin-kicker,.nx-fin-hero-stats strong,.nx-fin-hero p,.nx-fin-hero-stats span,.nx-fin-hero-stats small{color:var(--text)}.nx-fin-art,.nx-fin-steps,.nx-fin-switch,.nx-fin-day-select,.nx-fin-hero-link{display:none}.nx-fin-metric,.nx-fin-account,.nx-fin-voucher{break-inside:avoid}}

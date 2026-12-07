@@ -1,0 +1,9 @@
+export type ForecastMetric='projected_balance'|'inflow'|'outflow'
+export type ForecastDay={day_value:string;projected_balance:number|string|null;inflow:number|string|null;outflow:number|string|null}
+export type ForecastRow={date:string;value:number|null}
+export type ChartPoint=ForecastRow&{x:number;y:number|null}
+export function amountValue(v:unknown):number|null
+export function forecastRows(days:ForecastDay[],key:ForecastMetric):ForecastRow[]
+export function chartSegments(rows:ForecastRow[]):{low:number;high:number;zero:number;points:ChartPoint[];segments:ChartPoint[][]}
+export function decimalCents(value:unknown):bigint|null
+export function journalComparison(debit:unknown,credit:unknown):'equal'|'different'|'unknown'
