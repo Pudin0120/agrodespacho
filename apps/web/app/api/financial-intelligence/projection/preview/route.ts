@@ -16,8 +16,9 @@ export async function POST(request:Request){
  try{
   const client=await supabase(),{data:{user},error:authError}=await client.auth.getUser()
   if(authError||!user)return respond({error:'UNAUTHENTICATED'},401)
-  const body=await boundedJson(request,524288),{org,period,version,scenario_id,months,events}=body
-  if(Object.keys(body).length!==6||!valid(org)||!valid(period)||!valid(version)||!valid(scenario_id)||typeof months!=='number'||!Number.isSafeInteger(months)||months<1||months>36||!Array.isArray(events)||events.length>2000)return respond({error:'INVALID_SCENARIO'},400)
+  const body=await boundedJson(request,524288),{org:rawOrg,period:rawPeriod,version:rawVersion,scenario_id:rawScenario,months,events}=body
+  if(Object.keys(body).length!==6||!valid(rawOrg)||!valid(rawPeriod)||!valid(rawVersion)||!valid(rawScenario)||typeof months!=='number'||!Number.isSafeInteger(months)||months<1||months>36||!Array.isArray(events)||events.length>2000)return respond({error:'INVALID_SCENARIO'},400)
+  const org=rawOrg.toLowerCase(),period=rawPeriod.toLowerCase(),version=rawVersion.toLowerCase(),scenario_id=rawScenario.toLowerCase()
   const m=await client.from('memberships').select('organization_id').eq('organization_id',org).eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant']).maybeSingle()
   if(m.error)return respond({error:'SOURCE_UNAVAILABLE'},503)
   if(!m.data)return respond({error:'FORBIDDEN'},403)

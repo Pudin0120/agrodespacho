@@ -80,7 +80,7 @@ export function compileProjectedEvent(event){
  case "manual":
   exactObject(p,["lines","cash_flow"]);
   check(Array.isArray(p.lines)&&p.lines.length>=2&&p.lines.length<=36,"INVALID_PROJECTED_LINES");
-  for(const l of p.lines){exactObject(l,["bucket","debit","credit"]);check(Object.hasOwn(taxonomy,l.bucket),"INVALID_PROJECTED_BUCKET");const d=amount(l.debit,true),c=amount(l.credit,true);check((d>0n&&c===0n)||(c>0n&&d===0n),"INVALID_PROJECTED_LINE");add(l.bucket,d,c)}
+  for(const l of p.lines){exactObject(l,["bucket","debit","credit"]);check(typeof l.bucket==='string'&&Object.hasOwn(taxonomy,l.bucket),"INVALID_PROJECTED_BUCKET");const d=amount(l.debit,true),c=amount(l.credit,true);check((d>0n&&c===0n)||(c>0n&&d===0n),"INVALID_PROJECTED_LINE");add(l.bucket,d,c)}
   i=choose(p.cash_flow,["none",...cashCategories]);const movement=lines.filter(l=>l.bucket==="cash").reduce((v,l)=>v+l.debit-l.credit,0n);check((movement===0n)===(i==="none"),"CASH_FLOW_CLASSIFICATION_MISMATCH");if(i!=="none")flow[i]=movement;break;
  default:throw new ProjectionError("UNSUPPORTED_PROJECTED_EVENT");
  }
@@ -88,7 +88,7 @@ export function compileProjectedEvent(event){
  for(const l of lines){check(!seen.has(l.bucket),"DUPLICATE_PROJECTED_BUCKET",l.bucket);seen.add(l.bucket);check(Object.hasOwn(taxonomy,l.bucket)&&((l.debit>0n&&l.credit===0n)||(l.credit>0n&&l.debit===0n)),"INVALID_PROJECTED_LINE");debit+=l.debit;credit+=l.credit;if(l.bucket==="cash")cash+=l.debit-l.credit}
  check(lines.length>=2&&debit>0n&&debit===credit,"PROJECTED_VOUCHER_UNBALANCED");
  check(total(flow,cashCategories)===cash,"CASH_FLOW_CLASSIFICATION_MISMATCH");
- return {id:event.id,business_date:event.business_date,sequence:event.sequence,kind:event.kind,description:event.description.trim(),lines,debit,credit,flow,cash};
+ return {id:event.id.toLowerCase(),business_date:event.business_date,sequence:event.sequence,kind:event.kind,description:event.description.trim(),lines,debit,credit,flow,cash};
 }
 
 function openingFrom(statement,scenario){
@@ -142,5 +142,5 @@ export function runProjectionLedger(statement,scenario){
   months.push({month_start:month,opening_balance_sheet:sheet(begin),balance_sheet:sheet(state),income_statement:projectedIncome(profit),cash_flow:{...serialize(flow),opening_cash:minorToMoney(openingCash),closing_cash:minorToMoney(state.cash),minimum_cash:minorToMoney(minCash),funding_gap:minorToMoney(minCash<0n?-minCash:0n),net_cash_movement:minorToMoney(state.cash-openingCash)},control:{event_count:items.length,total_debit:minorToMoney(debit),total_credit:minorToMoney(credit),simulated_retained_earnings_transfer:minorToMoney(net),violations:[...violations.values()],reconciled:true}});
  }
  check(state.cash-opening.cash===total(totalFlow,cashCategories)&&totalDebits===totalCredits,"PROJECTED_HORIZON_RECONCILIATION_FAILED");
- return {schema_version:1,source:"prospective_simulation_only",organization_id:statement.organization_id,scenario_id:scenario.id,classification_version_id:statement.classification.id,source_period_id:statement.period_id,currency_code:statement.currency_code,start_month:monthIds[0],end_month_exclusive:until,status:operationalIssues?"requires_review":overallMin<0n?"cash_shortfall":"balanced",months,vouchers,summary:{event_count:vouchers.length,opening_balance_sheet:sheet(opening),closing_balance_sheet:sheet(state),total_net_profit:minorToMoney(overallProfit),total_debit:minorToMoney(totalDebits),total_credit:minorToMoney(totalCredits),cash_flow:{...serialize(totalFlow),opening_cash:minorToMoney(opening.cash),closing_cash:minorToMoney(state.cash),minimum_cash:minorToMoney(overallMin),maximum_funding_gap:minorToMoney(overallMin<0n?-overallMin:0n)},operational_issues:operationalIssues,official_ledger_writes:0}};
+ return {schema_version:1,source:"prospective_simulation_only",organization_id:statement.organization_id,scenario_id:scenario.id.toLowerCase(),classification_version_id:statement.classification.id,source_period_id:statement.period_id,currency_code:statement.currency_code,start_month:monthIds[0],end_month_exclusive:until,status:operationalIssues?"requires_review":overallMin<0n?"cash_shortfall":"balanced",months,vouchers,summary:{event_count:vouchers.length,opening_balance_sheet:sheet(opening),closing_balance_sheet:sheet(state),total_net_profit:minorToMoney(overallProfit),total_debit:minorToMoney(totalDebits),total_credit:minorToMoney(totalCredits),cash_flow:{...serialize(totalFlow),opening_cash:minorToMoney(opening.cash),closing_cash:minorToMoney(state.cash),minimum_cash:minorToMoney(overallMin),maximum_funding_gap:minorToMoney(overallMin<0n?-overallMin:0n)},operational_issues:operationalIssues,official_ledger_writes:0}};
 }
