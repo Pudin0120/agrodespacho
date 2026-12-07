@@ -1,0 +1,56 @@
+/* AGRO / NEXUS — finite, composable motion; never delay interactive content. */
+:root{--nx-motion-settle:480ms;--nx-motion-reveal:300ms;--nx-motion-press:100ms;--nx-motion-stagger:35ms}
+.nx-motion-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.nx-motion-control{display:inline-flex;gap:6px;align-items:center;min-width:0;color:var(--muted);font-size:var(--nx-size-sm);padding-inline:4px}
+.nx-motion-control svg{flex:none;color:var(--accent)}
+.nx-motion-control select{width:auto;max-width:100%;min-width:0;padding:8px;font-size:var(--nx-size-sm)}
+.nx-appearance-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.nx-link-feedback{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}
+.nx-link-indicator{width:12px;height:12px;border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%;visibility:hidden}
+.nx-link-feedback[data-pending=true] .nx-link-indicator{visibility:visible;animation:nx-motion-spin 800ms linear infinite}
+.nx-area-tile .nx-link-feedback{position:absolute;right:16px;bottom:18px}
+.nx-area-tile:has(.nx-link-feedback[data-pending=true]){border-color:var(--accent);box-shadow:inset 0 -2px var(--accent)}
+.nx-area-tile .nx-tile-action{padding-inline-end:20px}
+.nx-op-steps>a .nx-link-feedback,.nx-fin-steps>a .nx-link-feedback{margin-inline-start:auto}
+.nx-op-steps>a:has(.nx-link-feedback[data-pending=true]),.nx-fin-steps>a:has(.nx-link-feedback[data-pending=true]){border-color:var(--nx-nav-accent)}
+.nx-home-hero-link,.nx-fin-hero-link{gap:8px}
+.nx-load-stage{display:grid;gap:18px;max-width:960px;margin-inline:auto;width:100%}
+.nx-load-stage .nx-panel h1{margin:0 0 8px}
+.nx-load-stage .nx-panel p{margin:0}
+.nx-load-stage .nx-progress{margin-top:16px}
+.nx-load-silhouette{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.nx-load-silhouette>span{height:100px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--panel);display:grid;align-content:center;gap:12px;padding:16px}
+.nx-load-silhouette>span:first-child{grid-column:1/-1;height:110px}
+.nx-load-silhouette i{display:block;height:10px;background:var(--surface);border-radius:999px;width:65%}
+.nx-load-silhouette i+ i{width:42%}
+.nx-load-silhouette i:last-child{width:85%}
+.nx-route-error{display:grid;gap:14px;max-width:780px;width:100%;margin-inline:auto}
+.nx-route-error h1,.nx-route-error p{margin:0}
+.nx-route-error-mark{width:54px;height:54px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);border-radius:var(--nx-radius-card)}
+.nx-route-error-mark svg{width:30px;height:30px}
+@keyframes nx-motion-spin{to{transform:rotate(1turn)}}
+@keyframes nx-motion-art{from{transform:translateY(8px) scale(.98);opacity:.15}to{transform:translateY(0) scale(1)}}
+@keyframes nx-motion-outline{from{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}to{border-color:var(--line);box-shadow:none}}
+@keyframes nx-motion-ink{from{background-position:100% 0}to{background-position:0 0}}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-motion=reduced]) :is(.nx-orbit,.nx-op-art,.nx-bi-hero-art,.nx-fin-art,.nx-auth-terrain){animation:nx-motion-art var(--nx-motion-settle) var(--nx-ease-enter) both}
+ :root:not([data-motion=reduced]) .nx-command-feedback[data-state=confirmed]{animation:nx-motion-outline var(--nx-motion-settle) var(--nx-ease-enter)}
+ :root:not([data-motion=reduced]) .nx-load-silhouette i{background-image:linear-gradient(90deg,var(--surface) 35%,var(--accent-soft) 50%,var(--surface) 65%);background-size:240% 100%;animation:nx-motion-ink 1.5s linear 2}
+ :root:not([data-motion=reduced]) .nx-load-silhouette>span:nth-child(2) i{animation-delay:80ms}
+ :root:not([data-motion=reduced]) .nx-load-silhouette>span:nth-child(3) i{animation-delay:160ms}
+ :root:not([data-motion=reduced]) :is(.nx-home-hero-link,.nx-fin-hero-link,.nx-area-tabs button,.nx-fin-steps a,.nx-op-steps a,.nx-data-density button,.nx-record-controls button){transition:background-color var(--nx-motion-fast) var(--nx-ease),border-color var(--nx-motion-hover) var(--nx-ease),box-shadow var(--nx-motion-hover) var(--nx-ease)}
+ :root:not([data-motion=reduced]) :is(.nx-area-tile,.nx-home-hero-link,.nx-fin-hero-link):active{transform:translateY(1px);transition-duration:var(--nx-motion-press)}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ :root:not([data-motion=reduced]) :is(.nx-home-hero-link,.nx-fin-hero-link):hover{box-shadow:0 0 0 3px color-mix(in srgb,currentColor 15%,transparent)}
+}
+:root[data-motion=reduced] *, :root[data-motion=reduced] *::before,:root[data-motion=reduced] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+:root[data-motion=reduced] :is(.nx-area-tile,button):active,:root[data-motion=reduced] .nx-area-tile:hover,:root[data-motion=reduced] .nx-area-tile:hover .nx-tile-top>span{transform:none}
+:root[data-motion=reduced] :is(.nx-spinner,.nx-link-indicator){border-style:dotted}
+:root[data-motion=reduced] :is(.nx-progress,.nx-command-progress)>span{width:100%;opacity:.65}
+@media(prefers-reduced-motion:reduce){
+ .nx-link-indicator{animation:none!important;border-style:dotted}
+ button:not(:disabled):active{transform:none}
+}
+@media(max-width:600px){.nx-load-silhouette{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-load-silhouette>span:last-child{grid-column:1/-1}.nx-motion-control>span{display:none}.nx-motion-control select{font-size:var(--nx-size-xs)}}
+@media print{.nx-link-feedback,.nx-motion-control,.nx-load-silhouette{display:none!important}*,*::before,*::after{animation:none!important;transition:none!important}}

@@ -2,9 +2,12 @@
 import {usePathname,useSearchParams} from 'next/navigation'
 import Link from 'next/link'
 import {ThemeControl} from '../design/theme-control'
+import {MotionControl} from '../design/motion-control'
+import type {NexusMotion} from '../design/motion.mjs'
+import {LinkFeedback} from '../design/link-feedback'
 import type {NexusTheme} from '../design/theme'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export function WorkspaceNavigation({initialTheme}:{initialTheme:NexusTheme}){
+export function WorkspaceNavigation({initialTheme,initialMotion}:{initialTheme:NexusTheme;initialMotion:NexusMotion}){
  const path=usePathname(),params=useSearchParams(),org=params.get('org'),safeOrg=org&&uuid.test(org)?org:null
  if(!path||!(/^\/(operations|finance|evidence|analytics|integration|admin|modules)(\/|$)/.test(path)||path==='/'&&safeOrg))return null
  const suffix=safeOrg?'?'+new URLSearchParams({org:safeOrg}):''
@@ -13,5 +16,5 @@ export function WorkspaceNavigation({initialTheme}:{initialTheme:NexusTheme}){
   if(!main)return
   event.preventDefault();if(!main.hasAttribute('tabindex'))main.setAttribute('tabindex','-1');main.focus();main.scrollIntoView({block:'start'})
  }
- return <div className="workspace-topbar"><a className="skip-workspace" href="#main-content" onClick={skip}>Saltar al contenido</a><Link prefetch={false} href={'/modules'+suffix} className="workspace-launcher" aria-current={path==='/modules'?'page':undefined}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Todos los módulos</Link><div className="workspace-topbar-links"><Link prefetch={false} href={'/'+suffix}>Resumen</Link><Link prefetch={false} href="/account">Mi cuenta</Link><ThemeControl initialTheme={initialTheme}/></div></div>
+ return <div className="workspace-topbar"><a className="skip-workspace" href="#main-content" onClick={skip}>Saltar al contenido</a><Link prefetch={false} href={'/modules'+suffix} className="workspace-launcher" aria-current={path==='/modules'?'page':undefined}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Todos los módulos<LinkFeedback/></Link><div className="workspace-topbar-links"><Link prefetch={false} href={'/'+suffix}>Resumen<LinkFeedback/></Link><Link prefetch={false} href="/account">Mi cuenta<LinkFeedback/></Link><div className="nx-appearance-controls"><ThemeControl initialTheme={initialTheme}/><MotionControl initialMotion={initialMotion}/></div></div></div>
 }

@@ -1,2 +1,2 @@
 import {NexusLoading} from '../features/design/primitives'
-export default function Loading(){return <main className="workspace workspace-loading" aria-busy="true"><NexusLoading/></main>}
+export default function Loading(){return <main className="workspace workspace-loading" aria-busy="true"><div className="nx-load-stage"><NexusLoading label="Abriendo espacio de trabajo" detail="Consultando registros y permisos. No se ha confirmado ninguna operación nueva."/><div className="nx-load-silhouette" aria-hidden="true">{Array.from({length:4},(_,i)=><span key={i}><i/><i/><i/></span>)}</div></div></main>}

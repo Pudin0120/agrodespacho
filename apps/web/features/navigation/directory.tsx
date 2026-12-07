@@ -1,6 +1,7 @@
 'use client'
 import {useState,useMemo} from 'react'
 import Link from 'next/link'
+import {LinkFeedback} from '../design/link-feedback'
 import {searchModules,moduleHref,type ModuleGroup} from './modules.mjs'
 import {NexusAreaIcon} from './nexus-area-icon'
 
@@ -23,7 +24,7 @@ export function ModuleDirectory({org,groups}:{org:string;groups:ModuleGroup[]}){
   {visible.map(g=><section className="nx-area-section" data-area={g.id} key={g.id} aria-labelledby={'module-'+g.id}><div className="nx-area-heading"><span className="nx-area-icon"><NexusAreaIcon area={g.id}/></span><div><h2 id={'module-'+g.id}>{g.label}</h2><p className="muted">{g.description}</p></div><span className="nx-area-count">{g.entries.length} accesos</span></div><div className="nx-area-grid">{g.entries.map(e=>{
     const field=e.path.endsWith('.html')
     const contents=<><span className="nx-tile-top"><NexusAreaIcon area={g.id}/><span aria-hidden="true">{field?'↗':'→'}</span></span><strong>{e.label}</strong><span className="nx-tile-description">{e.description}</span><span className="nx-tile-action">{field?'Abrir aplicación de campo':'Abrir módulo'}</span></>
-    return field?<a className="nx-area-tile" key={e.path} href={moduleHref(e.path,org)}>{contents}</a>:<Link prefetch={false} className="nx-area-tile" key={e.path} href={moduleHref(e.path,org)}>{contents}</Link>
+    return field?<a className="nx-area-tile" key={e.path} href={moduleHref(e.path,org)}>{contents}</a>:<Link prefetch={false} className="nx-area-tile" key={e.path} href={moduleHref(e.path,org)}>{contents}<LinkFeedback/></Link>
    })}</div></section>)}
   {!count&&<section className="panel empty-state"><h2>No encontramos coincidencias</h2><p>Prueba otro término o elimina los filtros. Solo se muestran módulos disponibles para tu rol.</p><button type="button" onClick={reset}>Mostrar todos los accesos</button></section>}
  </div>
