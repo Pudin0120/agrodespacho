@@ -2,9 +2,11 @@ import Link from 'next/link'
 import { supabase } from '../lib/supabase'
 import { createProduct, login, logout } from './actions'
 import {modulesForRole,moduleHref} from '../features/navigation/modules.mjs'
+import {AuthShell,AuthNotice} from '../features/account/auth-shell'
+import {LoginForm} from '../features/account/login-form'
 
 export const dynamic='force-dynamic'
-type Params=Promise<{org?:string;error?:string;saved?:string;security?:string;productPage?:string;productQuery?:string;productField?:string}>
+type Params=Promise<{org?:string;error?:string;saved?:string;security?:string;next?:string;productPage?:string;productQuery?:string;productField?:string}>
 const labels:Record<string,string>={owner:'Propietario',admin:'Administrador',commercial:'Comercial',logistics:'Logística',accountant:'Contabilidad',viewer:'Consulta'}
 const errors:Record<string,string>={login:'No fue posible iniciar sesión. Verifica tus credenciales.',login_rate:'Demasiados intentos. Espera antes de volver a ingresar.',login_confirm:'Confirma el correo de tu cuenta antes de iniciar sesión.',login_service:'No se pudo conectar al servicio de autenticación. Comprueba la conexión y la configuración de Supabase; no cambies tu contraseña por este error.',product:'No se pudo guardar el producto. Revisa los datos.',duplicate:'El código SKU ya existe en esta empresa.',permission:'No tienes permiso para registrar productos.'}
 export default async function Home({searchParams}:{searchParams:Params}) {
@@ -12,7 +14,7 @@ export default async function Home({searchParams}:{searchParams:Params}) {
  if(!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) return <main className="auth"><section className="panel"><h1>Configura AgroDespacho</h1><p>Crea apps/web/.env.local con la URL y clave publicable de tu entorno.</p></section></main>
  const client=await supabase()
  const {data:{user}}=await client.auth.getUser()
- if(!user) return <main className="auth"><section className="auth-hero"><span className="brand">AGRODESPACHO / ERP</span><h1>El campo y su negocio, conectados.</h1><p>Comercialización agrícola, logística y gestión empresarial desde un mismo lugar.</p></section><section className="panel login"><small>ACCESO SEGURO</small><h2>Iniciar sesión</h2>{params.error && <p role="alert" className="error">{errors[params.error]||'Inténtalo nuevamente.'}</p>}{params.security&&<p role="status">{params.security==='changed'?'Contraseña actualizada. Inicia sesión de nuevo.':'Sesiones cerradas.'}</p>}<form action={login}><label>Correo electrónico<input name="email" type="email" autoComplete="email" required maxLength={254}/></label><label>Contraseña<input name="password" type="password" autoComplete="current-password" required/></label><button>Ingresar al sistema</button></form><p><Link href="/recover">¿Olvidaste tu contraseña?</Link></p><p className="muted">Acceso habilitado para usuarios autorizados.</p></section></main>
+ if(!user) return <AuthShell eyebrow="IDENTIDAD EMPRESARIAL" title="Iniciar sesión" description="Ingresa con tu cuenta autorizada para acceder a tu espacio de trabajo." back={false}>{params.error&&<AuthNotice tone="danger">{errors[params.error]||'Inténtalo nuevamente.'}</AuthNotice>}{params.security&&<AuthNotice tone="success">{params.security==='changed'?'Contraseña actualizada. Inicia sesión de nuevo.':'Sesiones cerradas.'}</AuthNotice>}{params.next==='/join'&&<AuthNotice>Inicia sesión con el correo al que se emitió tu invitación.</AuthNotice>}<LoginForm action={login} next={params.next==='/join'?'/join':undefined}/><div className="nx-auth-links"><Link href="/recover">¿Olvidaste tu contraseña? <span aria-hidden="true">↗</span></Link><Link href="/join">Tengo una invitación <span aria-hidden="true">↗</span></Link></div><p className="nx-auth-helper">Acceso habilitado para usuarios autorizados. Si no tienes una cuenta, solicita ayuda al administrador de tu empresa.</p></AuthShell>
  const {data:memberships,error:membershipError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true)
  const {data:organizations,error:orgError}=await client.from('organizations').select('id,name,currency_code').order('name')
  const available=(organizations||[]).filter(o=>memberships?.some(m=>m.organization_id===o.id))

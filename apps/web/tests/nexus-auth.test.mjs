@@ -1,0 +1,30 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
+test('authentication preserves server actions and allowlisted invitation return',()=>{
+ const login=read('features/account/login-form.tsx'),actions=read('app/actions.ts')
+ assert.match(login,/form action=\{action\}/)
+ assert.match(login,/useFormStatus/)
+ assert.match(login,/name="email"/)
+ assert.match(login,/name="password"/)
+ assert.match(actions,/signInWithPassword/)
+ assert.match(actions,/field\(data,'next'\)==='\/join'\?'\/join':'\/'/)
+ assert.match(actions,/redirect\(next\)/)
+})
+test('password fields use explicit labels and never persist credentials',()=>{
+ const field=read('features/account/password-field.tsx')
+ assert.match(field,/htmlFor=\{id\}/)
+ assert.match(field,/type="button"/)
+ assert.match(field,/aria-pressed=\{visible\}/)
+ assert.doesNotMatch(field,/localStorage|sessionStorage|document\.cookie/)
+})
+test('access shell covers login, join and recovery without external assets',()=>{
+ for(const route of ['app/page.tsx','app/recover/page.tsx','app/join/page.tsx'])assert.match(read(route),/<AuthShell/)
+ const css=read('features/account/nexus-auth.css')
+ assert.match(css,/max-width:360px/)
+ assert.match(css,/prefers-reduced-motion:reduce/)
+ assert.doesNotMatch(css,/url\(https?:/)
+ assert.match(read('features/account/forms.tsx'),/\/api\/account/)
+ assert.match(read('features/account/mfa-settings.tsx'),/\/api\/account\/mfa/)
+})

@@ -53,5 +53,5 @@ export function RenameForm({org,name}:{org:string;name:string}){return <AdminFor
 export function JoinForm(){
  const router=useRouter(),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
  async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;setBusy(true);setNotice('');try{const r=await acceptInvitation(read(new FormData(e.currentTarget),'token'));if(r.ok){router.replace('/?org='+encodeURIComponent(r.id));router.refresh()}else setNotice(r.message)}catch{setNotice('No se pudo confirmar. Reintenta.')}finally{setBusy(false)}}
- return <form onSubmit={submit}><label>Código privado de invitación<input name="token" type="password" autoComplete="off" required pattern="[0-9a-f]{64}" maxLength={64}/></label><button disabled={busy}>{busy?'Validando…':'Aceptar invitación'}</button>{notice&&<p role="alert">{notice}</p>}</form>
+ return <form onSubmit={submit}><label>Código privado de invitación<input name="token" type="password" autoComplete="off" required pattern="[0-9a-f]{64}" maxLength={64}/></label><button className="nx-auth-submit" disabled={busy} aria-busy={busy}>{busy?'Validando…':'Aceptar invitación'}</button>{notice&&<p role="alert">{notice}</p>}</form>
 }

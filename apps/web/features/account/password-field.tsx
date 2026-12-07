@@ -1,0 +1,6 @@
+'use client'
+import {useState,type InputHTMLAttributes} from 'react'
+export function PasswordField({id,label,hint,required,...props}:Omit<InputHTMLAttributes<HTMLInputElement>,'type'>&{id:string;label:string;hint?:string}){
+ const [visible,setVisible]=useState(false)
+ return <div className="nx-field nx-password-field"><label htmlFor={id}>{label}{required&&<span aria-hidden="true" className="nx-required"> *</span>}</label><div className="nx-password-input"><input {...props} id={id} type={visible?'text':'password'} required={required} aria-describedby={[props['aria-describedby'],hint?id+'-hint':undefined].filter(Boolean).join(' ')||undefined}/><button type="button" className="nx-password-toggle" aria-controls={id} aria-label={visible?'Ocultar contraseña':'Mostrar contraseña'} aria-pressed={visible} onClick={()=>setVisible(v=>!v)}><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" fill="none" strokeWidth="1.7" strokeLinecap="round"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/>{visible&&<path d="M3 3l18 18"/>}</svg></button></div>{hint&&<span className="nx-field-hint" id={id+'-hint'}>{hint}</span>}</div>
+}

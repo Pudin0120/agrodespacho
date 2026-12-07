@@ -6,15 +6,17 @@ const field = (data:FormData,name:string) => String(data.get(name) ?? '').trim()
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export async function login(data:FormData) {
  const email=field(data,'email'), password=String(data.get('password')??'')
- if (!email || !password || email.length>254 || password.length>1024) redirect('/?error=login')
+ const next=field(data,'next')==='/join'?'/join':'/'
+ const failure=(code:string)=>'/?'+new URLSearchParams({error:code,...(next==='/join'?{next}:{})})
+ if (!email || !password || email.length>254 || password.length>1024) redirect(failure('login'))
  let outcome='success'
  try {
   const client=await supabase()
   const {error}=await client.auth.signInWithPassword({email,password})
   if(error) outcome=error.status===429?'login_rate':error.code==='email_not_confirmed'?'login_confirm':(error.status??0)>=500||error.name==='AuthRetryableFetchError'?'login_service':'login'
  } catch {outcome='login_service'}
- if(outcome!=='success') redirect('/?error='+outcome)
- redirect('/')
+ if(outcome!=='success') redirect(failure(outcome))
+ redirect(next)
 }
 export async function logout() {
  const client=await supabase()

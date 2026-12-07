@@ -9,6 +9,7 @@ import './globals.css'
 import './workspace.css'
 import '../features/navigation/nexus-workspace.css'
 import '../features/design/components.css'
+import '../features/account/nexus-auth.css'
 export const metadata: Metadata = {title:'AgroDespacho ERP',description:'Gestión agrocomercial empresarial'}
 export default async function RootLayout({children}:{children:React.ReactNode}) {
  const theme=normalizeTheme((await cookies()).get(NEXUS_THEME_COOKIE)?.value)
