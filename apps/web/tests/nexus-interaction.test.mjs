@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {filterTableRows,scrollState} from '../features/design/interaction-model.mjs'
+import {filterTableRows,scrollState,tableScrollTarget} from '../features/design/interaction-model.mjs'
 const rows=[{id:1,search:'Camión Tunja'},{id:2,search:'Compra Bogotá'},{id:3,search:'PAPA Tunja'}]
 test('search remains bounded to authorized loaded rows',()=>{
  assert.deepEqual(filterTableRows(rows,'camion tunja').map(x=>x.id),[1])
@@ -40,4 +40,22 @@ test('additional report tables preserve original RPC and catalog command control
  assert.match(read('operations/catalog/page.tsx'),/<NexusDataTable label="Catálogo de vehículos" searchable=\{false\}/)
  assert.match(read('operations/catalog/page.tsx'),/<VehicleEditForm key=\{v.revision\}/)
  assert.match(read('operations/catalog/page.tsx'),/action="presentation.status"/)
+})
+
+test('keyboard table navigation clamps to bounds and ignores unrelated keys',()=>{
+ assert.equal(tableScrollTarget('Home',120,100,300),0)
+ assert.equal(tableScrollTarget('End',0,100,300),200)
+ assert.equal(tableScrollTarget('ArrowRight',190,100,300),200)
+ assert.equal(tableScrollTarget('ArrowLeft',5,100,300),0)
+ assert.equal(tableScrollTarget('ArrowDown',0,100,300),null)
+ assert.equal(tableScrollTarget('End',0,NaN,300),null)
+ const source=readFileSync(new URL('../features/design/nexus-data-table.tsx',import.meta.url),'utf8')
+ assert.match(source,/e.target!==e.currentTarget/)
+ assert.match(source,/data-wrap=\{wrap\}/)
+})
+test('view refresh failures do not turn confirmed commands into uncertain retries',()=>{
+ const source=readFileSync(new URL('../lib/mutation-form.tsx',import.meta.url),'utf8')
+ assert.match(source,/pending.current=null;setUncertain\(false\);setNotice\(\{ok:true/)
+ assert.match(source,/try\{router.refresh\(\)\}catch\{setRefreshWarning\(true\)\}/)
+ assert.match(source,/refreshWarning&&notice\?\.ok/)
 })

@@ -53,3 +53,14 @@
 .nx-data-viewport td .operation-form{min-width:0}
 .nx-data-viewport td .operation-form label{white-space:normal}
 .nx-data-viewport td small{display:block}
+
+/* Explicit reading mode; numeric values stay aligned without splitting digits. */
+.nx-data-table[data-wrap=true] .nx-data-viewport :is(th,td):not([data-numeric=true]){white-space:normal;overflow-wrap:anywhere;max-width:clamp(160px,28vw,320px)}
+.nx-data-table[data-wrap=true] .nx-data-viewport td:has(details[open]){max-width:none}
+.nx-data-table[data-wrap=true] .nx-data-viewport td code{white-space:normal;overflow-wrap:anywhere}
+.nx-data-viewport:focus-visible{outline-offset:-3px}
+.nx-command-view-warning{display:grid;gap:10px;padding:14px;border:1px solid var(--warning);border-radius:var(--nx-radius-card)}
+.nx-command-view-warning p{margin:0}
+.nx-command-view-warning button{justify-self:start}
+.nx-data-toolbar>button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+@media print{.nx-data-viewport :is(th,td){white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:none}.nx-data-viewport td code{white-space:normal}.nx-data-viewport tr{break-inside:avoid}.nx-command-view-warning button{display:none}}

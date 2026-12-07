@@ -8,3 +8,9 @@ export function scrollState(scrollLeft,clientWidth,scrollWidth){
  const max=Math.max(0,scrollWidth-clientWidth),position=Math.max(0,Math.min(max,scrollLeft))
  return {overflow:max>2,back:position>2,forward:max-position>2}
 }
+
+export function tableScrollTarget(key,scrollLeft,clientWidth,scrollWidth){
+ if(!['ArrowLeft','ArrowRight','Home','End'].includes(key)||![scrollLeft,clientWidth,scrollWidth].every(Number.isFinite)||clientWidth<0||scrollWidth<0)return null
+ const max=Math.max(0,scrollWidth-clientWidth),left=Math.max(0,Math.min(max,scrollLeft)),step=Math.max(80,Math.round(clientWidth*.6))
+ return key==='Home'?0:key==='End'?max:key==='ArrowLeft'?Math.max(0,left-step):Math.min(max,left+step)
+}

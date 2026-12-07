@@ -78,3 +78,24 @@ button:disabled{opacity:.55;cursor:not-allowed}
 .loading-track span{display:block;width:35%;height:100%;border-radius:inherit;background:var(--nx-brand);animation:workspace-loading 1.4s ease-in-out infinite alternate}
 @keyframes workspace-loading{from{transform:translateX(0)}to{transform:translateX(185%)}}
 @media(prefers-reduced-motion:reduce){.loading-track span{width:100%;opacity:.65}}
+
+/* Refinement: long reference strings and small viewport control sizing. */
+.workspace :is(h2,h3,summary,dd){overflow-wrap:anywhere}
+.workspace :is(pre,textarea){max-width:100%}
+.workspace .table-wrap td:not([data-numeric=true])>p{white-space:normal;overflow-wrap:anywhere}
+.workspace .op-buttons>a[aria-current=page]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent);font-weight:700}
+.workspace .op-record summary:focus-visible{outline-offset:2px}
+.workspace .op-record summary{min-height:32px}
+.workspace-topbar :is(a,select){scroll-margin:6px}
+@media(max-width:600px){
+ .workspace-topbar-links{width:100%;min-width:0;align-items:center}
+ .workspace-topbar-links .nx-appearance-controls{flex:1 1 220px;justify-content:flex-end}
+ .workspace-topbar-links :is(.nx-motion-control,.nx-theme-control){max-width:100%}
+ .workspace :is(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px}
+ .workspace .op-record summary{min-height:44px}
+ .workspace .op-buttons>a{white-space:normal;text-align:center}
+ .workspace .nx-eco-hero{padding:clamp(18px,4vw,28px)}
+ .workspace .nx-eco-metrics>div{min-width:0}
+}
+@media(forced-colors:active){.workspace .op-buttons>a[aria-current=page],.nx-data-toolbar>button[aria-pressed=true]{outline:2px solid Highlight}}
+@media print{.workspace .table-wrap{overflow:visible;max-width:none;border:0}.workspace .table-wrap :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:5px}.workspace .table-wrap td code{white-space:normal}.workspace .panel:has(.table-wrap){break-inside:auto}.workspace .table-wrap thead{display:table-header-group}}
