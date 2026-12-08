@@ -4,6 +4,7 @@ import {useRouter} from 'next/navigation'
 import {MutationForm} from '../../lib/mutation-form'
 import {NexusButton} from '../design/primitives'
 import {scenarioOperation} from './scenario-actions'
+import {OperatingPlanBuilder} from './operating-plan-builder'
 import {allBuckets,eventCatalog,defaultEventPayload,allowedChoices,validateEditorEvents,horizonEnd} from './scenario-editor-model.mjs'
 import type {ProjectionEvent} from './projection-ledger.mjs'
 import type {ScenarioRevision} from './scenario-replay.mjs'
@@ -15,7 +16,7 @@ const str=(v:unknown)=>typeof v==='string'?v:''
 type ManualLine={bucket:string;debit:string;credit:string}
 const readLines=(p:Record<string,unknown>):ManualLine[]=>Array.isArray(p.lines)?p.lines.map(l=>({bucket:str(l?.bucket),debit:str(l?.debit),credit:str(l?.credit)})):[]
 function cloneEvents(e:ProjectionEvent[]){return e.map(v=>({...v,payload:JSON.parse(JSON.stringify(v.payload)) as Record<string,unknown>}))}
-export function ScenarioEditor({org,classificationVersion,openingMonth,revision}:{org:string;classificationVersion:string;openingMonth:string;revision?:ScenarioRevision}){
+export function ScenarioEditor({org,period,classificationVersion,openingMonth,revision}:{org:string;period:string;classificationVersion:string;openingMonth:string;revision?:ScenarioRevision}){
  const router=useRouter()
  const [events,setEvents]=useState<ProjectionEvent[]>(()=>cloneEvents(revision?.events??[])),[months,setMonths]=useState(revision?.months??12),[kind,setKind]=useState('sale'),[selected,setSelected]=useState<string|null>(null),[confirmed,setConfirmed]=useState(false)
  const errors=useMemo(()=>validateEditorEvents(events,openingMonth,months),[events,openingMonth,months])
@@ -40,6 +41,7 @@ export function ScenarioEditor({org,classificationVersion,openingMonth,revision}
  return <MutationForm org={org} action={revision?'fi.scenario.revise':'fi.scenario.create'} execute={scenarioOperation} label={revision?'Guardar nueva revisión':'Guardar escenario'} disabled={confirmed} submitDisabled={errors.length>0} onConfirmed={id=>{setConfirmed(true);router.push('/finance/intelligence/scenarios?'+new URLSearchParams({org,revision:id}))}} build={f=>({...(revision?{scenario_id:revision.scenario_id,expected_revision_id:revision.revision_id}:{classification_version_id:classificationVersion}),title:String(f.get('title')??'').trim(),note:String(f.get('note')??'').trim(),months,events})}>
  <div className="op-grid"><label>Nombre del escenario<input name="title" required minLength={3} maxLength={120} defaultValue={revision?.title??''}/></label><label>Horizonte mensual<select value={months} onChange={e=>setMonths(Number(e.target.value))}>{Array.from({length:36},(_,i)=><option key={i+1} value={i+1}>{i+1} {i===0?'mes':'meses'}</option>)}</select></label></div><p>Desde {openingMonth} hasta {maxDate}. La versión contable permanece fija durante todas las revisiones de este escenario.</p>
  <label>Hipótesis y motivo de la revisión<textarea name="note" required minLength={5} maxLength={500} defaultValue={revision?.note??''}/></label>
+ {!revision&&<OperatingPlanBuilder org={org} period={period} version={classificationVersion} openingMonth={openingMonth} months={months} canApply={events.length===0} onApply={generated=>{if(events.length===0){setEvents(cloneEvents(generated));setSelected(generated[0]?.id??null)}}/>}
  <section aria-label="Movimientos prospectivos"><h3>Movimientos ({events.length}/2000)</h3><div className="op-grid"><label>Tipo de nuevo movimiento<select value={kind} onChange={e=>setKind(e.target.value)}>{Object.entries(eventCatalog).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></label><NexusButton type="button" variant="secondary" disabled={events.length>=2000} onClick={add}>Agregar movimiento</NexusButton></div>
  {events.length>0&&<label>Seleccionar movimiento para editar<select value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Seleccionar</option>{events.map(e=><option key={e.id} value={e.id}>{e.business_date} · {e.sequence} · {eventCatalog[e.kind]?.label??e.kind} · {e.description}</option>)}</select></label>}
  {current&&<div className="panel"><h4>{eventCatalog[current.kind]?.label??current.kind}</h4><div className="op-grid"><label>Fecha<input type="date" value={current.business_date} min={openingMonth} max={maxDate} required onChange={e=>update(current.id,{business_date:e.target.value})}/></label><label>Orden en el día<input type="number" min={1} max={1000000} step={1} value={Number.isFinite(current.sequence)?current.sequence:''} required onChange={e=>update(current.id,{sequence:Number(e.target.value)})}/></label><label>Descripción<input minLength={3} maxLength={250} required value={current.description} onChange={e=>update(current.id,{description:e.target.value})}/></label></div>
