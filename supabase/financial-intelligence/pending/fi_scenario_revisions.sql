@@ -182,8 +182,8 @@ begin
  select * into strict base from public.fi_classification_status where organization_id=org and id=version_id and status='approved';
  select * into strict snap from public.ledger_close_snapshots where organization_id=org and period_id=base.period_id;
  if snap.purchase_clearing_balance<>0 or snap.consignment_clearing_balance<>0
- or not exists(select 1 from public.fi_classification_lines where organization_id=org and version_id=version_id)
- or (select coalesce(sum(cumulative_debit-cumulative_credit),0) from public.fi_classification_lines where organization_id=org and version_id=version_id and bucket='cash')<0
+ or not exists(select 1 from public.fi_classification_lines where organization_id=org and version_id=fi_scenario_command.version_id)
+ or (select coalesce(sum(cumulative_debit-cumulative_credit),0) from public.fi_classification_lines where organization_id=org and version_id=fi_scenario_command.version_id and bucket='cash')<0
  then raise exception 'approved projection baseline blocked' using errcode='22023';end if;
  normalized:=private.fi_validate_scenario_events(p->'events',(snap.month_start+interval '1 month')::date,horizon);
  if act='fi.scenario.create' then
