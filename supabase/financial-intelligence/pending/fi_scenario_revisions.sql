@@ -236,11 +236,11 @@ begin
   select (v->>'lag_days')::integer lag,(v->>'share_bps')::integer share
   from jsonb_array_elements(terms) a(v)
  ),parts as (
-  select lag,trunc(cents*share/10000) whole,mod(cents*share,10000) fraction from shares
+  select lag,div(cents*share,10000) whole,mod(cents*share,10000) fraction from shares
  ),ranked as (
   select lag,whole,row_number() over(order by fraction desc,lag) rank_value,cents-sum(whole) over() residual from parts
  )
- select lag,(whole+case when rank_value<=residual then 1 else 0 end)/100 from ranked order by lag;
+ select lag,(whole+case when rank_value<=residual then 1 else 0 end)*0.01 from ranked order by lag;
 end $$;
 create function private.fi_plan_item(row_id text,label_value text,day_value date,phase integer,kind text,stage text,payload jsonb) returns jsonb
 language sql immutable security invoker set search_path='' as $$
@@ -280,7 +280,7 @@ begin
     amount:=private.fi_event_money(r,'amount',true);
     already:=coalesce((scheduled->>bucket)::numeric,0)+amount;
     select coalesce(sum(case when cl.account_class='asset' then cl.cumulative_debit-cl.cumulative_credit else cl.cumulative_credit-cl.cumulative_debit end),0)
-    into opening_balance from public.fi_classification_lines cl where cl.organization_id=org and cl.version_id=base_id and cl.bucket=bucket;
+    into opening_balance from public.fi_classification_lines cl where cl.organization_id=org and cl.version_id=base_id and cl.bucket=(r->>'bucket');
     if already>opening_balance then raise exception 'opening settlement exceeds approved balance' using errcode='22023';end if;
     scheduled:=scheduled||jsonb_build_object(bucket,already);
     if day_value<stop_day then items:=array_append(items,private.fi_plan_settlement(row_id,label_value,day_value,bucket,amount,'opening_settlement'));end if;
@@ -290,21 +290,21 @@ begin
     category:=private.fi_event_choice(r,'revenue_bucket',array['agricultural_sales','commission_revenue','other_operating_revenue']);
     bucket:='trade_receivables';net:=private.fi_plan_product(r,'unit_price',true);cost:=private.fi_plan_product(r,'unit_cost',false);
     if category<>'agricultural_sales' and cost<>0 then raise exception 'noninventory revenue with inventory cost' using errcode='22023';end if;
-    bps:=private.fi_plan_int(r,'output_tax_bps',0,10000);tax:=round(net*bps/10000,2);terms:=r->'collection_terms';
+    bps:=private.fi_plan_int(r,'output_tax_bps',0,10000);tax:=round(net*bps*0.0001,2);terms:=r->'collection_terms';
     items:=array_append(items,private.fi_plan_item(row_id,label_value,day_value,20,'sale','sale',
      jsonb_build_object('revenue_bucket',category,'payment_bucket',bucket,'net_amount',private.fi_plan_amount(net),'output_tax',private.fi_plan_amount(tax))));
     if cost>0 then items:=array_append(items,private.fi_plan_item(row_id,label_value,day_value,30,'cost_of_sale','cost_of_sale',jsonb_build_object('amount',private.fi_plan_amount(cost))));end if;
    elsif row_kind='purchases' then
     perform private.fi_event_keys(r,array['id','label','date','quantity','unit_cost','recoverable_tax_bps','payable_bucket','payment_terms']);
     bucket:=private.fi_event_choice(r,'payable_bucket',array['trade_payables','producer_payables']);
-    net:=private.fi_plan_product(r,'unit_cost',true);bps:=private.fi_plan_int(r,'recoverable_tax_bps',0,10000);tax:=round(net*bps/10000,2);terms:=r->'payment_terms';
+    net:=private.fi_plan_product(r,'unit_cost',true);bps:=private.fi_plan_int(r,'recoverable_tax_bps',0,10000);tax:=round(net*bps*0.0001,2);terms:=r->'payment_terms';
     items:=array_append(items,private.fi_plan_item(row_id,label_value,day_value,10,'inventory_purchase','purchase',
      jsonb_build_object('payment_bucket',bucket,'net_amount',private.fi_plan_amount(net),'recoverable_tax',private.fi_plan_amount(tax))));
    else
     perform private.fi_event_keys(r,array['id','label','date','amount','expense_bucket','payable_bucket','recoverable_tax_bps','payment_terms']);
     category:=private.fi_event_choice(r,'expense_bucket',array['personnel_expense','administrative_expense','commercial_expense','income_tax_expense','other_expense']);
     bucket:=private.fi_event_choice(r,'payable_bucket',array['trade_payables','transport_payables','tax_payables','other_current_liabilities']);
-    net:=private.fi_event_money(r,'amount',true);bps:=private.fi_plan_int(r,'recoverable_tax_bps',0,10000);tax:=round(net*bps/10000,2);terms:=r->'payment_terms';
+    net:=private.fi_event_money(r,'amount',true);bps:=private.fi_plan_int(r,'recoverable_tax_bps',0,10000);tax:=round(net*bps*0.0001,2);terms:=r->'payment_terms';
     if category='income_tax_expense' and tax<>0 then raise exception 'income tax cannot have recoverable tax' using errcode='22023';end if;
     items:=array_append(items,private.fi_plan_item(row_id,label_value,day_value,25,'expense','expense',
      jsonb_build_object('expense_bucket',category,'payment_bucket',bucket,'net_amount',private.fi_plan_amount(net),'recoverable_tax',private.fi_plan_amount(tax),'cash_flow','operating')));
