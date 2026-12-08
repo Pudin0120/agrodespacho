@@ -6,6 +6,8 @@ import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
 import {RiskPolicyPanel} from '../../../../features/financial-intelligence/risk-policy-panel'
+import {DecisionFrontierPanel} from '../../../../features/financial-intelligence/decision-frontier-panel'
+import {analyzeDecisionFrontier,type FrontierResult} from '../../../../features/financial-intelligence/decision-frontier.mjs'
 import {CommonFacilityPanel} from '../../../../features/financial-intelligence/common-facility-panel'
 import {loadCommonFacility,type CommonFacility} from '../../../../features/financial-intelligence/common-facility.mjs'
 import {parseFacilityParams} from '../../../../features/financial-intelligence/liquidity-facility.mjs'
@@ -52,7 +54,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  try{
   if(query.error)throw Error('registry unavailable')
   if(scenario||revision){if(!scenario||!revision||!uuid.test(scenario)||!uuid.test(revision))throw Error('invalid scope');selected=await replayScenarioRevision(client,org,scenario,revision);if(!selected)throw Error('missing revision')}
-  if(one('mode')==='compare'||one('mode')==='investment'){
+  if(['compare','investment','frontier'].includes(one('mode')??'')){
    comparison=await loadScenarioComparison(client,org,parseRevisionRefs(refs))
   }else if(one('mode')==='stress'){
    if(!selected)throw Error('missing revision')
@@ -72,6 +74,8 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  if(one('mode')==='risk-comparison')try{riskComparison=await loadRiskComparison(client,org,parseRevisionRefs(refs),parseRiskParams(p))}catch(e){riskComparisonError=e instanceof ProjectionError?messages[e.code]??'No se pudo verificar la política común de riesgo. Comprueba los límites y las revisiones.':'No se pudo conciliar la exposición comparada.'}
  let commonFacility:CommonFacility|null=null,commonFacilityError:string|null=null
  if(one('mode')==='common-facility')try{commonFacility=await loadCommonFacility(client,org,parseRevisionRefs(refs),parseFacilityParams(p))}catch(e){commonFacilityError=e instanceof ProjectionError?messages[e.code]??'No se pudo verificar el límite común. Comprueba la reserva, el techo, la tasa y las revisiones.':'No se pudo conciliar el dimensionamiento.'}
+ let frontier:FrontierResult|null=null,frontierError:string|null=null
+ if(one('mode')==='frontier')try{if(!comparison)throw Error('missing comparison');frontier=analyzeDecisionFrontier(comparison,p.getAll('metric'))}catch{frontierError='Selecciona al menos dos criterios distintos y revisiones compatibles.'}
  const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
  // Preserve every requested historical pin, even when its scenario has since
  // advanced or fallen outside the bounded head registry. Only tenant-scoped
@@ -115,6 +119,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
+ <DecisionFrontierPanel comparison={comparison} result={frontier} error={frontierError} params={p}/>
  <CommonFacilityPanel comparison={comparison} result={commonFacility} error={commonFacilityError}/>
  <RiskComparisonPanel comparison={comparison} result={riskComparison} error={riskComparisonError} params={p}/>
  <CashVariancePanel comparison={comparison} result={cashVariance} error={cashVarianceError} params={p}/>
