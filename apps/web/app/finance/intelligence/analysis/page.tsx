@@ -6,6 +6,9 @@ import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
 import {RiskPolicyPanel} from '../../../../features/financial-intelligence/risk-policy-panel'
+import {RiskComparisonPanel} from '../../../../features/financial-intelligence/risk-comparison-panel'
+import {loadRiskComparison,type MultiRiskResult} from '../../../../features/financial-intelligence/risk-comparison.mjs'
+import {parseRiskParams} from '../../../../features/financial-intelligence/risk-policy.mjs'
 import {CashVariancePanel} from '../../../../features/financial-intelligence/cash-variance-panel'
 import {loadCashVariance,parseCashVarianceReserve,type CashVariance} from '../../../../features/financial-intelligence/cash-variance.mjs'
 import {OperatingVariancePanel} from '../../../../features/financial-intelligence/operating-variance-panel'
@@ -62,6 +65,8 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  if(one('mode')==='variance')try{variance=await loadOperatingVariance(client,org,parseRevisionRefs(refs))}catch(e){varianceError=e instanceof ProjectionError&&e.code==='VARIANCE_VERIFIED_SOURCES_REQUIRED'?'Ambas revisiones deben conservar hipótesis operativas verificadas.':e instanceof ProjectionError?messages[e.code]??'No se pudo conciliar la descomposición de dos revisiones.':'No se pudo conciliar la descomposición.'}
  let cashVariance:CashVariance|null=null,cashVarianceError:string|null=null
  if(one('mode')==='cash-variance')try{if(p.getAll('reserve').length!==1)throw Error('duplicate reserve');cashVariance=await loadCashVariance(client,org,parseRevisionRefs(refs),parseCashVarianceReserve(p.get('reserve')))}catch(e){cashVarianceError=e instanceof ProjectionError?messages[e.code]??'No se pudo conciliar la comparación de liquidez. Revisa las revisiones y la reserva.':'No se pudo verificar la reserva o la comparación.'}
+ let riskComparison:MultiRiskResult|null=null,riskComparisonError:string|null=null
+ if(one('mode')==='risk-comparison')try{riskComparison=await loadRiskComparison(client,org,parseRevisionRefs(refs),parseRiskParams(p))}catch(e){riskComparisonError=e instanceof ProjectionError?messages[e.code]??'No se pudo verificar la política común de riesgo. Comprueba los límites y las revisiones.':'No se pudo conciliar la exposición comparada.'}
  const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
  const choices=[...(selected&&!options.some(o=>o.revision_id===selected!.revision.revision_id)?[{scenario_id:selected.revision.scenario_id,revision_id:selected.revision.revision_id,revision:selected.revision.revision,title:selected.revision.title,months:selected.revision.months,classification_version_id:selected.revision.classification_version_id}]:[]),...options]
  const cfmt=(v:string,currency:string)=>formatFinancialAmount(v,currency)
@@ -79,6 +84,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
+ <RiskComparisonPanel comparison={comparison} result={riskComparison} error={riskComparisonError} params={p}/>
  <CashVariancePanel comparison={comparison} result={cashVariance} error={cashVarianceError} params={p}/>
  <OperatingVariancePanel comparison={comparison} result={variance} error={varianceError} params={p}/>
  {selected&&<CashBridgePanel replay={selected} params={p}/>}
