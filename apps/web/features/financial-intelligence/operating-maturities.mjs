@@ -16,7 +16,6 @@ function dateValue(v){
 const daysBetween=(a,b)=>dateValue(b)-dateValue(a)
 function addDays(date,days){const result=new Date((dateValue(date)+days)*dayMs).toISOString().slice(0,10);dateValue(result);return result}
 const direction=b=>b==='trade_receivables'?'collection':'payment'
-const stage=(row,b)=>row.origin==='opening'?'opening_settlement':direction(b)
 const key=r=>[r.source_id,r.due_date,r.bucket,r.stage].join(':')
 const sum=rows=>rows.reduce((n,r)=>n+money(r.amount),0n)
 const asPercent=(n,d)=>d>0n?fmt((n*10000n+d/2n)/d):null

@@ -6,6 +6,7 @@ import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
 import {RiskPolicyPanel} from '../../../../features/financial-intelligence/risk-policy-panel'
+import {OperatingMaturityPanel} from '../../../../features/financial-intelligence/operating-maturity-panel'
 import {StressGridPanel} from '../../../../features/financial-intelligence/stress-grid-panel'
 import {loadStressGrid,parseStressGridParams,type StressGrid} from '../../../../features/financial-intelligence/stress-grid.mjs'
 import {BreakEvenPanel} from '../../../../features/financial-intelligence/break-even-panel'
@@ -68,6 +69,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
+ {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
  {selected&&<StressGridPanel replay={selected} grid={grid} failed={gridError}/>}
  {selected&&<BreakEvenPanel replay={selected} params={p} price={price} priceError={priceError}/>}
  {selected&&<TermLoanPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
