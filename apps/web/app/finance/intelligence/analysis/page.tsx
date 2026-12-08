@@ -6,6 +6,8 @@ import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
 import {RiskPolicyPanel} from '../../../../features/financial-intelligence/risk-policy-panel'
+import {OperatingVariancePanel} from '../../../../features/financial-intelligence/operating-variance-panel'
+import {loadOperatingVariance,type OperatingVariance} from '../../../../features/financial-intelligence/operating-variance.mjs'
 import {CashBridgePanel} from '../../../../features/financial-intelligence/cash-bridge-panel'
 import {SourceEconomicsPanel} from '../../../../features/financial-intelligence/source-economics-panel'
 import {OperatingMaturityPanel} from '../../../../features/financial-intelligence/operating-maturity-panel'
@@ -54,6 +56,8 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  if(one('mode')==='price-threshold'&&selected){try{price=await loadPriceThreshold(client,org,selected.revision.scenario_id,selected.revision.revision_id,parsePriceThresholdParams(p));if(!price)priceError=true}catch{priceError=true}}
  let grid:StressGrid|null=null,gridError=false
  if(one('mode')==='stress-grid'&&selected){try{grid=await loadStressGrid(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseStressGridParams(p));if(!grid)gridError=true}catch{gridError=true}}
+ let variance:OperatingVariance|null=null,varianceError:string|null=null
+ if(one('mode')==='variance')try{variance=await loadOperatingVariance(client,org,parseRevisionRefs(refs))}catch(e){varianceError=e instanceof ProjectionError&&e.code==='VARIANCE_VERIFIED_SOURCES_REQUIRED'?'Ambas revisiones deben conservar hipótesis operativas verificadas.':e instanceof ProjectionError?messages[e.code]??'No se pudo conciliar la descomposición de dos revisiones.':'No se pudo conciliar la descomposición.'}
  const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
  const choices=[...(selected&&!options.some(o=>o.revision_id===selected!.revision.revision_id)?[{scenario_id:selected.revision.scenario_id,revision_id:selected.revision.revision_id,revision:selected.revision.revision,title:selected.revision.title,months:selected.revision.months,classification_version_id:selected.revision.classification_version_id}]:[]),...options]
  const cfmt=(v:string,currency:string)=>formatFinancialAmount(v,currency)
@@ -71,6 +75,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
+ <OperatingVariancePanel comparison={comparison} result={variance} error={varianceError} params={p}/>
  {selected&&<CashBridgePanel replay={selected} params={p}/>}
  {selected&&<SourceEconomicsPanel replay={selected} params={p}/>}
  {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
