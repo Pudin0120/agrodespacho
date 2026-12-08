@@ -176,3 +176,14 @@ test('joint stress refuses duplicate states, labels, invalid mass and malformed 
  const q=new URLSearchParams({minimum_cash:'0'});q.append('state','[1]');q.append('state','not json')
  assert.throws(()=>parseJointStressParams(q),e=>e.code==='INVALID_JOINT_STRESS_STATE')
 })
+
+test('native form vectors and canonical tuples parse identically, mixed formats rejected',()=>{
+ const q=new URLSearchParams({minimum_cash:'995'})
+ for(const s of jointInput.states){
+  q.append('state_label',s.label);q.append('state_weight',String(s.weight_bps))
+  for(const [k,v] of Object.entries(s.stress))q.append('state_'+k,String(v))
+ }
+ assert.deepEqual(parseJointStressParams(q),validateJointStress(jointInput))
+ q.append('state',encodeJointStressState(jointInput.states[0]))
+ assert.throws(()=>parseJointStressParams(q),e=>e.code==='INVALID_JOINT_STRESS')
+})

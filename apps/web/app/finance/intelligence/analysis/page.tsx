@@ -25,6 +25,8 @@ import {loadOperatingVariance,type OperatingVariance} from '../../../../features
 import {CashBridgePanel} from '../../../../features/financial-intelligence/cash-bridge-panel'
 import {SourceEconomicsPanel} from '../../../../features/financial-intelligence/source-economics-panel'
 import {OperatingMaturityPanel} from '../../../../features/financial-intelligence/operating-maturity-panel'
+import {JointStressPanel} from '../../../../features/financial-intelligence/joint-stress-panel'
+import {loadJointStress,parseJointStressParams,type JointStressResult} from '../../../../features/financial-intelligence/joint-stress.mjs'
 import {WeightedGridPanel} from '../../../../features/financial-intelligence/weighted-grid-panel'
 import {loadWeightedGrid,parseWeightedGridParams,type WeightedGrid} from '../../../../features/financial-intelligence/weighted-grid.mjs'
 import {StressGridPanel} from '../../../../features/financial-intelligence/stress-grid-panel'
@@ -88,6 +90,8 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  if(one('mode')==='weighted-grid'&&selected){try{weightedGrid=await loadWeightedGrid(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseWeightedGridParams(p));if(!weightedGrid)weightedGridError=true}catch{weightedGridError=true}}
  let weightedScenarios:WeightedScenarios|null=null,weightedScenariosError:string|null=null
  if(one('mode')==='weighted-scenarios')try{weightedScenarios=await loadWeightedScenarios(client,org,parseWeightedScenarioParams(p))}catch(e){weightedScenariosError=e instanceof ProjectionError?messages[e.code]??'Comprueba los pesos, límites y revisiones seleccionadas.':'No se pudo verificar la distribución de escenarios.'}
+ let jointStress:JointStressResult|null=null,jointStressError=false
+ if(one('mode')==='joint-stress'&&selected){try{jointStress=await loadJointStress(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseJointStressParams(p));if(!jointStress)jointStressError=true}catch{jointStressError=true}}
  const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
  // Preserve every requested historical pin, even when its scenario has since
  // advanced or fallen outside the bounded head registry. Only tenant-scoped
@@ -141,6 +145,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {selected&&<CashBridgePanel replay={selected} params={p}/>}
  {selected&&<SourceEconomicsPanel replay={selected} params={p}/>}
  {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
+ {selected&&<JointStressPanel replay={selected} result={jointStress} failed={jointStressError} params={p}/>}
  {selected&&<WeightedGridPanel replay={selected} result={weightedGrid} failed={weightedGridError} params={p}/>}
  {selected&&<StressGridPanel replay={selected} grid={grid} failed={gridError}/>}
  {selected&&<BreakEvenPanel replay={selected} params={p} price={price} priceError={priceError}/>}

@@ -28,10 +28,21 @@ export function validateJointStress(input){
  return {states,rules}
 }
 export function parseJointStressParams(q){
- const raw=q.getAll('state')
+ const raw=q.getAll('state'),formFields=['state_label','state_weight',...keys.map(k=>'state_'+k)]
+ if(formFields.some(k=>q.has(k))){
+  check(raw.length===0,'INVALID_JOINT_STRESS')
+  const values=formFields.map(k=>q.getAll(k)),count=values[0].length
+  check(count>=2&&count<=9&&values.every(v=>v.length===count),'INVALID_JOINT_STRESS')
+  const states=values[0].map((label,i)=>{
+   const numbers=values.slice(1).map(v=>v[i])
+   check(numbers.every(v=>/^-?\d{1,5}$/.test(v)),'INVALID_JOINT_STRESS_STATE')
+   return {label,weight_bps:Number(numbers[0]),stress:Object.fromEntries(keys.map((k,j)=>[k,Number(numbers[j+1])]))}
+  })
+  return validateJointStress({states,rules:parseRiskParams(q)})
+ }
  check(raw.length>=2&&raw.length<=9,'INVALID_JOINT_STRESS')
  const states=raw.map(v=>{
-  check(v.length<=260,'INVALID_JOINT_STRESS_STATE')
+  check(v.length<=600,'INVALID_JOINT_STRESS_STATE')
   // A JSON tuple avoids ambiguous delimiter escaping in labels.
   let a
   try{a=JSON.parse(v)}catch{throw new ProjectionError('INVALID_JOINT_STRESS_STATE')}
