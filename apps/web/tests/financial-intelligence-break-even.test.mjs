@@ -10,6 +10,7 @@ import {evaluateWeightedGrid,parseWeightedGridParams,validateJointWeights,summar
 import {evaluateJointStress,parseJointStressParams,encodeJointStressState,validateJointStress} from '../features/financial-intelligence/joint-stress.mjs'
 import {zeroStress,isStressDomainError} from '../features/financial-intelligence/operating-sensitivity.mjs'
 import {ProjectionError} from '../features/financial-intelligence/projection-ledger.mjs'
+import {analyzeProbabilityAmbiguity,parseAmbiguityRadius} from '../features/financial-intelligence/probability-ambiguity.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -193,4 +194,51 @@ test('stress error classification never treats an invariant failure as a stochas
  for(const code of ['STRESS_QUANTITY_OUT_OF_RANGE','PLAN_AMOUNT_OVERFLOW','PLAN_NET_ROUNDS_TO_ZERO','OPERATING_PLAN_EVENT_LIMIT','INVALID_PLAN_MONEY'])assert.equal(isStressDomainError(new ProjectionError(code)),true)
  for(const code of ['PROJECTED_EQUATION_MISMATCH','INVALID_LIQUIDITY_VOUCHER','RISK_COVERAGE_MISMATCH','INVALID_OPERATING_PLAN_SCOPE','UNKNOWN_NEW_INTERNAL_ERROR'])assert.equal(isStressDomainError(new ProjectionError(code)),false)
  assert.equal(isStressDomainError(new Error('PLAN_AMOUNT_OVERFLOW')),false)
+})
+
+test('bounded probability redistribution produces exact monetary extrema and witnesses',()=>{
+ const j=evaluateJointStress(statement,fixture().replay,jointInput),r=analyzeProbabilityAmbiguity(j,1000)
+ const p=r.expectations.net_profit
+ assert.equal(p.nominal,'105.76')
+ assert.equal(p.minimum.expected,'104.70')
+ assert.equal(p.maximum.expected,'106.82')
+ assert.deepEqual(p.minimum.weights_bps,[5000,5000])
+ assert.deepEqual(p.maximum.weights_bps,[7000,3000])
+ assert.equal(p.minimum.total_variation_bps,1000)
+ assert.equal(p.minimum.numerator_minor_bps,'104700000')
+ assert.equal(r.events.any_risk_breach.minimum.probability_bps,10000)
+ assert.equal(r.events.net_loss.maximum.probability_bps,0)
+ const zero=analyzeProbabilityAmbiguity(j,0)
+ assert.equal(zero.expectations.net_profit.minimum.expected,p.nominal)
+ assert.equal(zero.expectations.net_profit.maximum.expected,p.nominal)
+ assert.notEqual(zero.analysis_sha256,r.analysis_sha256)
+ const full=analyzeProbabilityAmbiguity(j,10000)
+ assert.equal(full.expectations.net_profit.minimum.expected,'99.40')
+ assert.equal(full.expectations.net_profit.maximum.expected,'110.00')
+})
+test('unknown support can gain or lose mass without imputation',()=>{
+ const {plan}=fixture(),{replay}=fixture({sales:[{...plan.sales[0],quantity:'0.001',unit_price:'100',unit_cost:'0'}]})
+ const j=evaluateJointStress(statement,replay,{rules:{net_margin:'0'},states:[{label:'Base',weight_bps:7000,stress:{...zeroStress}},{label:'Invalid',weight_bps:3000,stress:{...zeroStress,sales_quantity_bps:-9000}}]})
+ const r=analyzeProbabilityAmbiguity(j,1000)
+ assert.equal(r.expectations,null)
+ assert.equal(r.invalid_mass.minimum.probability_bps,2000)
+ assert.equal(r.invalid_mass.maximum.probability_bps,4000)
+ assert.equal(r.events.net_loss.minimum.probability_bps,6000)
+ assert.equal(r.events.net_loss.maximum.probability_bps,10000)
+ assert.equal(r.months[0].expectations,null)
+})
+test('mass transfer greedily crosses several states and agrees with exhaustive local search',()=>{
+ const states=[{label:'Lower',weight_bps:1000,stress:{...zeroStress,sales_price_bps:-1000}},{label:'Base',weight_bps:3000,stress:{...zeroStress}},{label:'Higher',weight_bps:6000,stress:{...zeroStress,sales_price_bps:1000}}]
+ const j=evaluateJointStress(statement,fixture().replay,{rules:{minimum_cash:'0'},states})
+ const r=analyzeProbabilityAmbiguity(j,2000)
+ assert.deepEqual(r.expectations.net_profit.maximum.weights_bps,[0,2000,8000])
+ assert.equal(r.expectations.net_profit.maximum.expected,'126.00')
+ const small=analyzeProbabilityAmbiguity(j,3),values=j.states.map(s=>BigInt(s.result.net_profit.replace('.','')))
+ let min=null,max=null
+ for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++){const c=-a-b;if(Math.abs(a)+Math.abs(b)+Math.abs(c)>6)continue;const n=values[0]*BigInt(1000+a)+values[1]*BigInt(3000+b)+values[2]*BigInt(6000+c);if(min===null||n<min)min=n;if(max===null||n>max)max=n}
+ assert.equal(small.expectations.net_profit.minimum.numerator_minor_bps,String(min))
+ assert.equal(small.expectations.net_profit.maximum.numerator_minor_bps,String(max))
+ const q=new URLSearchParams({ambiguity_bps:'1000'})
+ assert.equal(parseAmbiguityRadius(q),1000)
+ q.append('ambiguity_bps','0');assert.throws(()=>parseAmbiguityRadius(q),e=>e.code==='INVALID_AMBIGUITY_RADIUS')
 })
