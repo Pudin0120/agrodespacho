@@ -90,6 +90,42 @@ assert.equal(page.status,200);assert.match(await page.text(),/Synthetic prospect
   assert.match(deniedText,/Acceso financiero restringido/)
   assert.doesNotMatch(deniedText,/Synthetic classification|Cash CI|Capital CI|FI CI synthetic|Preparar nueva clasificación/)
  }
+// Generate and persist the original assumptions alongside the immutable event list.
+const plan={id:randomUUID(),organization_id:org,classification_version_id:classification.id,months:1,
+ sales:[{id:randomUUID(),label:'Synthetic planned sale',date:current,quantity:'2.500',unit_price:'100.01',unit_cost:'0',revenue_bucket:'agricultural_sales',output_tax_bps:0,collection_terms:[{lag_days:0,share_bps:4000},{lag_days:60,share_bps:6000}]}],
+ purchases:[],expenses:[],opening_settlements:[]}
+const operatingPath='/api/financial-intelligence/projection/operating-plan'
+await jsonResponse(await post(operatingPath,{period:period.id,plan},outsider),403)
+await jsonResponse(await post(operatingPath,{period:period.id,plan},logistics),403)
+const generated=await jsonResponse(await post(operatingPath,{period:period.id,plan},owner),200)
+assert.equal(generated.accruals[0].net_amount,'250.03')
+assert.equal(generated.scheduled_after_horizon[0].amount,'150.02')
+assert.equal(generated.projection.summary.cash_flow.closing_cash,'250.26')
+const source={compiler_version:1,plan}
+const linkedInput={classification_version_id:classification.id,title:'Synthetic operating assumptions',note:'Persist original quantities and maturities',months:plan.months,events:generated.scenario.events,operating_source:source}
+const linked=await command(owner,'fi_scenario_command','fi.scenario.create',linkedInput)
+const linkedPath=route('/api/financial-intelligence/projection/replay',{org,scenario:linked.scenario_id,revision:linked.id})
+const linkedResult=await jsonResponse(await get(linkedPath,accountant),200)
+assert.deepEqual(linkedResult.revision.operating_source,source)
+assert.equal(linkedResult.operating_source.scope,'generated_events_only')
+assert.equal(linkedResult.operating_source.scheduled_after_horizon[0].amount,'150.02')
+assert.equal(linkedResult.operating_source.generated_event_ids.length,generated.scenario.events.length)
+assert.equal(linkedResult.projection.summary.cash_flow.closing_cash,'250.26')
+const linkedPage=await get(route('/finance/intelligence/scenarios',{org,scenario:linked.scenario_id,revision:linked.id}),owner)
+assert.equal(linkedPage.status,200)
+assert.match(await linkedPage.text(),/Hipótesis operativas reproducibles/)
+const linkedRevision={scenario_id:linked.scenario_id,expected_revision_id:linked.id,title:'New operating revision',note:'Keep the original hypotheses',months:plan.months,events:generated.scenario.events}
+const omitted=await owner.client.rpc('fi_scenario_command',{org,req:randomUUID(),act:'fi.scenario.revise',p:linkedRevision})
+assert.equal(omitted.error?.code,'22023')
+const detached=await command(owner,'fi_scenario_command','fi.scenario.revise',{...linkedRevision,operating_source:null})
+const detachedResult=await jsonResponse(await get(route('/api/financial-intelligence/projection/replay',{org,scenario:linked.scenario_id,revision:detached.id}),owner),200)
+assert.equal(detachedResult.operating_source,null)
+assert.equal(detachedResult.projection.summary.cash_flow.closing_cash,'250.26')
+assert.deepEqual(await jsonResponse(await get(linkedPath,owner),200),linkedResult)
+// Direct RPC callers cannot obtain a verified replay by attaching unrelated assumptions.
+const mismatched=await command(owner,'fi_scenario_command','fi.scenario.create',{...linkedInput,title:'Mismatched source fixture',events:[]})
+const rejected=await jsonResponse(await get(route('/api/financial-intelligence/projection/replay',{org,scenario:mismatched.scenario_id,revision:mismatched.id}),owner),503)
+assert.equal(rejected.error,'SCENARIO_REPLAY_UNAVAILABLE')
 const official=ok(await owner.client.from('ledger_vouchers').select('id').eq('organization_id',org),'official ledger')
 assert.deepEqual(official.map(x=>x.id),[voucher.id])
 const visible=ok(await outsider.client.from('fi_scenario_heads').select('scenario_id').eq('organization_id',org),'foreign scenario visibility')
