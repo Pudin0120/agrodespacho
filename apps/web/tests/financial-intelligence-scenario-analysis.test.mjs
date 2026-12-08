@@ -6,6 +6,7 @@ import {compileOperatingPlan} from '../features/financial-intelligence/operating
 import {compareScenarioRevisions,parseRevisionRefs} from '../features/financial-intelligence/scenario-comparison.mjs'
 import {runOperatingSensitivity,applyOperatingStress,zeroStress,parseStressParams} from '../features/financial-intelligence/operating-sensitivity.mjs'
 import {analyzeDecisionFrontier,validateFrontierMetrics} from '../features/financial-intelligence/decision-frontier.mjs'
+import {analyzeConstrainedFrontier} from '../features/financial-intelligence/constrained-frontier.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 function baseline(){
  const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
@@ -92,4 +93,37 @@ test('frontier rejects duplicates, unknown metrics and inconsistent comparisons'
  const c=compareScenarioRevisions(org,[fixture(1).replay,fixture(2).replay])
  c.variants[1].horizon.net_profit.delta='1.00'
  assert.throws(()=>analyzeDecisionFrontier(c,['net_profit','closing_cash']),e=>e.code==='FRONTIER_VALUE_RECONCILIATION_FAILED')
+})
+
+test('constrained frontier recomputes dominance after excluding a more profitable case',()=>{
+ const a=fixture(1),b=fixture(2,'110')
+ const e={id:id(90),business_date:'2026-12-01',sequence:1,kind:'loan_draw',description:'Debt',payload:{debt_bucket:'short_term_debt',amount:'100'}}
+ b.replay.projection=runProjectionLedger(b.statement,{id:b.replay.revision.scenario_id,organization_id:org,classification_version_id:version,months:2,events:[...b.replay.revision.events,e]})
+ const r=analyzeConstrainedFrontier(org,[a.replay,b.replay],['net_profit','closing_cash'],{working_capital:'0',liabilities_to_assets:'0'})
+ assert.deepEqual(r.unconstrained_frontier_revision_ids,[b.replay.revision.revision_id])
+ assert.deepEqual(r.frontier_revision_ids,[a.replay.revision.revision_id])
+ assert.equal(r.variants[0].status,'dominated')
+ assert.equal(r.variants[0].constrained_status,'non_dominated')
+ assert.equal(r.variants[1].constrained_status,'excluded')
+ assert.deepEqual(r.variants[1].breached_rules,['liabilities_to_assets'])
+ assert.equal(r.coverage.admissible,1)
+ assert.equal(r.eligible_pairs.length,0)
+ assert.equal(r.eligible_bounds.net_profit.minimum,'110.00')
+})
+test('unknown risk observations are never treated as feasible, including empty frontier',()=>{
+ const a=fixture(1),b=fixture(2,'110')
+ const r=analyzeConstrainedFrontier(org,[a.replay,b.replay],['net_profit','closing_cash'],{net_margin:'0'})
+ assert.equal(r.coverage.admissible,0)
+ assert.deepEqual(r.frontier_revision_ids,[])
+ assert.equal(r.eligible_bounds.net_profit,null)
+ assert.ok(r.variants.every(v=>v.exclusion_reasons.includes('risk_data_unknown')))
+})
+test('explicit cash deficit excludes a profitable scenario even without selecting funding_gap',()=>{
+ const a=fixture(1),b=fixture(2,'110')
+ const e={id:id(91),business_date:'2026-12-01',sequence:1,kind:'dividend',description:'Large distribution',payload:{amount:'1500'}}
+ b.replay.projection=runProjectionLedger(b.statement,{id:b.replay.revision.scenario_id,organization_id:org,classification_version_id:version,months:2,events:[...b.replay.revision.events,e]})
+ const r=analyzeConstrainedFrontier(org,[a.replay,b.replay],['net_profit','closing_cash'],{minimum_cash:'-1000'})
+ assert.equal(r.variants[1].risk_coverage.status,'pass')
+ assert.ok(r.variants[1].exclusion_reasons.includes('cash_shortfall'))
+ assert.deepEqual(r.frontier_revision_ids,[a.replay.revision.revision_id])
 })
