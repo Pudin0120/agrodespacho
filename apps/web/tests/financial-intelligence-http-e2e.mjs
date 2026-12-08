@@ -76,7 +76,20 @@ assert.deepEqual(first,await jsonResponse(await get(replayPath,owner),200))
 const history=route('/finance/intelligence/scenarios',{org,scenario:saved.scenario_id,revision:saved.id})
 let page=await get(history,owner)
 assert.equal(page.status,200);assert.match(await page.text(),/Synthetic prospective scenario/)
-page=await get(history,outsider);assert.ok([303,307,308].includes(page.status))
+// The App Router can stream an HTTP 200 before a server component redirects.
+ // Use a deterministic denial surface and verify that no tenant data or editor is rendered.
+ for(const a of [outsider,logistics]){
+  page=await get(history,a);assert.equal(page.status,200)
+  const denied=await page.text()
+  assert.match(denied,/Acceso financiero restringido/)
+  assert.doesNotMatch(denied,/Synthetic prospective scenario|Explicit simulation only|FI CI synthetic|Guardar nueva revisión|Preparar nueva revisión|Proyección integrada por mes/)
+  assert.match(page.headers.get('cache-control')??'',/no-store/)
+  const deniedHistory=await get(route('/finance/intelligence',{org,period:period.id,version:classification.id}),a)
+  assert.equal(deniedHistory.status,200)
+  const deniedText=await deniedHistory.text()
+  assert.match(deniedText,/Acceso financiero restringido/)
+  assert.doesNotMatch(deniedText,/Synthetic classification|Cash CI|Capital CI|FI CI synthetic|Preparar nueva clasificación/)
+ }
 const official=ok(await owner.client.from('ledger_vouchers').select('id').eq('organization_id',org),'official ledger')
 assert.deepEqual(official.map(x=>x.id),[voucher.id])
 const visible=ok(await outsider.client.from('fi_scenario_heads').select('scenario_id').eq('organization_id',org),'foreign scenario visibility')

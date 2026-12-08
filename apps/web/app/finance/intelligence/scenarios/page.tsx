@@ -21,7 +21,7 @@ export default async function Scenarios({searchParams}:{searchParams:Promise<{or
  const {data:members,error:membersError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
  if(membersError)return <main className="workspace"><p role="alert">No se pudieron verificar los permisos.</p></main>
  const member=members?.find(m=>m.organization_id===p.org)||(!p.org?members?.[0]:undefined)
- if(!member)redirect('/')
+ if(!member)return <main className="workspace"><section className="panel" aria-label="Acceso financiero restringido"><h1>Acceso financiero restringido</h1><p role="alert">No tienes autorización para consultar esta empresa o módulo.</p><Link href="/">Volver al inicio</Link></section></main>
  const org=member.organization_id,baseHref='/finance/intelligence/scenarios?'+new URLSearchParams({org})
  const href=(query:Record<string,string>)=>baseHref+'&'+new URLSearchParams(query)
  const pageNumber=Number(p.page),pg=Number.isSafeInteger(pageNumber)&&pageNumber>0?Math.min(pageNumber,1000):1,size=25

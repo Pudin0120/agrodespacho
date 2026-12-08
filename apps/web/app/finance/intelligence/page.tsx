@@ -21,7 +21,7 @@ export default async function FinancialIntelligence({searchParams}:{searchParams
  const {data:members,error:membersError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
  if(membersError)return <main className="workspace"><p role="alert">No se pudieron verificar los permisos.</p></main>
  const member=members?.find(m=>m.organization_id===p.org)||(!p.org?members?.[0]:undefined)
- if(!member)redirect('/')
+ if(!member)return <main className="workspace"><section className="panel" aria-label="Acceso financiero restringido"><h1>Acceso financiero restringido</h1><p role="alert">No tienes autorización para consultar esta empresa o módulo.</p><Link href="/">Volver al inicio</Link></section></main>
  const org=member.organization_id
  const [company,periods]=await Promise.all([client.from('organizations').select('name,currency_code').eq('id',org).single(),client.from('ledger_close_snapshots').select('period_id,month_start,currency_code').eq('organization_id',org).order('month_start',{ascending:false}).limit(120)])
  if(company.error||!company.data||periods.error)return <main className="workspace"><p role="alert">No se pudo cargar la fuente contable.</p></main>
