@@ -7,6 +7,8 @@ import {compareScenarioRevisions,parseRevisionRefs} from '../features/financial-
 import {runOperatingSensitivity,applyOperatingStress,zeroStress,parseStressParams} from '../features/financial-intelligence/operating-sensitivity.mjs'
 import {analyzeDecisionFrontier,validateFrontierMetrics} from '../features/financial-intelligence/decision-frontier.mjs'
 import {analyzeConstrainedFrontier} from '../features/financial-intelligence/constrained-frontier.mjs'
+import {analyzeWeightedScenarios,parseWeightedScenarioParams} from '../features/financial-intelligence/weighted-scenarios.mjs'
+import {discreteMoneyDistribution,probabilityBounds} from '../features/financial-intelligence/discrete-distribution.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 function baseline(){
  const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
@@ -126,4 +128,40 @@ test('explicit cash deficit excludes a profitable scenario even without selectin
  assert.equal(r.variants[1].risk_coverage.status,'pass')
  assert.ok(r.variants[1].exclusion_reasons.includes('cash_shortfall'))
  assert.deepEqual(r.frontier_revision_ids,[a.replay.revision.revision_id])
+})
+
+test('weighted scenario distribution preserves path events and unknown risk bounds',()=>{
+ const a=fixture(1),b=fixture(2,'110')
+ const r=analyzeWeightedScenarios(org,[a.replay,b.replay],{weights:[2500,7500],rules:{net_margin:'0',minimum_cash:'0'}})
+ assert.equal(r.distributions.net_profit.expected,'125.00')
+ assert.equal(r.distributions.net_profit.p05,'110.00')
+ assert.equal(r.distributions.net_profit.p50,'130.00')
+ assert.equal(r.events.any_risk_breach.exact_bps,null)
+ assert.equal(r.events.any_risk_breach.upper_bps,10000)
+ assert.equal(r.events.any_risk_breach.lower_bps,0)
+ assert.equal(r.months[0].risk_breach.exact_bps,0)
+ assert.equal(r.months[1].risk_breach.unknown_bps,10000)
+ assert.equal(r.events.cash_shortfall.exact_bps,0)
+})
+test('weighted path breach is counted once even if it persists over months',()=>{
+ const a=fixture(1),b=fixture(2,'110')
+ const r=analyzeWeightedScenarios(org,[a.replay,b.replay],{weights:[4000,6000],rules:{minimum_cash:'1001'}})
+ assert.equal(r.events.any_risk_breach.exact_bps,10000)
+ assert.equal(r.months[0].risk_breach.exact_bps,10000)
+ assert.equal(r.rule_events.minimum_cash.exact_bps,10000)
+ const q=new URLSearchParams({minimum_cash:'0'})
+ for(const f of [a,b])q.append('ref',f.replay.revision.scenario_id+':'+f.replay.revision.revision_id)
+ q.append('weight','4000');q.append('weight','6000')
+ assert.deepEqual(parseWeightedScenarioParams(q).weights,[4000,6000])
+ q.append('weight','0');assert.throws(()=>parseWeightedScenarioParams(q),e=>e.code==='INVALID_SCENARIO_WEIGHTS')
+})
+test('shared distribution handles signed rounding, exact tail mass and zero-weight extremes',()=>{
+ const d=discreteMoneyDistribution([{amount:'-0.01',weight_bps:5000},{amount:'0',weight_bps:5000},{amount:'999',weight_bps:0}])
+ assert.equal(d.expected,'-0.01')
+ assert.equal(d.maximum,'0.00')
+ assert.equal(d.p50,'-0.01')
+ assert.equal(d.lower_tail_mean_5_percent,'-0.01')
+ assert.equal(d.upper_tail_mean_5_percent,'0.00')
+ assert.throws(()=>probabilityBounds(9000,1001),e=>e.code==='INVALID_PROBABILITY_MASS')
+ assert.throws(()=>discreteMoneyDistribution([{amount:'1',weight_bps:9999}]),e=>e.code==='INVALID_PROBABILITY_MASS')
 })
