@@ -6,6 +6,8 @@ import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
 import {RiskPolicyPanel} from '../../../../features/financial-intelligence/risk-policy-panel'
+import {WeightedScenariosPanel} from '../../../../features/financial-intelligence/weighted-scenarios-panel'
+import {loadWeightedScenarios,parseWeightedScenarioParams,type WeightedScenarios} from '../../../../features/financial-intelligence/weighted-scenarios.mjs'
 import {ConstrainedFrontierPanel} from '../../../../features/financial-intelligence/constrained-frontier-panel'
 import {loadConstrainedFrontier,type ConstrainedFrontier} from '../../../../features/financial-intelligence/constrained-frontier.mjs'
 import {DecisionFrontierPanel} from '../../../../features/financial-intelligence/decision-frontier-panel'
@@ -84,6 +86,8 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  if(one('mode')==='constrained-frontier')try{constrained=await loadConstrainedFrontier(client,org,parseRevisionRefs(refs),p.getAll('metric'),parseRiskParams(p))}catch(e){constrainedError=e instanceof ProjectionError?messages[e.code]??'Comprueba las revisiones, los criterios y los límites financieros.':'No se pudo verificar la frontera restringida.'}
  let weightedGrid:WeightedGrid|null=null,weightedGridError=false
  if(one('mode')==='weighted-grid'&&selected){try{weightedGrid=await loadWeightedGrid(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseWeightedGridParams(p));if(!weightedGrid)weightedGridError=true}catch{weightedGridError=true}}
+ let weightedScenarios:WeightedScenarios|null=null,weightedScenariosError:string|null=null
+ if(one('mode')==='weighted-scenarios')try{weightedScenarios=await loadWeightedScenarios(client,org,parseWeightedScenarioParams(p))}catch(e){weightedScenariosError=e instanceof ProjectionError?messages[e.code]??'Comprueba los pesos, límites y revisiones seleccionadas.':'No se pudo verificar la distribución de escenarios.'}
  const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
  // Preserve every requested historical pin, even when its scenario has since
  // advanced or fallen outside the bounded head registry. Only tenant-scoped
@@ -127,6 +131,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
+ <WeightedScenariosPanel comparison={comparison} result={weightedScenarios} error={weightedScenariosError} params={p}/>
  <ConstrainedFrontierPanel comparison={comparison} result={constrained} error={constrainedError} params={p}/>
  <DecisionFrontierPanel comparison={comparison} result={frontier} error={frontierError} params={p}/>
  <CommonFacilityPanel comparison={comparison} result={commonFacility} error={commonFacilityError}/>
