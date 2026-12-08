@@ -7,6 +7,8 @@ import {analyzeBreakEven,parseBreakEvenTarget} from '../features/financial-intel
 import {findPriceThreshold,parsePriceThresholdParams} from '../features/financial-intelligence/price-threshold.mjs'
 import {evaluateStressGrid,parseStressGridParams} from '../features/financial-intelligence/stress-grid.mjs'
 import {evaluateWeightedGrid,parseWeightedGridParams,validateJointWeights,summarizeWeightedGrid} from '../features/financial-intelligence/weighted-grid.mjs'
+import {evaluateJointStress,parseJointStressParams,encodeJointStressState,validateJointStress} from '../features/financial-intelligence/joint-stress.mjs'
+import {zeroStress} from '../features/financial-intelligence/operating-sensitivity.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -138,4 +140,39 @@ test('weight sums, integer bounds, query order and mismatched cells are checked'
  assert.deepEqual(parseWeightedGridParams(q),{grid:gridInput,weights:[0,0,0,0,10000,0,0,0,0]})
  const g=evaluateStressGrid(statement,fixture().replay,gridInput);g.cells.reverse()
  assert.throws(()=>summarizeWeightedGrid(g,parseWeightedGridParams(q).weights),e=>e.code==='WEIGHTED_GRID_CELL_FAILED')
+})
+
+const jointInput={rules:{minimum_cash:'995'},states:[{label:'Base',weight_bps:6000,stress:{...zeroStress}},{label:'Choque conjunto',weight_bps:4000,stress:{...zeroStress,sales_price_bps:-1000,sales_quantity_bps:2000,sales_unit_cost_bps:1000,expense_bps:1000,collection_delay_days:30}}]}
+test('joint six-driver states preserve nonlinear effects and reproducibility',()=>{
+ const {replay,plan}=fixture(),before=JSON.stringify(plan),r=evaluateJointStress(statement,replay,jointInput)
+ assert.equal(r.status,'complete')
+ assert.equal(r.states[1].result.operating_profit,'99.40')
+ assert.equal(r.distributions.net_profit.expected,'105.76')
+ assert.equal(r.states[1].result.closing_cash,'989.00')
+ assert.equal(r.events.any_risk_breach.exact_bps,10000)
+ assert.equal(r.months[0].risk_breach.exact_bps,10000)
+ assert.match(r.assumption_sha256,/^[0-9a-f]{64}$/)
+ assert.equal(evaluateJointStress(statement,replay,jointInput).assumption_sha256,r.assumption_sha256)
+ assert.notEqual(evaluateJointStress(statement,replay,{...jointInput,rules:{minimum_cash:'0'}}).assumption_sha256,r.assumption_sha256)
+ assert.equal(JSON.stringify(plan),before)
+ const q=new URLSearchParams({minimum_cash:'995'})
+ for(const s of jointInput.states)q.append('state',encodeJointStressState(s))
+ assert.deepEqual(parseJointStressParams(q),validateJointStress(jointInput))
+})
+test('invalid driver state retains its entire mass and never renormalizes',()=>{
+ const {plan}=fixture(),{replay}=fixture({sales:[{...plan.sales[0],quantity:'0.001',unit_price:'100',unit_cost:'0'}]})
+ const r=evaluateJointStress(statement,replay,{rules:{net_margin:'0'},states:[{label:'Base',weight_bps:7000,stress:{...zeroStress}},{label:'Invalid',weight_bps:3000,stress:{...zeroStress,sales_quantity_bps:-9000}}]})
+ assert.equal(r.status,'incomplete_probability_mass')
+ assert.equal(r.coverage.invalid_bps,3000)
+ assert.equal(r.distributions,null)
+ assert.equal(r.months[0].distributions,null)
+ assert.equal(r.events.net_loss.lower_bps,7000)
+ assert.equal(r.events.net_loss.upper_bps,10000)
+ assert.equal(r.states[1].error,'STRESS_QUANTITY_OUT_OF_RANGE')
+})
+test('joint stress refuses duplicate states, labels, invalid mass and malformed tuples',()=>{
+ assert.throws(()=>validateJointStress({...jointInput,states:[jointInput.states[0],{...jointInput.states[1],stress:{...zeroStress}}]}),e=>e.code==='DUPLICATE_JOINT_STRESS_STATE')
+ assert.throws(()=>validateJointStress({...jointInput,states:[jointInput.states[0],{...jointInput.states[1],weight_bps:1}]}),e=>e.code==='INVALID_JOINT_STRESS_MASS')
+ const q=new URLSearchParams({minimum_cash:'0'});q.append('state','[1]');q.append('state','not json')
+ assert.throws(()=>parseJointStressParams(q),e=>e.code==='INVALID_JOINT_STRESS_STATE')
 })
