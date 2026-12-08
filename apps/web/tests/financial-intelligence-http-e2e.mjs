@@ -631,6 +631,7 @@ const historicalSelectionPage=await get('/finance/intelligence/analysis?'+histor
 assert.equal(historicalSelectionPage.status,200)
 const historicalSelectionHtml=await historicalSelectionPage.text()
 assert.match(historicalSelectionHtml,/Consultar revisiones históricas de un escenario/)
+assert.ok(!historicalSelectionHtml.includes('No se pudo recuperar parte de la selección histórica.'))
 assert.ok(historicalSelectionHtml.includes('value="'+linked.scenario_id+':'+linked.id+'"'))
 assert.ok(historicalSelectionHtml.includes('value="'+linked.scenario_id+':'+detached.id+'"'))
 assert.ok(historicalSelectionHtml.includes('value="'+alteredScenario.scenario_id+':'+alteredScenario.id+'"'))

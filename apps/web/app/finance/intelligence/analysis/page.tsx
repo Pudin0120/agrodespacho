@@ -42,7 +42,7 @@ import {ProjectionError} from '../../../../features/financial-intelligence/proje
 import '../../../operations/operations.css'
 export const dynamic='force-dynamic'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-type Head={scenario_id:string;revision_id:string;revision:number;title:string;months:number;classification_version_id:string}
+type Head={scenario_id:string;revision_id:string;revision:number;title:string;months:number}
 const messages:Record<string,string>={COMPARISON_SCOPE_MISMATCH:'Selecciona revisiones con la misma base aprobada, moneda y horizonte.',COMPARISON_OPENING_MISMATCH:'Las aperturas no son idénticas.',INVALID_COMPARISON_REFS:'Selecciona entre dos y cinco revisiones distintas.',COMPARISON_REVISION_NOT_FOUND:'No se pudo consultar una revisión seleccionada.',STRESS_MANUAL_EVENTS_UNSUPPORTED:'La sensibilidad automática no puede modificar escenarios con movimientos manuales. Utiliza una revisión compuesta exclusivamente por hipótesis operativas.',STRESS_OPERATING_SOURCE_REQUIRED:'La revisión no conserva una fuente operativa verificada.',INVALID_STRESS_VALUE:'Comprueba los límites de las perturbaciones.'}
 const stressLabels:Record<string,string>={combined:'Impacto combinado',...stressDefinitions}
 export default async function Analysis({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
@@ -55,7 +55,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  const requested=one('org'),member=members.data?.find(x=>x.organization_id===requested)||(!requested&&p.getAll('org').length===0?members.data?.[0]:undefined)
  if(!member)return <main className="workspace"><h1>Acceso financiero restringido</h1><p role="alert">No tienes autorización para consultar esta empresa o módulo.</p></main>
  const org=member.organization_id,href=(query:Record<string,string>={})=>'/finance/intelligence/analysis?'+new URLSearchParams({org,...query}),scenarioHref=(scenario:string,revision:string)=>'/finance/intelligence/scenarios?'+new URLSearchParams({org,scenario,revision})
- const query=await client.from('fi_scenario_heads').select('scenario_id,revision_id,revision,title,months,classification_version_id',{count:'exact'}).eq('organization_id',org).order('created_at',{ascending:false}).order('scenario_id').limit(100)
+ const query=await client.from('fi_scenario_heads').select('scenario_id,revision_id,revision,title,months',{count:'exact'}).eq('organization_id',org).order('created_at',{ascending:false}).order('scenario_id').limit(100)
  const options=(query.data??[]) as Head[]
  let selected:ScenarioReplay|null=null,comparison:ScenarioComparison|null=null,sensitivity:SensitivityResult|null=null,error:string|null=null,input:StressInput={...zeroStress}
  const scenario=one('scenario'),revision=one('revision'),refs=p.getAll('ref').filter(Boolean)
@@ -97,11 +97,11 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  // advanced or fallen outside the bounded head registry. Only tenant-scoped
  // metadata is fetched; a mismatched scenario/revision pair is never added.
  const choicesById=new Map(options.map(o=>[o.revision_id,o]))
- if(selected){const r=selected.revision;choicesById.set(r.revision_id,{scenario_id:r.scenario_id,revision_id:r.revision_id,revision:r.revision,title:r.title,months:r.months,classification_version_id:r.classification_version_id})}
+ if(selected){const r=selected.revision;choicesById.set(r.revision_id,{scenario_id:r.scenario_id,revision_id:r.revision_id,revision:r.revision,title:r.title,months:r.months})}
  let registryWarning=false
  const requestedPins=refs.length<=5?refs.map(v=>v.split(':')).filter(a=>a.length===2&&a.every(s=>uuid.test(s))):[]
  const historyScenario=one('historyScenario')??selected?.revision.scenario_id
- const revisionColumns='id,scenario_id,revision,title,months,classification_version_id'
+ const revisionColumns='id,scenario_id,revision,title,months'
  type HistoricalChoice=Omit<Head,'revision_id'>&{id:string}
  const addChoice=(row:HistoricalChoice)=>{const {id,...rest}=row;choicesById.set(id,{...rest,revision_id:id})}
  if(requestedPins.length){
