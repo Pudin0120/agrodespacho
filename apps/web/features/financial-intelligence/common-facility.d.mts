@@ -1,0 +1,7 @@
+import type {RevisionRef} from './scenario-comparison.mjs'
+import type {ScenarioReplay} from './scenario-replay.mjs'
+import type {FacilityPolicy,FacilityResult,FacilitySizing} from './liquidity-facility.mjs'
+type Summary=FacilityResult['summary']
+export type CommonFacility={schema_version:1;source:'common_revolving_facility_for_exclusive_scenarios';organization_id:string;classification_version_id:string;currency_code:string;start_month:string;end_month_exclusive:string;policy:FacilityPolicy;status:'minimum_verified'|'ceiling_insufficient';common_minimum_limit:string|null;binding_revision_ids:string[];predecessor_witnesses:(NonNullable<FacilitySizing['predecessor']>&{revision_id:string})[];variants:{scenario_id:string;revision_id:string;revision:number;title:string;input_sha256:string;status:FacilitySizing['status'];minimum_limit:string|null;ceiling_summary:Summary;minimum_summary:Summary|null;common_limit_summary:Summary|null;predecessor:FacilitySizing['predecessor']}[];coverage:{scenarios:number;feasible_scenarios:number;insufficient_scenarios:number;worst_ceiling_gap:{revision_id:string;amount:string}};evaluations:number;policies:Record<string,string|number>}
+export function sizeCommonFacility(org:string,replays:ScenarioReplay[],policy:FacilityPolicy):CommonFacility
+export function loadCommonFacility(client:unknown,org:string,refs:RevisionRef[],policy:FacilityPolicy):Promise<CommonFacility>

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {taxonomy} from '../features/financial-intelligence/foundation.mjs'
 import {runProjectionLedger} from '../features/financial-intelligence/projection-ledger.mjs'
 import {simulateLiquidityFacility,sizeLiquidityFacility,validateFacility,parseFacilityParams} from '../features/financial-intelligence/liquidity-facility.mjs'
+import {sizeCommonFacility} from '../features/financial-intelligence/common-facility.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balance=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 balance.cash='100.00';balance.contributed_capital='100.00'
@@ -103,4 +104,45 @@ test('no required facility is a verified zero, not an unknown estimate',()=>{
  assert.equal(r.minimum_limit,'0.00')
  assert.equal(r.predecessor,null)
  assert.equal(r.minimum_result.summary.total_interest,'0.00')
+})
+
+function pinned(n,events){
+ const scenario=id(100+n)
+ return {schema_version:1,revision:{status:'saved_inputs',organization_id:org,scenario_id:scenario,revision_id:id(200+n),revision:1,period_id:period,classification_version_id:version,input_sha256:'a'.repeat(64),months:1,title:'Credit case '+n},projection:runProjectionLedger(statement,{id:scenario,organization_id:org,classification_version_id:version,months:1,events})}
+}
+test('common revolving limit is maximum verified need rather than sum of exclusive cases',()=>{
+ const a=pinned(1,[expense,sale]),b=pinned(2,[expense]),c=pinned(3,[])
+ const r=sizeCommonFacility(org,[a,b,c],policy)
+ assert.equal(r.status,'minimum_verified')
+ assert.equal(r.common_minimum_limit,'72.03')
+ assert.deepEqual(r.binding_revision_ids,[b.revision.revision_id])
+ assert.deepEqual(r.variants.map(v=>v.minimum_limit),['70.00','72.03','0.00'])
+ assert.equal(r.variants[0].common_limit_summary.total_interest,'0.21')
+ assert.equal(r.variants[1].common_limit_summary.closing_cash,'20.00')
+ assert.equal(r.variants[2].common_limit_summary.peak_principal,'0.00')
+ assert.equal(r.predecessor_witnesses[0].credit_limit,'72.02')
+ assert.equal(r.predecessor_witnesses[0].maximum_reserve_gap,'0.01')
+})
+test('one infeasible case blocks a common minimum and reports its residual exposure',()=>{
+ const a=pinned(1,[expense,sale]),b=pinned(2,[expense])
+ const r=sizeCommonFacility(org,[a,b],{...policy,credit_limit:'70'})
+ assert.equal(r.status,'ceiling_insufficient')
+ assert.equal(r.common_minimum_limit,null)
+ assert.equal(r.coverage.feasible_scenarios,1)
+ assert.equal(r.coverage.insufficient_scenarios,1)
+ assert.equal(r.coverage.worst_ceiling_gap.amount,'2.03')
+ assert.deepEqual(r.binding_revision_ids,[])
+ assert.equal(r.variants[0].minimum_limit,'70.00')
+ assert.equal(r.variants[1].common_limit_summary,null)
+})
+test('zero common limit and tied positive binding scenarios retain complete witnesses',()=>{
+ const a=pinned(1,[]),b=pinned(2,[])
+ const z=sizeCommonFacility(org,[a,b],policy)
+ assert.equal(z.common_minimum_limit,'0.00')
+ assert.deepEqual(z.predecessor_witnesses,[])
+ const x=pinned(3,[expense]),y=pinned(4,[expense])
+ const r=sizeCommonFacility(org,[x,y],policy)
+ assert.equal(r.binding_revision_ids.length,2)
+ assert.equal(r.predecessor_witnesses.length,2)
+ assert.throws(()=>sizeCommonFacility(org,[x,x],policy),e=>e.code==='DUPLICATE_COMPARISON_REVISION')
 })
