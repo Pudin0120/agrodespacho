@@ -31,8 +31,14 @@ function pv(flows,bps){
  return {terms,denominator,total:terms.reduce((a,b)=>a+b,0n)}
 }
 function irr(flows){
- if(flows[0]>=0n||!flows.slice(1).some(x=>x>0n))return {status:'undefined',reason:'requires_initial_outlay_and_positive_receipts',lower_bps:null,upper_bps:null,exact_bps:null}
- if(flows.slice(1).some(x=>x<0n))return {status:'undefined',reason:'nonconventional_cash_flows',lower_bps:null,upper_bps:null,exact_bps:null}
+ const nonzero=flows.filter(v=>v!==0n)
+ if(!nonzero.some(v=>v<0n)||!nonzero.some(v=>v>0n))return {status:'undefined',reason:'requires_initial_outlay_and_positive_receipts',lower_bps:null,upper_bps:null,exact_bps:null}
+ const firstPositive=nonzero.findIndex(v=>v>0n)
+ // One negative-to-positive sign change permits a unique root for r>-1.
+ // Leading zeros and multi-month construction costs are allowed. Dividing by
+ // the last negative period's discount factor makes the positive and negative
+ // sides monotone in opposite directions. Never guess among multiple roots.
+ if(firstPositive===0||nonzero.slice(firstPositive).some(v=>v<0n))return {status:'undefined',reason:'nonconventional_cash_flows',lower_bps:null,upper_bps:null,exact_bps:null}
  let lo=-9900,hi=20000
  const f=r=>pv(flows,r).total
  const exact=v=>({status:'exact',reason:null,lower_bps:v,upper_bps:v,exact_bps:v})
@@ -72,7 +78,7 @@ export function evaluateCashInvestment(monthly,input){
  check(discounted===present.total,'INVESTMENT_RECONCILIATION_FAILED')
  const inflows=present.terms.filter(v=>v>0n).reduce((a,b)=>a+b,0n),outflows=-present.terms.filter(v=>v<0n).reduce((a,b)=>a+b,0n)
  const ratio=outflows===0n?null:(()=>{const v=rounded(inflows*10000n,outflows);return String(v/10000n)+'.'+String(v%10000n).padStart(4,'0')})()
- return {schema_version:1,policy,summary:{net_present_value:fmt(rounded(present.total,present.denominator)),npv_sign:present.total===0n?'zero':present.total>0n?'positive':'negative',net_nominal_cash:fmt(nominal),present_inflows:fmt(rounded(inflows,present.denominator)),present_outflows:fmt(rounded(outflows,present.denominator)),benefit_cost_ratio:ratio,nominal_recovery:recovery(flows),discounted_recovery:recovery(present.terms),monthly_irr:irr(flows)},periods:detail,policies:{cash_basis:'incremental_operating_plus_investing_as_classified',financing:'reported_financing_excluded; operating_classified_interest_may_remain',initial_outlay:'explicit_extra_time_zero_cash_only_avoid_double_count',terminal_cash:'explicit_extra_final_month_cash_no_automatic_residual_or_working_capital_release',timing:'initial_time_zero_then_month_end',discount_rate:'effective_monthly_bps_not_annual',rounding:'exact_rational_then_half_away_from_zero_at_display',irr:'conventional_initial_negative_followed_by_nonnegative_flows_only; bracket_in_integer_monthly_bps',recovery:'first_and_sustained_period_boundary_no_interpolation',official_ledger_writes:0}}
+ return {schema_version:1,policy,summary:{net_present_value:fmt(rounded(present.total,present.denominator)),npv_sign:present.total===0n?'zero':present.total>0n?'positive':'negative',net_nominal_cash:fmt(nominal),present_inflows:fmt(rounded(inflows,present.denominator)),present_outflows:fmt(rounded(outflows,present.denominator)),benefit_cost_ratio:ratio,nominal_recovery:recovery(flows),discounted_recovery:recovery(present.terms),monthly_irr:irr(flows)},periods:detail,policies:{cash_basis:'incremental_operating_plus_investing_as_classified',financing:'reported_financing_excluded; operating_classified_interest_may_remain',initial_outlay:'explicit_extra_time_zero_cash_only_avoid_double_count',terminal_cash:'explicit_extra_final_month_cash_no_automatic_residual_or_working_capital_release',timing:'initial_time_zero_then_month_end',discount_rate:'effective_monthly_bps_not_annual',rounding:'exact_rational_then_half_away_from_zero_at_display',irr:'single_negative_to_positive_sign_change_ignoring_zeros; bracket_in_integer_monthly_bps',recovery:'first_and_sustained_period_boundary_no_interpolation',official_ledger_writes:0}}
 }
 export function evaluateScenarioInvestment(comparison,input){
  check(comparison?.source==='pinned_scenario_comparison'&&comparison.policies?.official_ledger_writes===0&&comparison.variants?.length===2,'INVESTMENT_TWO_REVISIONS_REQUIRED')

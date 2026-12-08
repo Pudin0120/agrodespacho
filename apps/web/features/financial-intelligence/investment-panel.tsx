@@ -5,7 +5,7 @@ import {formatFinancialAmount} from '../finance/financial-model.mjs'
 import {evaluateScenarioInvestment,parseInvestmentParams,type ScenarioInvestment,type InvestmentOptions} from './investment-analysis.mjs'
 import type {ScenarioComparison} from './scenario-comparison.mjs'
 const defaults:InvestmentOptions={initial_outlay:'0.00',terminal_cash:'0.00',monthly_discount_bps:0}
-const reasons:Record<string,string>={requires_initial_outlay_and_positive_receipts:'Se requiere salida inicial y cobros posteriores positivos.',nonconventional_cash_flows:'Hay salidas posteriores: no se estima una TIR convencional.',root_outside_monthly_rate_bounds:'La raíz queda fuera del intervalo de tasas mensual admitido.'}
+const reasons:Record<string,string>={requires_initial_outlay_and_positive_receipts:'Se requieren salidas y cobros positivos posteriores.',nonconventional_cash_flows:'El flujo no tiene un único cambio de signo de negativo a positivo: no se estima una TIR convencional.',root_outside_monthly_rate_bounds:'La raíz queda fuera del intervalo de tasas mensual admitido.'}
 export function InvestmentPanel({comparison,params}:{comparison:ScenarioComparison;params:URLSearchParams}){
  if(comparison.variants.length!==2)return <section className="panel"><h2>Evaluación incremental de inversión</h2><p>Selecciona exactamente una referencia y una alternativa para valorar el flujo diferencial.</p></section>
  const [reference,alternative]=comparison.variants,refs=[reference,alternative].map(v=>v.scenario_id+':'+v.revision_id)

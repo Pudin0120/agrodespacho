@@ -56,3 +56,11 @@ test('pinned comparison excludes financing and rejects forged delta',()=>{
  c.variants[1].months[0].metrics.operating_cash_flow.delta='111'
  assert.throws(()=>evaluateScenarioInvestment(c,input),e=>e.code==='INVESTMENT_RECONCILIATION_FAILED')
 })
+
+test('conventional staged investment supports leading zero and multiple negative periods',()=>{
+ const r=evaluateCashInvestment([row('2027-01-01','0','-100'),row('2027-02-01','0','-100'),row('2027-03-01','231')],{initial_outlay:'0',terminal_cash:'0',monthly_discount_bps:1000})
+ assert.equal(r.summary.monthly_irr.exact_bps,1000)
+ assert.equal(r.summary.net_present_value,'0.00')
+ const reversed=evaluateCashInvestment([row('2027-01-01','100'),row('2027-02-01','0','-110')],{initial_outlay:'0',terminal_cash:'0',monthly_discount_bps:1000})
+ assert.equal(reversed.summary.monthly_irr.reason,'nonconventional_cash_flows')
+})
