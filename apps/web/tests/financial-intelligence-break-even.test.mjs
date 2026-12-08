@@ -5,6 +5,7 @@ import {runProjectionLedger} from '../features/financial-intelligence/projection
 import {compileOperatingPlan} from '../features/financial-intelligence/operating-plan.mjs'
 import {analyzeBreakEven,parseBreakEvenTarget} from '../features/financial-intelligence/break-even.mjs'
 import {findPriceThreshold,parsePriceThresholdParams} from '../features/financial-intelligence/price-threshold.mjs'
+import {evaluateStressGrid,parseStressGridParams} from '../features/financial-intelligence/stress-grid.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -67,4 +68,38 @@ test('price domain handles rounding plateaus and lower bound',()=>{
  const q=new URLSearchParams({target_profit:'0'})
  assert.deepEqual(parsePriceThresholdParams(q),{target_profit:'0.00'})
  q.append('target_profit','1');assert.throws(()=>parsePriceThresholdParams(q),e=>e.code==='INVALID_PRICE_THRESHOLD_INPUT')
+})
+
+const gridInput={price_down_bps:-1000,price_up_bps:1000,quantity_down_bps:-2000,quantity_up_bps:2000}
+test('price and quantity grid fully recompiles nine cases with nonlinear joint effects',()=>{
+ const {replay,plan}=fixture(),before=JSON.stringify(plan),r=evaluateStressGrid(statement,replay,gridInput)
+ assert.equal(r.cells.length,9)
+ assert.equal(r.summary.calculated_cells,9)
+ assert.equal(r.cells[4].result.operating_profit,'110.00')
+ assert.equal(r.cells[0].result.operating_revenue,'144.00')
+ assert.equal(r.cells[0].result.operating_profit,'70.00')
+ assert.equal(r.cells[0].delta.operating_profit,'-40.00')
+ assert.equal(r.cells[8].result.operating_profit,'158.00')
+ assert.equal(r.summary.worst_operating_profit.value,'70.00')
+ assert.equal(r.cells[8].result.closing_cash,'990.00')
+ assert.equal(JSON.stringify(plan),before)
+})
+test('grid does not hide inventory shortages or invalid rounded quantities',()=>{
+ const {plan}=fixture()
+ const large=fixture({sales:[{...plan.sales[0],quantity:'10',unit_cost:'40'}]})
+ const r=evaluateStressGrid(statement,large.replay,{...gridInput,quantity_up_bps:10000})
+ assert.ok(r.summary.operational_issue_cells>0)
+ const tiny=fixture({sales:[{...plan.sales[0],quantity:'0.001',unit_price:'100',unit_cost:'0'}]})
+ const t=evaluateStressGrid(statement,tiny.replay,{...gridInput,quantity_down_bps:-9000})
+ assert.equal(t.summary.invalid_cells,3)
+ assert.equal(t.cells[0].error,'STRESS_QUANTITY_OUT_OF_RANGE')
+ assert.equal(t.cells[0].result,null)
+ assert.equal(t.summary.calculated_cells,6)
+})
+test('grid rejects duplicate parameters, zero shocks, or missing sales',()=>{
+ const q=new URLSearchParams(Object.entries(gridInput).map(([k,v])=>[k,String(v)]))
+ assert.deepEqual(parseStressGridParams(q),gridInput)
+ q.append('price_down_bps','0');assert.throws(()=>parseStressGridParams(q),e=>e.code==='INVALID_STRESS_GRID_VALUE')
+ const {replay}=fixture({sales:[]})
+ assert.throws(()=>evaluateStressGrid(statement,replay,gridInput),e=>e.code==='STRESS_GRID_SALES_REQUIRED')
 })
