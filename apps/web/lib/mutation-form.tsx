@@ -30,7 +30,7 @@ export function MutationForm({org,action,build,children,label,disabled=false,sub
  }
  function invalidCount(form:HTMLFormElement){return form.querySelectorAll('input:invalid,select:invalid,textarea:invalid').length}
  function submit(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();if(locked.current||disabled||submitDisabled||uncertain)return
+  e.preventDefault();if(locked.current||disabled||uncertain||submitDisabled)return
   setInvalid(0);setCopyStatus('')
   try{const payload=JSON.parse(JSON.stringify(build(new FormData(e.currentTarget)))) as Payload,key=crypto.randomUUID();pending.current={key,payload,org,action};setReceipt({key,org});void send()}
   catch{setNotice({ok:false,text:'No se pudo preparar la solicitud. Revisa los datos.'});setReceipt(null)}
