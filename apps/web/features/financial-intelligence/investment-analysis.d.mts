@@ -1,0 +1,9 @@
+import type {ScenarioComparison,RevisionRef} from './scenario-comparison.mjs'
+export type InvestmentOptions={initial_outlay:string;terminal_cash:string;monthly_discount_bps:number}
+export type Recovery={first_period:number|null;sustained_period:number|null}
+export type InvestmentResult={schema_version:1;policy:InvestmentOptions;summary:{net_present_value:string;npv_sign:'positive'|'zero'|'negative';net_nominal_cash:string;present_inflows:string;present_outflows:string;benefit_cost_ratio:string|null;nominal_recovery:Recovery;discounted_recovery:Recovery;monthly_irr:{status:'exact'|'bracketed'|'undefined'|'outside_supported_range';reason:string|null;lower_bps:number|null;upper_bps:number|null;exact_bps:number|null}};periods:{period:number;month_start:string|null;operating:string;investing:string;excluded_financing:string;terminal_cash:string;cash_flow:string;discounted_cash_flow:string;cumulative_cash_flow:string;cumulative_discounted_cash_flow:string}[];policies:Record<string,string|number>}
+export type ScenarioInvestment=InvestmentResult&{source:'pinned_incremental_investment_analysis';organization_id:string;classification_version_id:string;currency_code:string;start_month:string;end_month_exclusive:string;reference:{scenario_id:string;revision_id:string;title:string;input_sha256:string};alternative:{scenario_id:string;revision_id:string;title:string;input_sha256:string}}
+export function parseInvestmentParams(q:URLSearchParams):InvestmentOptions
+export function evaluateCashInvestment(monthly:{month_start:string;operating:string;investing:string;excluded_financing:string}[],input:InvestmentOptions):InvestmentResult
+export function evaluateScenarioInvestment(comparison:ScenarioComparison,input:InvestmentOptions):ScenarioInvestment
+export function loadScenarioInvestment(client:unknown,org:string,refs:RevisionRef[],input:InvestmentOptions):Promise<ScenarioInvestment>
