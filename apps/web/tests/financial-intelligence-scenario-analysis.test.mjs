@@ -5,6 +5,7 @@ import {runProjectionLedger} from '../features/financial-intelligence/projection
 import {compileOperatingPlan} from '../features/financial-intelligence/operating-plan.mjs'
 import {compareScenarioRevisions,parseRevisionRefs} from '../features/financial-intelligence/scenario-comparison.mjs'
 import {runOperatingSensitivity,applyOperatingStress,zeroStress,parseStressParams} from '../features/financial-intelligence/operating-sensitivity.mjs'
+import {analyzeDecisionFrontier,validateFrontierMetrics} from '../features/financial-intelligence/decision-frontier.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 function baseline(){
  const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
@@ -62,4 +63,33 @@ test('manual events may not silently disappear during sensitivity analysis',()=>
  const {statement,replay}=fixture(1)
  const r={...replay,revision:{...replay.revision,events:[...replay.revision.events,{id:id(99),business_date:'2026-12-01',sequence:1,kind:'capital_contribution',description:'Funding',payload:{amount:'1.00'}}]}}
  assert.throws(()=>runOperatingSensitivity(statement,r,zeroStress),e=>e.code==='STRESS_MANUAL_EVENTS_UNSUPPORTED')
+})
+
+test('frontier identifies dominance, ties and metric-wise bounds without scoring',()=>{
+ const a=fixture(1),b=fixture(2,'110'),c=fixture(3,'110')
+ const comparison=compareScenarioRevisions(org,[a.replay,b.replay,c.replay])
+ const r=analyzeDecisionFrontier(comparison,['net_profit','closing_cash','funding_gap'])
+ assert.deepEqual(r.frontier_revision_ids,[b.replay.revision.revision_id,c.replay.revision.revision_id])
+ assert.equal(r.variants[0].status,'dominated')
+ assert.equal(r.variants[0].metrics.net_profit.shortfall_from_best,'20.00')
+ assert.equal(r.bounds.net_profit.range,'20.00')
+ assert.deepEqual(r.variants[1].equal_to,[c.replay.revision.revision_id])
+ assert.equal(r.pairs[2].relation,'equal')
+})
+test('debt and liquidity tradeoffs remain non-dominated, no aggregate rank',()=>{
+ const a=fixture(1),b=fixture(2)
+ const event={id:id(99),business_date:'2026-12-01',sequence:1,kind:'loan_draw',description:'Extra loan',payload:{debt_bucket:'long_term_debt',amount:'100'}}
+ b.replay.projection=runProjectionLedger(b.statement,{id:b.replay.revision.scenario_id,organization_id:org,classification_version_id:version,months:2,events:[...b.replay.revision.events,event]})
+ const r=analyzeDecisionFrontier(compareScenarioRevisions(org,[a.replay,b.replay]),['closing_cash','total_liabilities'])
+ assert.equal(r.pairs[0].relation,'tradeoff')
+ assert.equal(r.frontier_revision_ids.length,2)
+ assert.equal(r.variants[0].metrics.closing_cash.shortfall_from_best,'100.00')
+ assert.equal(r.variants[1].metrics.total_liabilities.shortfall_from_best,'100.00')
+})
+test('frontier rejects duplicates, unknown metrics and inconsistent comparisons',()=>{
+ assert.throws(()=>validateFrontierMetrics(['net_profit','net_profit']),e=>e.code==='INVALID_FRONTIER_METRICS')
+ assert.throws(()=>validateFrontierMetrics(['net_profit','made_up']),e=>e.code==='INVALID_FRONTIER_METRICS')
+ const c=compareScenarioRevisions(org,[fixture(1).replay,fixture(2).replay])
+ c.variants[1].horizon.net_profit.delta='1.00'
+ assert.throws(()=>analyzeDecisionFrontier(c,['net_profit','closing_cash']),e=>e.code==='FRONTIER_VALUE_RECONCILIATION_FAILED')
 })

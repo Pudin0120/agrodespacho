@@ -1,0 +1,7 @@
+import type {ScenarioComparison,RevisionRef} from './scenario-comparison.mjs'
+export type FrontierMetric={label:string;direction:'max'|'min'}
+export type FrontierResult={schema_version:1;source:'deterministic_selected_metric_frontier';organization_id:string;classification_version_id:string;currency_code:string;start_month:string;end_month_exclusive:string;reference_revision_id:string;selected_metrics:string[];bounds:Record<string,{minimum:string;maximum:string;range:string;best:string;best_revision_ids:string[]}>;variants:{scenario_id:string;revision_id:string;revision:number;title:string;input_sha256:string;projection_status:string;operational_issues:number;status:'dominated'|'non_dominated';dominated_by:string[];dominates:string[];equal_to:string[];metrics:Record<string,{value:string;shortfall_from_best:string}>}[];pairs:{left_revision_id:string;right_revision_id:string;relation:'tradeoff'|'left_dominates'|'right_dominates'|'equal';left_better:string[];right_better:string[];equal:string[]}[];frontier_revision_ids:string[];policies:Record<string,string|number>}
+export const frontierMetrics:Readonly<Record<string,FrontierMetric>>
+export function validateFrontierMetrics(selected:unknown):string[]
+export function analyzeDecisionFrontier(comparison:ScenarioComparison,metrics:string[]):FrontierResult
+export function loadDecisionFrontier(client:unknown,org:string,refs:RevisionRef[],metrics:string[]):Promise<FrontierResult>
