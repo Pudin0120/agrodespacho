@@ -1,0 +1,76 @@
+-- Run only against development/test. All fixtures rolled back.
+begin;
+insert into auth.users(id,email) values
+('a1000000-0000-4000-8000-000000000001','erp-owner@example.invalid'),
+('a1000000-0000-4000-8000-000000000002','erp-logistics@example.invalid'),
+('a1000000-0000-4000-8000-000000000003','erp-other@example.invalid');
+insert into public.organizations(id,name) values
+('b1000000-0000-4000-8000-000000000001','ERP test A'),('b1000000-0000-4000-8000-000000000002','ERP test B');
+insert into public.memberships(organization_id,user_id,role) values
+('b1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000001','owner'),
+('b1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000002','logistics'),
+('b1000000-0000-4000-8000-000000000002','a1000000-0000-4000-8000-000000000003','owner');
+insert into public.branches(id,organization_id,name) values('c1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','Bodega prueba');
+insert into public.parties(id,organization_id,display_name,person_type) values
+('d1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','Proveedor ficticio','natural'),
+('d1000000-0000-4000-8000-000000000002','b1000000-0000-4000-8000-000000000001','Comprador ficticio','legal'),
+('d1000000-0000-4000-8000-000000000003','b1000000-0000-4000-8000-000000000001','Conductor ficticio','natural');
+insert into public.party_roles(organization_id,party_id,role) values
+('b1000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000001','producer'),
+('b1000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000002','customer'),
+('b1000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000003','driver');
+insert into public.driver_profiles(organization_id,party_id,license_category) values('b1000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000003','C2');
+insert into public.vehicles(id,organization_id,plate,vehicle_type,capacity_kg) values('e1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','TEST123','Camión',5000);
+insert into public.products(id,organization_id,sku,name,family) values('f1000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','TEST','Papa','Tubérculos');
+insert into public.presentations(id,organization_id,product_id,name,unit,nominal_kg) values('f2000000-0000-4000-8000-000000000001','b1000000-0000-4000-8000-000000000001','f1000000-0000-4000-8000-000000000001','Bulto','bag',50);
+insert into auth.users(id,email) values ('a1000000-0000-4000-8000-000000000004','erp-accountant@example.invalid');
+insert into public.memberships(organization_id,user_id,role) values ('b1000000-0000-4000-8000-000000000001','a1000000-0000-4000-8000-000000000004','accountant');
+insert into public.party_roles(organization_id,party_id,role) values ('b1000000-0000-4000-8000-000000000001','d1000000-0000-4000-8000-000000000003','unloader');
+set local role authenticated;
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
+
+do $check$
+declare org uuid:='b1000000-0000-4000-8000-000000000001';actor uuid:=auth.uid();reviewer uuid:='a1000000-0000-4000-8000-000000000004';
+ past date:=(date_trunc('month',current_date)-interval '1 month')::date; opening date:=date_trunc('month',current_date)::date;
+ period_value uuid;asset_key uuid;equity_key uuid;r jsonb;v uuid;req uuid:=gen_random_uuid();p jsonb;version1 uuid;sid uuid;rid uuid;rid2 uuid;events jsonb;ev jsonb;payload jsonb;before_count bigint;
+begin
+ r:=public.ledger_command(org,gen_random_uuid(),'ledger.period',jsonb_build_object('month_start',past));period_value:=(r->>'id')::uuid;
+ r:=public.ledger_command(org,gen_random_uuid(),'ledger.account','{"code":"1105","name":"Efectivo de prueba","account_class":"asset","normal_side":"debit","is_postable":true}');asset_key:=(r->>'id')::uuid;
+ r:=public.ledger_command(org,gen_random_uuid(),'ledger.account','{"code":"3101","name":"Capital de prueba","account_class":"equity","normal_side":"credit","is_postable":true}');equity_key:=(r->>'id')::uuid;
+ r:=public.ledger_command(org,gen_random_uuid(),'ledger.manual',jsonb_build_object('business_date',past,'description','Capital inicial','lines',jsonb_build_array(jsonb_build_object('account_id',asset_key,'debit','150.25'),jsonb_build_object('account_id',equity_key,'credit','150.25'))));v:=(r->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);perform public.ledger_command(org,gen_random_uuid(),'ledger.post',jsonb_build_object('id',v));
+ perform set_config('request.jwt.claim.sub',actor::text,true);perform public.ledger_command(org,gen_random_uuid(),'ledger.close',jsonb_build_object('id',period_value,'reason','Cierre revisado'));
+ r:=public.fi_classification_command(org,gen_random_uuid(),'fi.classification.create',jsonb_build_object('period_id',period_value,'note','Clasificación inicial','mappings',jsonb_build_array(jsonb_build_object('account_id',asset_key,'bucket','cash'),jsonb_build_object('account_id',equity_key,'bucket','contributed_capital'))));version1:=(r->>'id')::uuid;
+ ev:=jsonb_build_object('id','ABCDEFAB-0000-4000-8000-000000000001','business_date',opening,'sequence',2,'kind','capital_contribution','description','Capital estimado','payload',jsonb_build_object('amount','100.25'));
+ events:=jsonb_build_array(ev,ev||jsonb_build_object('id',gen_random_uuid(),'sequence',1,'kind','sale','payload',jsonb_build_object('revenue_bucket','agricultural_sales','payment_bucket','trade_receivables','net_amount','20.01','output_tax','0')));
+ p:=jsonb_build_object('classification_version_id',version1,'title','Escenario de prueba','note','Hipótesis iniciales','months',12,'events',events);
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.create',p);raise exception 'draft classification accepted';exception when no_data_found then null;end;
+ perform set_config('request.jwt.claim.sub',reviewer::text,true);
+ perform public.fi_classification_command(org,gen_random_uuid(),'fi.classification.review',jsonb_build_object('id',version1,'decision','approved','note','Revisión independiente'));
+ perform set_config('request.jwt.claim.sub',actor::text,true);
+ select count(*) into before_count from public.ledger_vouchers where organization_id=org;
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.create',p||jsonb_build_object('events',jsonb_build_array(ev,ev)));raise exception 'duplicate accepted';exception when invalid_parameter_value then null;end;
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.create',p||jsonb_build_object('events',jsonb_build_array(ev||jsonb_build_object('payload',jsonb_build_object('amount',100)))));raise exception 'numeric float input accepted';exception when invalid_parameter_value then null;end;
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.create',p||jsonb_build_object('events',jsonb_build_array(ev||jsonb_build_object('business_date',past))));raise exception 'outside horizon accepted';exception when invalid_parameter_value then null;end;
+ payload:=jsonb_build_object('cash_flow','operating','lines',jsonb_build_array(jsonb_build_object('bucket','cash','debit','5','credit','0'),jsonb_build_object('bucket','agricultural_sales','debit','0','credit','4')));
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.create',p||jsonb_build_object('events',jsonb_build_array(ev||jsonb_build_object('kind','manual','payload',payload))));raise exception 'unbalanced manual accepted';exception when invalid_parameter_value then null;end;
+ r:=public.fi_scenario_command(org,req,'fi.scenario.create',p);sid:=(r->>'scenario_id')::uuid;rid:=(r->>'id')::uuid;
+ if public.fi_scenario_command(org,req,'fi.scenario.create',p) is distinct from r then raise exception 'idempotency failed';end if;
+ if public.command_receipt(org,req,'fi.scenario.create',p)->>'result_id'<>rid::text then raise exception 'receipt missing';end if;
+ if not exists(select 1 from public.fi_scenario_revisions sr where sr.id=rid and sr.events->0->>'sequence'='1' and sr.events->1->>'id'='abcdefab-0000-4000-8000-000000000001' and sr.input_sha256=encode(sha256(convert_to(sr.events::text,'UTF8')),'hex')) then raise exception 'canonical persistence failed';end if;
+ p:=jsonb_build_object('scenario_id',sid,'expected_revision_id',rid,'title','Escenario revisado','note','Segunda hipótesis','months',6,'events','[]'::jsonb);
+ r:=public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);rid2:=(r->>'id')::uuid;
+ if not exists(select 1 from public.fi_scenario_heads where scenario_id=sid and revision_id=rid2 and revision=2 and event_count=0) then raise exception 'head not advanced';end if;
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);raise exception 'stale revision accepted';exception when serialization_failure then null;end;
+ if not exists(select 1 from public.fi_scenario_revisions sr where sr.id=rid and jsonb_array_length(sr.events)=2) then raise exception 'history mutated';end if;
+ begin update public.fi_scenario_revisions set title='Mutated' where id=rid;raise exception 'direct write accepted';exception when insufficient_privilege then null;end;
+ if (select count(*) from public.ledger_vouchers where organization_id=org)<>before_count then raise exception 'official ledger modified';end if;
+ perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
+ if exists(select 1 from public.fi_scenario_heads where organization_id=org) then raise exception 'logistics leak';end if;
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);raise exception 'unauthorized revise';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
+ if exists(select 1 from public.fi_scenario_revisions where organization_id=org) then raise exception 'tenant leak';end if;
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);raise exception 'cross tenant revise';exception when insufficient_privilege then null;end;
+end $check$;
+reset role;
+rollback;
