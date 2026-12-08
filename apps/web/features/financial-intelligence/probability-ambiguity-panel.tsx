@@ -1,0 +1,30 @@
+import Link from 'next/link'
+import {NexusDataTable} from '../design/nexus-data-table'
+import {formatFinancialAmount} from '../finance/financial-model.mjs'
+import {riskDefinitions} from './risk-policy.mjs'
+import {encodeJointStressState,type JointStressResult} from './joint-stress.mjs'
+import type {ProbabilityAmbiguity,ExpectationBounds,RobustEventBounds,AmbiguityWitness} from './probability-ambiguity.mjs'
+const metrics:Record<string,string>={operating_profit:'Resultado operativo',net_profit:'Resultado neto',closing_cash:'Efectivo final',minimum_cash:'Efectivo mínimo',funding_gap:'Déficit máximo',working_capital:'Capital de trabajo'}
+const events:Record<string,string>={net_loss:'Pérdida neta',cash_shortfall:'Déficit de efectivo',operational_review:'Revisión operativa',any_risk_breach:'Algún incumplimiento'}
+export function ProbabilityAmbiguityPanel({joint,result,failed,params}:{joint:JointStressResult;result:ProbabilityAmbiguity|null;failed:boolean;params:URLSearchParams}){
+ const q=new URLSearchParams({org:joint.organization_id,scenario:joint.scenario_id,revision:joint.revision_id,...joint.policy.rules})
+ const states=joint.policy.states.map(encodeJointStressState)
+ for(const s of states)q.append('state',s)
+ if(result)q.set('ambiguity_bps',String(result.radius_bps))
+ const pct=(n:number)=>(n/100).toFixed(2)+' %',fmt=(v:string)=>formatFinancialAmount(v,joint.currency_code)
+ const witness=(v:AmbiguityWitness)=>joint.policy.states.map((s,i)=>s.label+': '+pct(v.weights_bps[i])).join(' · ')
+ const month=result?.months.find(m=>m.month_start===params.get('ambiguityMonth'))??result?.months[0]
+ const href=(date:string)=>{const x=new URLSearchParams(q);x.set('mode','joint-ambiguity');x.set('ambiguityMonth',date);return '/finance/intelligence/analysis?'+x}
+ const expectations=(values:Record<string,ExpectationBounds>,label:string)=><NexusDataTable label={label} columns={[{label:'Indicador'},{label:'Esperanza nominal',numeric:true},{label:'Mínima',numeric:true},{label:'Máxima',numeric:true},{label:'Pesos del mínimo'},{label:'Pesos del máximo'}]} rows={Object.entries(values).map(([k,v])=>({id:k,search:metrics[k],cells:[metrics[k],fmt(v.nominal),fmt(v.minimum.expected),fmt(v.maximum.expected),witness(v.minimum),witness(v.maximum)]}))}/>
+ const riskTable=(rows:{key:string;label:string;value:RobustEventBounds}[],label:string)=><NexusDataTable label={label} columns={[{label:'Evento'},{label:'Intervalo nominal'},{label:'Intervalo con incertidumbre'},{label:'Pesos del mínimo'},{label:'Pesos del máximo'}]} rows={rows.map(({key,label,value:v})=>({id:key,search:label,cells:[label,pct(v.nominal_lower_bps)+' – '+pct(v.nominal_upper_bps),pct(v.minimum.probability_bps)+' – '+pct(v.maximum.probability_bps),witness(v.minimum),witness(v.maximum)]}))}/>
+ return <section className="panel"><h2>Robustez ante incertidumbre de probabilidades</h2><p>Evalúa cuánto pueden cambiar las expectativas y la exposición al riesgo si se redistribuye una parte de la probabilidad entre los mismos estados. No crea nuevos estados ni asigna probabilidades de mercado. Un radio de 1.000 puntos básicos permite transferir hasta el 10% de la masa.</p>
+ <form method="get"><input type="hidden" name="org" value={joint.organization_id}/><input type="hidden" name="scenario" value={joint.scenario_id}/><input type="hidden" name="revision" value={joint.revision_id}/><input type="hidden" name="mode" value="joint-ambiguity"/>{states.map((s,i)=><input key={i} type="hidden" name="state" value={s}/>)}{Object.entries(joint.policy.rules).map(([k,v])=><input key={k} type="hidden" name={k} value={v}/>)}<label>Radio de redistribución (puntos básicos)<input type="number" name="ambiguity_bps" min={0} max={10000} step={1} required defaultValue={result?.radius_bps??params.get('ambiguity_bps')??''}/></label><button type="submit">Evaluar robustez de probabilidades</button></form>
+ {failed&&<p role="alert">No se pudo conciliar el análisis de incertidumbre o el radio ingresado.</p>}
+ {result&&<><p role="status">Radio máximo: {pct(result.radius_bps)}. Masa de estados inválidos: {pct(result.invalid_mass.minimum.probability_bps)} – {pct(result.invalid_mass.maximum.probability_bps)}. {result.status==='incomplete_support'?'No se calculan expectativas monetarias porque faltan resultados de algunos estados.':'Todos los estados tienen resultados calculados.'}</p>
+ {result.expectations&&expectations(result.expectations,'Intervalos robustos de expectativas financieras')}
+ {riskTable([...Object.entries(result.events).map(([key,value])=>({key,label:events[key],value})),...Object.entries(result.rule_events).map(([key,value])=>({key:'rule:'+key,label:riskDefinitions[key].label,value}))],'Intervalos robustos de riesgo durante el horizonte')}
+ <NexusDataTable label="Incertidumbre mensual de expectativas y exposición" columns={[{label:'Mes'},{label:'Resultado neto esperado mínimo',numeric:true},{label:'Resultado neto esperado máximo',numeric:true},{label:'Incumplimiento'},{label:'Detalle'}]} rows={result.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start.slice(0,7),m.expectations?fmt(m.expectations.net_profit.minimum.expected):'—',m.expectations?fmt(m.expectations.net_profit.maximum.expected):'—',pct(m.risk_breach.minimum.probability_bps)+' – '+pct(m.risk_breach.maximum.probability_bps),<Link key={m.month_start} href={href(m.month_start)}>Consultar</Link>]}))}/>
+ {month&&<><h3>{month.month_start.slice(0,7)}</h3>{month.expectations&&expectations(month.expectations,'Expectativas robustas del mes')}{riskTable(Object.entries(month.rules).map(([key,value])=>({key,label:riskDefinitions[key].label,value})),'Intervalos robustos de riesgo mensual')}</>}
+ <p>Cada extremo puede requerir una distribución distinta. No se afirma que todos los valores extremos ocurran simultáneamente. Estos intervalos no son intervalos de confianza estadísticos.</p><p>Identificador del análisis: <code>{result.analysis_sha256}</code>.</p><Link href={'/api/financial-intelligence/joint-ambiguity?'+q}>Consultar extremos y testigos exactos (JSON)</Link></>}
+ </section>
+}

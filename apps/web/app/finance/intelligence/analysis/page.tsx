@@ -25,6 +25,8 @@ import {loadOperatingVariance,type OperatingVariance} from '../../../../features
 import {CashBridgePanel} from '../../../../features/financial-intelligence/cash-bridge-panel'
 import {SourceEconomicsPanel} from '../../../../features/financial-intelligence/source-economics-panel'
 import {OperatingMaturityPanel} from '../../../../features/financial-intelligence/operating-maturity-panel'
+import {ProbabilityAmbiguityPanel} from '../../../../features/financial-intelligence/probability-ambiguity-panel'
+import {analyzeProbabilityAmbiguity,parseAmbiguityRadius,type ProbabilityAmbiguity} from '../../../../features/financial-intelligence/probability-ambiguity.mjs'
 import {JointStressPanel} from '../../../../features/financial-intelligence/joint-stress-panel'
 import {loadJointStress,parseJointStressParams,type JointStressResult} from '../../../../features/financial-intelligence/joint-stress.mjs'
 import {WeightedGridPanel} from '../../../../features/financial-intelligence/weighted-grid-panel'
@@ -91,7 +93,9 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  let weightedScenarios:WeightedScenarios|null=null,weightedScenariosError:string|null=null
  if(one('mode')==='weighted-scenarios')try{weightedScenarios=await loadWeightedScenarios(client,org,parseWeightedScenarioParams(p))}catch(e){weightedScenariosError=e instanceof ProjectionError?messages[e.code]??'Comprueba los pesos, límites y revisiones seleccionadas.':'No se pudo verificar la distribución de escenarios.'}
  let jointStress:JointStressResult|null=null,jointStressError=false
- if(one('mode')==='joint-stress'&&selected){try{jointStress=await loadJointStress(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseJointStressParams(p));if(!jointStress)jointStressError=true}catch{jointStressError=true}}
+ if(['joint-stress','joint-ambiguity'].includes(one('mode')??'')&&selected){try{jointStress=await loadJointStress(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseJointStressParams(p));if(!jointStress)jointStressError=true}catch{jointStressError=true}}
+ let ambiguity:ProbabilityAmbiguity|null=null,ambiguityError=false
+ if(one('mode')==='joint-ambiguity'&&jointStress)try{ambiguity=analyzeProbabilityAmbiguity(jointStress,parseAmbiguityRadius(p))}catch{ambiguityError=true}
  const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
  // Preserve every requested historical pin, even when its scenario has since
  // advanced or fallen outside the bounded head registry. Only tenant-scoped
@@ -146,6 +150,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {selected&&<SourceEconomicsPanel replay={selected} params={p}/>}
  {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
  {selected&&<JointStressPanel replay={selected} result={jointStress} failed={jointStressError} params={p}/>}
+ {jointStress&&<ProbabilityAmbiguityPanel joint={jointStress} result={ambiguity} failed={ambiguityError} params={p}/>}
  {selected&&<WeightedGridPanel replay={selected} result={weightedGrid} failed={weightedGridError} params={p}/>}
  {selected&&<StressGridPanel replay={selected} grid={grid} failed={gridError}/>}
  {selected&&<BreakEvenPanel replay={selected} params={p} price={price} priceError={priceError}/>}
