@@ -32,7 +32,7 @@ select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001'
 do $check$
 declare org uuid:='b1000000-0000-4000-8000-000000000001';actor uuid:=auth.uid();reviewer uuid:='a1000000-0000-4000-8000-000000000004';
  past date:=(date_trunc('month',current_date)-interval '1 month')::date; opening date:=date_trunc('month',current_date)::date;
- period_value uuid;asset_key uuid;equity_key uuid;r jsonb;v uuid;req uuid:=gen_random_uuid();p jsonb;version1 uuid;sid uuid;rid uuid;rid2 uuid;events jsonb;ev jsonb;payload jsonb;before_count bigint;first_revision jsonb;latest_revision jsonb;
+ period_value uuid;asset_key uuid;equity_key uuid;r jsonb;v uuid;req uuid:=gen_random_uuid();p jsonb;version1 uuid;sid uuid;rid uuid;rid2 uuid;events jsonb;ev jsonb;payload jsonb;before_count bigint;first_revision jsonb;latest_revision jsonb;linked_source jsonb;linked_revision uuid;detached_revision uuid;
 begin
  r:=public.ledger_command(org,gen_random_uuid(),'ledger.period',jsonb_build_object('month_start',past));period_value:=(r->>'id')::uuid;
  r:=public.ledger_command(org,gen_random_uuid(),'ledger.account','{"code":"1105","name":"Efectivo de prueba","account_class":"asset","normal_side":"debit","is_postable":true}');asset_key:=(r->>'id')::uuid;
@@ -70,6 +70,15 @@ begin
  begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);raise exception 'stale revision accepted';exception when serialization_failure then null;end;
  if not exists(select 1 from public.fi_scenario_revisions sr where sr.id=rid and jsonb_array_length(sr.events)=2) then raise exception 'history mutated';end if;
  begin update public.fi_scenario_revisions set title='Mutated' where id=rid;raise exception 'direct write accepted';exception when insufficient_privilege then null;end;
+ linked_source:=jsonb_build_object('compiler_version',1,'plan',jsonb_build_object('id',gen_random_uuid(),'organization_id',org,'classification_version_id',version1,'months',6,'sales','[]'::jsonb,'purchases','[]'::jsonb,'expenses','[]'::jsonb,'opening_settlements',jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'label','Saldo de apertura','date',opening,'bucket','trade_receivables','amount','1.00'))));
+ p:=jsonb_build_object('scenario_id',sid,'expected_revision_id',rid2,'title','Fuente guardada','note','Hipótesis conservadas','months',6,'events','[]'::jsonb,'operating_source',linked_source);
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p||jsonb_build_object('operating_source',linked_source||jsonb_build_object('compiler_version',2)));raise exception 'unknown compiler accepted';exception when invalid_parameter_value then null;end;
+ r:=public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);linked_revision:=(r->>'id')::uuid;
+ if public.fi_read_scenario_revision(org,sid,linked_revision)->'operating_source' is distinct from linked_source then raise exception 'source not retained';end if;
+ p:=p||jsonb_build_object('expected_revision_id',linked_revision);
+ begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p-'operating_source');raise exception 'silent source loss';exception when invalid_parameter_value then null;end;
+ r:=public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p||jsonb_build_object('operating_source',null));detached_revision:=(r->>'id')::uuid;
+ if public.fi_read_scenario_revision(org,sid,detached_revision)->'operating_source' is distinct from 'null'::jsonb or public.fi_read_scenario_revision(org,sid,linked_revision)->'operating_source' is distinct from linked_source then raise exception 'source lineage mutated';end if;
  if (select count(*) from public.ledger_vouchers where organization_id=org)<>before_count then raise exception 'official ledger modified';end if;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000002',true);
  if exists(select 1 from public.fi_scenario_heads where organization_id=org) then raise exception 'logistics leak';end if;

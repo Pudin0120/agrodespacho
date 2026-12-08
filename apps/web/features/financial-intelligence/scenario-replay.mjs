@@ -1,5 +1,6 @@
 import {ProjectionError,runProjectionLedger} from './projection-ledger.mjs'
 import {loadApprovedStatements} from './historical-statements.mjs'
+import {verifyOperatingPlanLink} from './operating-source.mjs'
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const validId=v=>typeof v==='string'&&uuid.test(v)
@@ -17,7 +18,7 @@ export async function readScenarioRevision(client,org,scenario,revision=null){
  check(typeof r.title==='string'&&r.title.length>=3&&r.title.length<=120&&typeof r.note==='string'&&r.note.length>=5&&r.note.length<=500&&Number.isFinite(Date.parse(r.created_at)),'INVALID_SCENARIO_METADATA')
  check(r.engine_version===SCENARIO_ENGINE_VERSION,'SCENARIO_ENGINE_UNSUPPORTED')
  check(typeof r.input_sha256==='string'&&/^[0-9a-f]{64}$/.test(r.input_sha256)&&Number.isSafeInteger(r.months)&&r.months>=1&&r.months<=36&&Array.isArray(r.events)&&r.events.length<=2000,'INVALID_SCENARIO_INPUT')
- return r
+ return {...r,operating_source:r.operating_source??null}
 }
 export async function replayScenarioRevision(client,org,scenario,revision=null){
  const saved=await readScenarioRevision(client,org,scenario,revision)
@@ -25,5 +26,6 @@ export async function replayScenarioRevision(client,org,scenario,revision=null){
  const statement=await loadApprovedStatements(client,org,saved.period_id,saved.classification_version_id)
  check(statement&&statement.classification.id===saved.classification_version_id,'SCENARIO_BASE_UNAVAILABLE')
  const projection=runProjectionLedger(statement,{id:saved.scenario_id,organization_id:org,classification_version_id:saved.classification_version_id,months:saved.months,events:saved.events})
- return {schema_version:1,engine_version:saved.engine_version,revision:saved,projection}
+ const operating_source=saved.operating_source===null?null:verifyOperatingPlanLink(statement,saved.operating_source,saved.months,saved.events)
+ return {schema_version:1,engine_version:saved.engine_version,revision:saved,projection,operating_source}
 }

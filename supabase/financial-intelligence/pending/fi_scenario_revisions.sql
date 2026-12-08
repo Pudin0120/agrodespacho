@@ -17,6 +17,7 @@ create table public.fi_scenario_revisions(
  months integer not null check(months between 1 and 36),
  engine_version integer not null default 1 check(engine_version=1),
  events jsonb not null check(jsonb_typeof(events)='array' and jsonb_array_length(events)<=2000 and octet_length(events::text)<=460000),
+ operating_source jsonb check(operating_source is null or (jsonb_typeof(operating_source)='object' and octet_length(operating_source::text)<=200000)),
  input_sha256 text not null check(input_sha256~'^[0-9a-f]{64}$'),
  created_by uuid not null references auth.users(id),created_at timestamptz not null default clock_timestamp(),
  unique(organization_id,id),unique(organization_id,scenario_id,id),unique(organization_id,scenario_id,revision),
@@ -148,12 +149,34 @@ begin
 end $$;
 revoke all on function private.fi_event_money(jsonb,text,boolean),private.fi_event_choice(jsonb,text,text[]),private.fi_event_keys(jsonb,text[]),private.fi_validate_scenario_events(jsonb,date,integer) from public,anon,authenticated;
 
+-- Store the original compiler input; application replay must recompile it and verify
+-- every generated event. The SQL gate enforces scope, version and bounded structure.
+create function private.fi_validate_operating_source(source jsonb,org uuid,base_id uuid,horizon integer) returns void
+language plpgsql immutable security invoker set search_path='' as $$
+declare plan jsonb;kind text;row_count integer:=0;
+begin
+ perform private.fi_event_keys(source,array['compiler_version','plan']);
+ if source->'compiler_version' is distinct from '1'::jsonb then raise exception 'unsupported operating compiler' using errcode='22023';end if;
+ plan:=source->'plan';
+ perform private.fi_event_keys(plan,array['id','organization_id','classification_version_id','months','sales','purchases','expenses','opening_settlements']);
+ if jsonb_typeof(plan->'id') is distinct from 'string' or (plan->>'id')!~'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ or plan->>'organization_id' is distinct from org::text or plan->>'classification_version_id' is distinct from base_id::text
+ or plan->'months' is distinct from to_jsonb(horizon)
+ then raise exception 'operating source scope mismatch' using errcode='22023';end if;
+ foreach kind in array array['sales','purchases','expenses','opening_settlements'] loop
+  if jsonb_typeof(plan->kind) is distinct from 'array' then raise exception 'invalid operating source rows' using errcode='22023';end if;
+  row_count:=row_count+jsonb_array_length(plan->kind);
+ end loop;
+ if row_count<1 or row_count>240 or octet_length(source::text)>200000 then raise exception 'operating source limit exceeded' using errcode='22023';end if;
+end $$;
+revoke all on function private.fi_validate_operating_source(jsonb,uuid,uuid,integer) from public,anon,authenticated;
+
 create function private.fi_scenario_command(org uuid,req uuid,act text,p jsonb) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid();prior private.command_requests%rowtype; sc public.fi_scenarios%rowtype;
  base public.fi_classification_status%rowtype; snap public.ledger_close_snapshots%rowtype;
  prev public.fi_scenario_revisions%rowtype; sid uuid; rid uuid;parent uuid;selected_base_id uuid;
- revision_no integer;horizon integer;title_value text;note_value text;normalized jsonb;answer jsonb;
+ revision_no integer;horizon integer;title_value text;note_value text;normalized jsonb;source_value jsonb;answer jsonb;
 begin
  if actor is null or not private.has_role(org,array['owner','admin','accountant']) then raise exception 'not authorized' using errcode='42501';end if;
  if req is null or coalesce(act,'') not in ('fi.scenario.create','fi.scenario.revise') or jsonb_typeof(p) is distinct from 'object' or octet_length(p::text)>480000 then raise exception 'invalid scenario command' using errcode='22023';end if;
@@ -165,14 +188,15 @@ begin
   return prior.result;
  end if;
  if act='fi.scenario.create' then
-  perform private.fi_event_keys(p,array['classification_version_id','title','note','months','events']);
+  perform private.fi_event_keys(p-'operating_source',array['classification_version_id','title','note','months','events']);
   selected_base_id:=(p->>'classification_version_id')::uuid;revision_no:=1;
  else
-  perform private.fi_event_keys(p,array['scenario_id','expected_revision_id','title','note','months','events']);
+  perform private.fi_event_keys(p-'operating_source',array['scenario_id','expected_revision_id','title','note','months','events']);
   sid:=(p->>'scenario_id')::uuid;parent:=(p->>'expected_revision_id')::uuid;
   select * into strict sc from public.fi_scenarios where organization_id=org and id=sid;
   select * into strict prev from public.fi_scenario_revisions where organization_id=org and scenario_id=sid order by revision desc limit 1;
   if parent is distinct from prev.id then raise exception 'scenario revision conflict' using errcode='40001';end if;
+  if prev.operating_source is not null and not (p ? 'operating_source') then raise exception 'explicit operating source decision required' using errcode='22023';end if;
   selected_base_id:=sc.classification_version_id;revision_no:=prev.revision+1;
  end if;
  if revision_no>10000 or jsonb_typeof(p->'title') is distinct from 'string' or jsonb_typeof(p->'note') is distinct from 'string'
@@ -185,12 +209,14 @@ begin
  or not exists(select 1 from public.fi_classification_lines cl where cl.organization_id=org and cl.version_id=selected_base_id)
  or (select coalesce(sum(cumulative_debit-cumulative_credit),0) from public.fi_classification_lines cl where cl.organization_id=org and cl.version_id=selected_base_id and bucket='cash')<0
  then raise exception 'approved projection baseline blocked' using errcode='22023';end if;
+ source_value:=nullif(p->'operating_source','null'::jsonb);
+ if source_value is not null then perform private.fi_validate_operating_source(source_value,org,selected_base_id,horizon);end if;
  normalized:=private.fi_validate_scenario_events(p->'events',(snap.month_start+interval '1 month')::date,horizon);
  if act='fi.scenario.create' then
   insert into public.fi_scenarios(organization_id,classification_version_id,created_by) values(org,selected_base_id,actor) returning id into sid;
  end if;
- insert into public.fi_scenario_revisions(organization_id,scenario_id,revision,parent_revision_id,title,note,months,events,input_sha256,created_by)
- values(org,sid,revision_no,parent,title_value,note_value,horizon,normalized,encode(sha256(convert_to(jsonb_build_object('engine_version',1,'classification_version_id',selected_base_id,'months',horizon,'events',normalized)::text,'UTF8')),'hex'),actor) returning id into rid;
+ insert into public.fi_scenario_revisions(organization_id,scenario_id,revision,parent_revision_id,title,note,months,events,operating_source,input_sha256,created_by)
+ values(org,sid,revision_no,parent,title_value,note_value,horizon,normalized,source_value,encode(sha256(convert_to((jsonb_build_object('engine_version',1,'classification_version_id',selected_base_id,'months',horizon,'events',normalized)||case when source_value is null then '{}'::jsonb else jsonb_build_object('operating_source',source_value) end)::text,'UTF8')),'hex'),actor) returning id into rid;
  answer:=jsonb_build_object('id',rid,'scenario_id',sid,'revision',revision_no,'status','saved_inputs');
  insert into private.command_requests(organization_id,request_id,actor_id,action,payload,result) values(org,req,actor,act,p,answer);
  return answer;
@@ -220,11 +246,11 @@ begin
  select sr.* into r from public.fi_scenario_revisions sr where sr.organization_id=org and sr.scenario_id=scenario and (revision_id is null or sr.id=revision_id) order by sr.revision desc limit 1;
  if not found then return null;end if;
  select period_id into strict period_value from public.fi_classification_status where organization_id=org and id=sc.classification_version_id and status='approved';
- digest_value:=encode(sha256(convert_to(jsonb_build_object('engine_version',r.engine_version,'classification_version_id',sc.classification_version_id,'months',r.months,'events',r.events)::text,'UTF8')),'hex');
+ digest_value:=encode(sha256(convert_to((jsonb_build_object('engine_version',r.engine_version,'classification_version_id',sc.classification_version_id,'months',r.months,'events',r.events)||case when r.operating_source is null then '{}'::jsonb else jsonb_build_object('operating_source',r.operating_source) end)::text,'UTF8')),'hex');
  if digest_value is distinct from r.input_sha256 then raise exception 'scenario input digest mismatch' using errcode='22023';end if;
  return jsonb_build_object('schema_version',1,'organization_id',org,'scenario_id',sc.id,'revision_id',r.id,'revision',r.revision,'parent_revision_id',r.parent_revision_id,
  'classification_version_id',sc.classification_version_id,'period_id',period_value,'title',r.title,'note',r.note,'months',r.months,'engine_version',r.engine_version,
- 'events',r.events,'input_sha256',r.input_sha256,'created_by',r.created_by,'created_at',r.created_at,'status','saved_inputs');
+ 'events',r.events,'operating_source',r.operating_source,'input_sha256',r.input_sha256,'created_by',r.created_by,'created_at',r.created_at,'status','saved_inputs');
 end $$;
 revoke all on function public.fi_read_scenario_revision(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.fi_read_scenario_revision(uuid,uuid,uuid) to authenticated;
