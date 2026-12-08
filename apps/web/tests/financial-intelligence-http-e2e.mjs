@@ -16,9 +16,9 @@ async function actor(role){
  ok(await client.auth.signInWithPassword({email,password}),'login '+role)
  return {id:created.user.id,client,cookie:()=>Array.from(jar,([k,v])=>k+'='+v).join('; ')}
 }
-const owner=await actor('owner'),accountant=await actor('accountant'),logistics=await actor('logistics'),outsider=await actor('outsider')
+const owner=await actor('owner'),accountant=await actor('accountant'),logistics=await actor('logistics'),outsider=await actor('outsider'),manager=await actor('manager')
 ok(await service.from('organizations').insert([{id:org,name:'FI CI synthetic'},{id:otherOrg,name:'FI CI other'}]),'organizations')
-ok(await service.from('memberships').insert([{organization_id:org,user_id:owner.id,role:'owner'},{organization_id:org,user_id:accountant.id,role:'accountant'},{organization_id:org,user_id:logistics.id,role:'logistics'},{organization_id:otherOrg,user_id:outsider.id,role:'owner'}]),'memberships')
+ok(await service.from('memberships').insert([{organization_id:org,user_id:owner.id,role:'owner'},{organization_id:org,user_id:accountant.id,role:'accountant'},{organization_id:org,user_id:logistics.id,role:'logistics'},{organization_id:otherOrg,user_id:outsider.id,role:'owner'},{organization_id:org,user_id:manager.id,role:'admin'}]),'memberships')
 const todayMonth=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7)+'-01'
 // Two historical months allow actual budget comparison after the forecast fixture.
 const current=new Date(Date.parse(todayMonth+'T00:00:00Z')-86400000).toISOString().slice(0,7)+'-01'
@@ -170,3 +170,57 @@ assert.equal(budgetPage.status,200)
 assert.match(await budgetPage.text(),/Presupuesto de referencia y ejecución real/)
 const budgetOfficial=ok(await owner.client.from('ledger_vouchers').select('id').eq('organization_id',org),'budget official ledger')
 assert.deepEqual(new Set(budgetOfficial.map(v=>v.id)),new Set([voucher.id,realVoucher.id]))
+
+const formalInput={scenario_id:saved.scenario_id,scenario_revision_id:saved.id,replaces_budget_id:null,title:'Approved annual CI budget',note:'Independent management review required'}
+const formalReq=randomUUID()
+const formal=await command(owner,'fi_budget_command','fi.budget.propose',formalInput,formalReq)
+assert.deepEqual(await command(owner,'fi_budget_command','fi.budget.propose',formalInput,formalReq),formal)
+assert.equal(formal.status,'pending')
+const formalPath=route('/api/financial-intelligence/budget/official',{org,budget:formal.id})
+await jsonResponse(await get(formalPath,owner),409)
+for(const a of [outsider,logistics])await jsonResponse(await get(formalPath,a),403)
+await jsonResponse(await get(formalPath),401)
+const decide={id:formal.id,decision:'approved',note:'Approved by independent administrator'}
+for(const a of [owner,accountant,outsider,logistics]){
+ const rejected=await a.client.rpc('fi_budget_command',{org,req:randomUUID(),act:'fi.budget.decide',p:decide})
+ assert.equal(rejected.error?.code,'42501')
+}
+const approvalReq=randomUUID()
+const approval=await command(manager,'fi_budget_command','fi.budget.decide',decide,approvalReq)
+assert.equal(approval.status,'approved')
+assert.deepEqual(await command(manager,'fi_budget_command','fi.budget.decide',decide,approvalReq),approval)
+const formalResult=await jsonResponse(await get(formalPath,accountant),200)
+assert.equal(formalResult.budget.status,'approved')
+assert.equal(formalResult.budget.scenario_revision_id,saved.id)
+assert.equal(formalResult.comparison.policies.budget_status,'formally_approved')
+assert.deepEqual(formalResult.comparison.cumulative_comparable_prefix,compared.cumulative_comparable_prefix)
+const formalPage=await get(route('/finance/intelligence/budgets',{org,budget:formal.id,track:'1'}),manager)
+assert.equal(formalPage.status,200)
+const formalText=await formalPage.text()
+assert.match(formalText,/Presupuesto aprobado y ejecución real/)
+assert.match(formalText,/Approved annual CI budget/)
+for(const a of [outsider,logistics]){
+ const response=await get(route('/finance/intelligence/budgets',{org,budget:formal.id,track:'1'}),a)
+ assert.equal(response.status,200)
+ const denied=await response.text()
+ assert.match(denied,/Acceso financiero restringido/)
+ assert.doesNotMatch(denied,/Approved annual CI budget|Presupuesto aprobado y ejecución real/)
+}
+const revision3=await command(owner,'fi_scenario_command','fi.scenario.revise',{scenario_id:saved.scenario_id,expected_revision_id:second.id,title:'Revised annual scenario',note:'New approved horizon assumptions',months:12,events:[]})
+const replacementInput={...formalInput,scenario_revision_id:revision3.id,replaces_budget_id:formal.id,title:'Replacement CI budget'}
+const replacement=await command(owner,'fi_budget_command','fi.budget.propose',replacementInput)
+assert.equal((await jsonResponse(await get(formalPath,owner),200)).budget.status,'approved')
+await command(manager,'fi_budget_command','fi.budget.decide',{id:replacement.id,decision:'approved',note:'Approve replacement after review'})
+const superseded=await jsonResponse(await get(formalPath,owner),200)
+assert.equal(superseded.budget.status,'superseded')
+assert.equal(superseded.budget.replaced_by_budget_id,replacement.id)
+assert.equal(superseded.comparison.policies.budget_status,'historical_superseded')
+assert.deepEqual(superseded.comparison.cumulative_comparable_prefix,formalResult.comparison.cumulative_comparable_prefix)
+const newFormal=await jsonResponse(await get(route('/api/financial-intelligence/budget/official',{org,budget:replacement.id}),owner),200)
+assert.equal(newFormal.budget.status,'approved')
+assert.equal(newFormal.comparison.months[0].metrics.net_profit.budget,'0.00')
+const registry=ok(await owner.client.from('fi_budget_status').select('id,status').eq('organization_id',org),'budget registry')
+assert.equal(registry.filter(b=>b.status==='approved').length,1)
+const afterBudget=ok(await owner.client.from('ledger_vouchers').select('id').eq('organization_id',org),'ledger after budget governance')
+assert.deepEqual(new Set(afterBudget.map(v=>v.id)),new Set([voucher.id,realVoucher.id]))
+console.log('PASS: immutable budget approval and substitution, exact historical execution, tenant isolation, no official ledger writes')
