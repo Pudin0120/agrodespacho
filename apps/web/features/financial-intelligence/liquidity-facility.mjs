@@ -97,3 +97,36 @@ export async function loadLiquidityFacility(client,org,scenario,revision,policy)
  if(!replay)return null
  return {revision_id:replay.revision.revision_id,input_sha256:replay.revision.input_sha256,...simulateLiquidityFacility(replay.projection,policy)}
 }
+
+// If the ceiling maintains reserve at every observed stage, its draw decisions
+// were never constrained. Any cap at least its peak principal yields the same
+// path; a smaller cap cannot meet at least one required draw. Verify the exact
+// cent boundary rather than relying on an assumed monotone numeric search.
+export function sizeLiquidityFacility(projection,input){
+ const policy=validateFacility(input),ceiling=simulateLiquidityFacility(projection,policy)
+ const metadata={schema_version:1,source:'minimum_revolving_credit_limit_simulation',organization_id:projection.organization_id,scenario_id:projection.scenario_id,classification_version_id:projection.classification_version_id,currency_code:projection.currency_code,start_month:projection.start_month,end_month_exclusive:projection.end_month_exclusive,ceiling_policy:policy,ceiling_summary:ceiling.summary,policies:{...ceiling.policies,sizing:'smallest_feasible_cent_for_fixed_reserve_rate_repayment_and_baseline',proof:'feasible_ceiling_peak_then_replay_and_one_cent_less',outside_ceiling:'not_extrapolated'}}
+ if(ceiling.summary.status!=='reserve_maintained')return {...metadata,status:'ceiling_insufficient',minimum_limit:null,minimum_result:null,predecessor:null,ceiling_result:ceiling,evaluations:1}
+ const peak=money(ceiling.summary.peak_principal),ceilingAmount=money(policy.credit_limit)
+ check(peak<=ceilingAmount,'FACILITY_SIZING_RECONCILIATION_FAILED')
+ const minimumLimit=fmt(peak),minimum=peak===ceilingAmount?ceiling:simulateLiquidityFacility(projection,{...policy,credit_limit:minimumLimit})
+ let evaluations=peak===ceilingAmount?1:2
+ check(minimum.summary.status==='reserve_maintained'&&minimum.summary.peak_principal===minimumLimit,'FACILITY_SIZING_RECONCILIATION_FAILED')
+ check(minimum.days.length===ceiling.days.length,'FACILITY_SIZING_RECONCILIATION_FAILED')
+ for(let i=0;i<minimum.days.length;i++){
+  const a=minimum.days[i],b=ceiling.days[i]
+  for(const k of ['date','draws','repayments','interest_paid','closing_cash','minimum_cash','closing_principal','peak_principal','reserve_gap'])check(a[k]===b[k],'FACILITY_SIZING_RECONCILIATION_FAILED',a.date)
+ }
+ let predecessor=null
+ if(peak>0n){
+  const less=fmt(peak-1n),trial=simulateLiquidityFacility(projection,{...policy,credit_limit:less});evaluations++
+  check(trial.summary.status!=='reserve_maintained'&&money(trial.summary.maximum_reserve_gap)>0n,'FACILITY_SIZING_BOUNDARY_FAILED')
+  predecessor={credit_limit:less,status:trial.summary.status,maximum_reserve_gap:trial.summary.maximum_reserve_gap,first_breach_date:trial.summary.first_breach_date}
+ }
+ return {...metadata,status:'minimum_verified',minimum_limit:minimumLimit,minimum_result:minimum,predecessor,ceiling_result:null,evaluations}
+}
+export async function loadLiquidityFacilitySizing(client,org,scenario,revision,policy){
+ check([org,scenario,revision].every(v=>typeof v==='string'&&uuid.test(v)),'INVALID_FACILITY_SCOPE')
+ const replay=await replayScenarioRevision(client,org,scenario,revision)
+ if(!replay)return null
+ return {revision_id:replay.revision.revision_id,input_sha256:replay.revision.input_sha256,...sizeLiquidityFacility(replay.projection,policy)}
+}

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {taxonomy} from '../features/financial-intelligence/foundation.mjs'
 import {runProjectionLedger} from '../features/financial-intelligence/projection-ledger.mjs'
-import {simulateLiquidityFacility,validateFacility,parseFacilityParams} from '../features/financial-intelligence/liquidity-facility.mjs'
+import {simulateLiquidityFacility,sizeLiquidityFacility,validateFacility,parseFacilityParams} from '../features/financial-intelligence/liquidity-facility.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balance=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 balance.cash='100.00';balance.contributed_capital='100.00'
@@ -75,4 +75,32 @@ test('invalid or duplicate parameters and tampered projection fail closed',()=>{
  assert.deepEqual(parseFacilityParams(q),validateFacility(policy))
  q.append('reserve','10');assert.throws(()=>parseFacilityParams(q),e=>e.code==='INVALID_FACILITY_INPUT')
  const p=run();p.vouchers[0].cash_effect='1.00';assert.throws(()=>simulateLiquidityFacility(p,policy),e=>e.code==='LIQUIDITY_RECONCILIATION_FAILED')
+})
+
+test('dimensioning verifies the smallest cent and identical trajectory at the feasible peak',()=>{
+ const r=sizeLiquidityFacility(run(),policy)
+ assert.equal(r.status,'minimum_verified')
+ assert.equal(r.minimum_limit,'70.00')
+ assert.equal(r.predecessor.credit_limit,'69.99')
+ assert.equal(r.predecessor.maximum_reserve_gap,'0.01')
+ assert.equal(r.minimum_result.summary.total_interest,'0.21')
+ assert.equal(r.minimum_result.summary.closing_cash,'49.79')
+ assert.equal(r.evaluations,3)
+})
+test('dimensioning includes financing of accrued interest and refuses infeasible ceiling',()=>{
+ const p=run([expense])
+ const r=sizeLiquidityFacility(p,{...policy,credit_limit:'100'})
+ assert.equal(r.minimum_limit,'72.03')
+ assert.equal(r.minimum_result.summary.closing_cash,'20.00')
+ assert.equal(r.predecessor.maximum_reserve_gap,'0.01')
+ const impossible=sizeLiquidityFacility(p,{...policy,credit_limit:'70'})
+ assert.equal(impossible.status,'ceiling_insufficient')
+ assert.equal(impossible.minimum_limit,null)
+ assert.equal(impossible.ceiling_result.summary.maximum_reserve_gap,'2.03')
+})
+test('no required facility is a verified zero, not an unknown estimate',()=>{
+ const r=sizeLiquidityFacility(run([]),policy)
+ assert.equal(r.minimum_limit,'0.00')
+ assert.equal(r.predecessor,null)
+ assert.equal(r.minimum_result.summary.total_interest,'0.00')
 })
