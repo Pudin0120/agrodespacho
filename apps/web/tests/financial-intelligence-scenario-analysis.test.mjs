@@ -1,0 +1,65 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {taxonomy} from '../features/financial-intelligence/foundation.mjs'
+import {runProjectionLedger} from '../features/financial-intelligence/projection-ledger.mjs'
+import {compileOperatingPlan} from '../features/financial-intelligence/operating-plan.mjs'
+import {compareScenarioRevisions,parseRevisionRefs} from '../features/financial-intelligence/scenario-comparison.mjs'
+import {runOperatingSensitivity,applyOperatingStress,zeroStress,parseStressParams} from '../features/financial-intelligence/operating-sensitivity.mjs'
+const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
+function baseline(){
+ const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
+ Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
+ return {schema_version:1,source:'approved_closed_ledger',organization_id:org,period_id:period,currency_code:'COP',month_start:'2026-11-01',classification:{id:version,organization_id:org,period_id:period,status:'approved'},control:{reconciliation:'reconciled'},projection:{ready:true,classification_version_id:version,opening_month:'2026-12-01',opening_balances:balances}}
+}
+const terms=[{lag_days:0,share_bps:5000},{lag_days:30,share_bps:5000}]
+function fixture(n,unit='100'){
+ const statement=baseline(),plan={id:id(4+n),organization_id:org,classification_version_id:version,months:2,sales:[{id:id(40),label:'Venta de papa',date:'2026-12-20',quantity:'2',unit_price:unit,unit_cost:'40',revenue_bucket:'agricultural_sales',output_tax_bps:0,collection_terms:terms}],purchases:[],expenses:[{id:id(41),label:'Gasto fijo',date:'2026-12-21',amount:'10',expense_bucket:'administrative_expense',payable_bucket:'trade_payables',recoverable_tax_bps:0,payment_terms:[{lag_days:0,share_bps:10000}]}],opening_settlements:[]}
+ const events=compileOperatingPlan(statement,plan).scenario.events,scenario=id(10+n),revision={status:'saved_inputs',organization_id:org,scenario_id:scenario,revision_id:id(20+n),revision:1,period_id:period,classification_version_id:version,input_sha256:'a'.repeat(64),months:2,title:'Plan '+n,events,operating_source:{compiler_version:1,plan}}
+ return {statement,plan,replay:{schema_version:1,revision,projection:runProjectionLedger(statement,{id:scenario,organization_id:org,classification_version_id:version,months:2,events})}}
+}
+test('comparison fixes scope and differentiates horizon flows from closing balances',()=>{
+ const a=fixture(1),b=fixture(2,'110'),r=compareScenarioRevisions(org,[a.replay,b.replay]),v=r.variants[1]
+ assert.equal(v.horizon.net_profit.delta,'20.00')
+ assert.equal(v.horizon.closing_cash.delta,'20.00')
+ assert.equal(v.horizon.total_assets.reference,'1610.00')
+ assert.equal(v.months[0].metrics.closing_cash.delta,'10.00')
+ assert.equal(v.months[1].metrics.closing_cash.delta,'20.00')
+ assert.equal(v.horizon.minimum_cash.delta,'0.00')
+ assert.equal(r.reference_revision_id,a.replay.revision.revision_id)
+ assert.throws(()=>compareScenarioRevisions(org,[a.replay,a.replay]),e=>e.code==='DUPLICATE_COMPARISON_REVISION')
+ assert.throws(()=>compareScenarioRevisions(org,[a.replay,{...b.replay,revision:{...b.replay.revision,organization_id:id(99)}}]),e=>e.code==='INVALID_COMPARISON_REVISION')
+})
+test('reference list rejects ambiguous or duplicate revisions',()=>{
+ const a=id(1)+':'+id(2),b=id(1)+':'+id(3)
+ assert.equal(parseRevisionRefs([a,b]).length,2)
+ assert.throws(()=>parseRevisionRefs([a,a]),e=>e.code==='INVALID_COMPARISON_REFS')
+})
+test('stress recomputes quantity, price, cost, cash and maturities; isolates each driver',()=>{
+ const {statement,replay,plan}=fixture(1)
+ const s={...zeroStress,sales_price_bps:-1000,sales_quantity_bps:-2000,collection_delay_days:60}
+ const result=runOperatingSensitivity(statement,replay,s),combined=result.variants[0]
+ assert.equal(result.base.net_profit,'110.00')
+ assert.equal(combined.result.operating_revenue,'144.00')
+ assert.equal(combined.result.net_profit,'70.00')
+ assert.equal(combined.result.closing_cash,'990.00')
+ assert.equal(combined.result.collections_after_horizon,'144.00')
+ assert.equal(combined.delta.net_profit,'-40.00')
+ assert.equal(result.variants.length,4)
+ assert.equal(result.variants.find(x=>x.key==='collection_delay_days').result.net_profit,'110.00')
+ assert.equal(plan.sales[0].unit_price,'100')
+ assert.equal(plan.sales[0].quantity,'2')
+})
+test('zero stress reproduces baseline and invalid maturity is explicit',()=>{
+ const {statement,replay,plan}=fixture(1),r=runOperatingSensitivity(statement,replay,zeroStress)
+ assert.equal(r.variants[0].delta.net_profit,'0.00')
+ assert.deepEqual(r.variants[0].result,r.base)
+ assert.throws(()=>applyOperatingStress({...plan,sales:[{...plan.sales[0],collection_terms:[{lag_days:730,share_bps:10000}]}]},{...zeroStress,collection_delay_days:1}),e=>e.code==='STRESS_MATURITY_OUT_OF_RANGE')
+ const q=new URLSearchParams(Object.entries(zeroStress).map(([k,v])=>[k,String(v)]))
+ assert.deepEqual(parseStressParams(q),zeroStress)
+ q.append('sales_price_bps','1');assert.throws(()=>parseStressParams(q),e=>e.code==='INVALID_STRESS_VALUE')
+})
+test('manual events may not silently disappear during sensitivity analysis',()=>{
+ const {statement,replay}=fixture(1)
+ const r={...replay,revision:{...replay.revision,events:[...replay.revision.events,{id:id(99),business_date:'2026-12-01',sequence:1,kind:'capital_contribution',description:'Funding',payload:{amount:'1.00'}}]}}
+ assert.throws(()=>runOperatingSensitivity(statement,r,zeroStress),e=>e.code==='STRESS_MANUAL_EVENTS_UNSUPPORTED')
+})
