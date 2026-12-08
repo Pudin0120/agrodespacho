@@ -39,6 +39,7 @@ export const groups=[
  entry('/finance/intelligence','Financial Intelligence 360','Clasificación histórica, estados de gestión y bases prospectivas.',FIN,'inteligencia financiera proyecciones balance resultado'),
  entry('/finance/intelligence/scenarios','Escenarios financieros','Simulación de hipótesis versionadas, flujo de efectivo y estados proyectados.',FIN,'presupuesto prospectiva partida doble'),
  entry('/finance/intelligence/budgets','Gobierno presupuestal','Aprobación independiente y seguimiento de presupuestos vigentes e históricos.',FIN,'presupuesto ejecución desviaciones aprobación'),
+ entry('/finance/intelligence/analysis','Análisis de decisiones','Comparación de escenarios, indicadores y sensibilidad operativa.',FIN,'comparación sensibilidad rentabilidad'),
  entry('/finance/ledger/closing','Cierre contable','Periodos y cierre de libros.',FIN),
  entry('/finance/ledger/inventory','Contabilidad de inventarios','Movimientos y valoración contabilizada.',FIN),
  entry('/finance/ledger/sales-tax','Contabilización fiscal de ventas','Comprobantes de impuestos y conciliación.',FIN),

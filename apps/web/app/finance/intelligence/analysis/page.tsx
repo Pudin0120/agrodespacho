@@ -1,0 +1,67 @@
+import Link from 'next/link'
+import {redirect} from 'next/navigation'
+import {supabase} from '../../../../lib/supabase'
+import {loadScenarioComparison,parseRevisionRefs,comparisonMetrics,type ScenarioComparison} from '../../../../features/financial-intelligence/scenario-comparison.mjs'
+import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,type SensitivityResult,type StressInput} from '../../../../features/financial-intelligence/operating-sensitivity.mjs'
+import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
+import {NexusDataTable} from '../../../../features/design/nexus-data-table'
+import {FinancialHero} from '../../../../features/finance/nexus-finance'
+import {formatFinancialAmount} from '../../../../features/finance/financial-model.mjs'
+import {ProjectionError} from '../../../../features/financial-intelligence/projection-ledger.mjs'
+import '../../../operations/operations.css'
+export const dynamic='force-dynamic'
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+type Head={scenario_id:string;revision_id:string;revision:number;title:string;months:number;classification_version_id:string}
+const messages:Record<string,string>={COMPARISON_SCOPE_MISMATCH:'Selecciona revisiones con la misma base aprobada, moneda y horizonte.',COMPARISON_OPENING_MISMATCH:'Las aperturas no son idénticas.',INVALID_COMPARISON_REFS:'Selecciona entre dos y cinco revisiones distintas.',COMPARISON_REVISION_NOT_FOUND:'No se pudo consultar una revisión seleccionada.',STRESS_MANUAL_EVENTS_UNSUPPORTED:'La sensibilidad automática no puede modificar escenarios con movimientos manuales. Utiliza una revisión compuesta exclusivamente por hipótesis operativas.',STRESS_OPERATING_SOURCE_REQUIRED:'La revisión no conserva una fuente operativa verificada.',INVALID_STRESS_VALUE:'Comprueba los límites de las perturbaciones.'}
+const stressLabels:Record<string,string>={combined:'Impacto combinado',...stressDefinitions}
+export default async function Analysis({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
+ const raw=await searchParams,one=(k:string)=>typeof raw[k]==='string'?raw[k]:undefined,p=new URLSearchParams()
+ for(const [k,v] of Object.entries(raw)){if(Array.isArray(v))for(const item of v)p.append(k,item);else if(typeof v==='string')p.append(k,v)}
+ const client=await supabase(),{data:{user},error:authError}=await client.auth.getUser()
+ if(authError||!user)redirect('/')
+ const members=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
+ if(members.error)return <main className="workspace"><p role="alert">No se pudieron comprobar los permisos.</p></main>
+ const requested=one('org'),member=members.data?.find(x=>x.organization_id===requested)||(!requested&&p.getAll('org').length===0?members.data?.[0]:undefined)
+ if(!member)return <main className="workspace"><h1>Acceso financiero restringido</h1><p role="alert">No tienes autorización para consultar esta empresa o módulo.</p></main>
+ const org=member.organization_id,href=(query:Record<string,string>={})=>'/finance/intelligence/analysis?'+new URLSearchParams({org,...query}),scenarioHref=(scenario:string,revision:string)=>'/finance/intelligence/scenarios?'+new URLSearchParams({org,scenario,revision})
+ const query=await client.from('fi_scenario_heads').select('scenario_id,revision_id,revision,title,months,classification_version_id',{count:'exact'}).eq('organization_id',org).order('created_at',{ascending:false}).order('scenario_id').limit(100)
+ const options=(query.data??[]) as Head[]
+ let selected:ScenarioReplay|null=null,comparison:ScenarioComparison|null=null,sensitivity:SensitivityResult|null=null,error:string|null=null,input:StressInput={...zeroStress}
+ const scenario=one('scenario'),revision=one('revision'),refs=p.getAll('ref').filter(Boolean)
+ try{
+  if(query.error)throw Error('registry unavailable')
+  if(scenario||revision){if(!scenario||!revision||!uuid.test(scenario)||!uuid.test(revision))throw Error('invalid scope');selected=await replayScenarioRevision(client,org,scenario,revision);if(!selected)throw Error('missing revision')}
+  if(one('mode')==='compare'){
+   comparison=await loadScenarioComparison(client,org,parseRevisionRefs(refs))
+  }else if(one('mode')==='stress'){
+   if(!selected)throw Error('missing revision')
+   input=parseStressParams(p)
+   sensitivity=await loadOperatingSensitivity(client,org,selected.revision.scenario_id,selected.revision.revision_id,input)
+  }
+ }catch(e){error=e instanceof ProjectionError?messages[e.code]??'No se pudo verificar el análisis. Revisa los datos y la revisión seleccionada.':'No se pudo verificar el análisis.'}
+ const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
+ const choices=[...(selected&&!options.some(o=>o.revision_id===selected!.revision.revision_id)?[{scenario_id:selected.revision.scenario_id,revision_id:selected.revision.revision_id,revision:selected.revision.revision,title:selected.revision.title,months:selected.revision.months,classification_version_id:selected.revision.classification_version_id}]:[]),...options]
+ const cfmt=(v:string,currency:string)=>formatFinancialAmount(v,currency)
+ const compareApi=new URLSearchParams({org});for(const ref of refs)compareApi.append('ref',ref)
+ const stressApi=new URLSearchParams({org,scenario:scenario??'',revision:revision??''});for(const [k,v] of Object.entries(input))stressApi.append(k,String(v))
+ return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>FINANCIAL INTELLIGENCE 360</small><nav><Link href={'/finance/intelligence?org='+org}>Estados históricos</Link><Link href={'/finance/intelligence/scenarios?org='+org}>Escenarios</Link><Link href={'/finance/intelligence/budgets?org='+org}>Presupuestos</Link><Link aria-current="page" href={href()}>Análisis</Link></nav></aside><main className="workspace"><header><div><h1>Análisis de decisiones financieras</h1><p>Compara alternativas y somete sus hipótesis a perturbaciones controladas.</p></div></header>
+ <FinancialHero eyebrow="FINANCIAL DECISION LAB" title="Mide el impacto antes de decidir." description="Resultados exactos de simulaciones fijadas, sin escritura contable ni probabilidades inventadas." stats={[{label:'Revisiones comparadas',value:comparison?.variants.length??null},{label:'Pruebas de sensibilidad',value:sensitivity?.variants.length??null},{label:'Escrituras contables',value:0}]}/>
+ {error&&<section className="panel"><p role="alert">{error}</p></section>}
+ <section className="panel"><h2>Comparar revisiones exactas</h2><p>La primera revisión es la referencia. Solo se comparan bases contables y horizontes idénticos. Se ofrecen las últimas 100 revisiones principales y, al llegar desde una revisión histórica, esa revisión concreta.</p>
+ {(query.count??0)>100&&<p>Se muestran 100 escenarios. Abre otro desde su historial para incorporarlo como referencia.</p>}
+ <form method="get"><input type="hidden" name="org" value={org}/><input type="hidden" name="mode" value="compare"/>{Array.from({length:5},(_,i)=><label key={i}>{i===0?'Revisión de referencia':'Alternativa '+i}<select name="ref" required={i<2} defaultValue={refs[i]??(i===0?selectedRef??'':'')}><option value="">Seleccionar</option>{choices.map(o=><option key={o.revision_id} value={o.scenario_id+':'+o.revision_id}>{o.title} · v{o.revision} · {o.months} meses</option>)}</select></label>)}<button type="submit">Comparar escenarios</button></form></section>
+ {comparison&&<section className="panel"><h2>Comparación de escenarios</h2><p>Horizonte {comparison.start_month} — {comparison.end_month_exclusive} (fin exclusivo). Las desviaciones son alternativa menos referencia, no una clasificación de conveniencia.</p>
+ <NexusDataTable label="Resultados por alternativa" columns={[{label:'Revisión'},{label:'Resultado neto',numeric:true},{label:'Diferencia',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit máximo',numeric:true},{label:'Días con cierre negativo',numeric:true},{label:'Control'}]} rows={comparison.variants.map((v,i)=>({id:v.revision_id,search:v.title,cells:[<Link key={v.revision_id} href={scenarioHref(v.scenario_id,v.revision_id)}>{i===0?'Referencia · ':''}{v.title} · v{v.revision}</Link>,cfmt(v.horizon.net_profit.alternative,comparison.currency_code),cfmt(v.horizon.net_profit.delta,comparison.currency_code),cfmt(v.horizon.closing_cash.alternative,comparison.currency_code),cfmt(v.horizon.funding_gap.alternative,comparison.currency_code),v.liquidity.negative_close_days,v.status==='balanced'?'Conciliado':v.status==='cash_shortfall'?'Déficit':'Revisar saldos']}))}/>
+ <NexusDataTable label="Desviaciones del horizonte contra la referencia" columns={[{label:'Indicador'},...comparison.variants.map((v,i)=>({label:i===0?'Referencia':v.title+' · v'+v.revision,numeric:true}))]} rows={Object.entries(comparisonMetrics).map(([k,label])=>({id:k,search:label,cells:[label,...comparison!.variants.map((v,i)=>cfmt(i===0?v.horizon[k].reference:v.horizon[k].delta,comparison!.currency_code))]}))}/>
+ {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
+ <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
+ <section className="panel"><h2>Sensibilidad operativa</h2>{!selected?<p>Abre una revisión de escenario con hipótesis operativas y selecciona «Analizar sensibilidad» desde su detalle.</p>:<>
+ <p><Link href={scenarioHref(selected.revision.scenario_id,selected.revision.revision_id)}>{selected.revision.title} · v{selected.revision.revision}</Link>. Los cambios son deterministas; no son previsiones probabilísticas. Se conservan las cantidades compradas, los impuestos y las liquidaciones iniciales. No se ejecuta financiación automática.</p>
+ <form method="get"><input type="hidden" name="org" value={org}/><input type="hidden" name="scenario" value={selected.revision.scenario_id}/><input type="hidden" name="revision" value={selected.revision.revision_id}/><input type="hidden" name="mode" value="stress"/>
+ <p>100 puntos básicos = 1%. Por ejemplo, −1000 equivale a una reducción del 10%.</p>{Object.entries(stressDefinitions).map(([key,label])=><label key={key}>{label}{key==='collection_delay_days'?' (días)':' (puntos básicos)'}<input type="number" name={key} min={key==='collection_delay_days'?0:-9000} max={key==='collection_delay_days'?365:20000} step={1} required defaultValue={input[key as keyof StressInput]}/></label>)}<button type="submit" disabled={!selected.revision.operating_source||!!selected.operating_source?.manual_event_ids.length}>Calcular sensibilidad</button></form>
+ {!selected.revision.operating_source||selected.operating_source?.manual_event_ids.length?<p role="status">Se requiere una revisión exclusivamente generada desde hipótesis operativas.</p>:null}</>}</section>
+ {sensitivity&&<section className="panel"><h2>Impactos de sensibilidad</h2><p>La prueba combinada modifica todas las variables elegidas. Cada prueba individual aísla una variable, sin sumar efectos no lineales.</p>
+ <NexusDataTable label="Impacto individual y combinado" columns={[{label:'Prueba'},{label:'Resultado neto',numeric:true},{label:'Diferencia de resultado',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit máximo',numeric:true},{label:'Cobros fuera del horizonte',numeric:true},{label:'Control'}]} rows={[{id:'base',search:'Base',cells:['Base',cfmt(sensitivity.base.net_profit,sensitivity.currency_code),'—',cfmt(sensitivity.base.closing_cash,sensitivity.currency_code),cfmt(sensitivity.base.funding_gap,sensitivity.currency_code),cfmt(sensitivity.base.collections_after_horizon,sensitivity.currency_code),sensitivity.base.status]},...sensitivity.variants.map(v=>({id:v.key,search:stressLabels[v.key],cells:[stressLabels[v.key],v.result?cfmt(v.result.net_profit,sensitivity!.currency_code):'—',v.delta?cfmt(v.delta.net_profit,sensitivity!.currency_code):'—',v.result?cfmt(v.result.closing_cash,sensitivity!.currency_code):'—',v.result?cfmt(v.result.funding_gap,sensitivity!.currency_code):'—',v.result?cfmt(v.result.collections_after_horizon,sensitivity!.currency_code):'—',v.error?'Hipótesis inválida: '+v.error:v.result?.status??'—']}))]}/>
+ <Link href={'/api/financial-intelligence/sensitivity?'+stressApi}>Resultados exactos (JSON)</Link></section>}
+ </main></div>
+}
