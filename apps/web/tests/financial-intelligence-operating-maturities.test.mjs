@@ -5,6 +5,7 @@ import {runProjectionLedger} from '../features/financial-intelligence/projection
 import {compileOperatingPlan} from '../features/financial-intelligence/operating-plan.mjs'
 import {verifyOperatingPlanLink} from '../features/financial-intelligence/operating-source.mjs'
 import {analyzeOperatingMaturities} from '../features/financial-intelligence/operating-maturities.mjs'
+import {analyzeSourceEconomics} from '../features/financial-intelligence/source-economics.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3),scenario=id(4)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',trade_receivables:'50',inventory:'500',producer_payables:'30',contributed_capital:'1520'})
@@ -63,4 +64,34 @@ test('missing, changed, duplicated or out-of-scope maturities fail closed',()=>{
  }
  const r=fixture();r.operating_source=null
  assert.throws(()=>analyzeOperatingMaturities(r),e=>e.code==='MATURITY_VERIFIED_SOURCE_REQUIRED')
+})
+
+test('source economics distinguishes cost of goods sold, purchases, tax and cash collection',()=>{
+ const r=analyzeSourceEconomics(fixture())
+ assert.equal(r.sales_summary.net_sales,'200.00')
+ assert.equal(r.sales_summary.direct_cost,'80.00')
+ assert.equal(r.sales_summary.direct_contribution,'120.00')
+ assert.equal(r.sales_summary.contribution_margin_percent,'60.00')
+ assert.equal(r.sales_summary.output_tax,'38.00')
+ assert.equal(r.sales_summary.collections_in_horizon,'119.00')
+ assert.equal(r.sales_summary.collections_after_horizon,'119.00')
+ assert.equal(r.sales_summary.collection_share_percent,'50.00')
+ assert.equal(r.summary.source.operating_expenses,'10.00')
+ assert.equal(r.summary.source.operating_profit,'110.00')
+ assert.equal(r.summary.source.net_profit,'110.00')
+ assert.deepEqual(r.summary.source,r.summary.projected)
+ assert.equal(r.revenue_groups[1].contribution_margin_percent,null)
+})
+test('manual revenue, expense and direct cost are separate and reconcile exactly',()=>{
+ const manual=[
+ {id:id(20),business_date:'2026-12-03',sequence:1,kind:'sale',description:'Independent commission',payload:{revenue_bucket:'commission_revenue',payment_bucket:'cash',net_amount:'10',output_tax:'0'}},
+ {id:id(21),business_date:'2026-12-03',sequence:2,kind:'expense',description:'Independent expense',payload:{expense_bucket:'commercial_expense',payment_bucket:'cash',net_amount:'5',recoverable_tax:'0',cash_flow:'operating'}},
+ {id:id(22),business_date:'2026-12-03',sequence:3,kind:'cost_of_sale',description:'Independent cost',payload:{amount:'2.00'}}
+ ]
+ const a=analyzeSourceEconomics(fixture()),b=analyzeSourceEconomics(fixture(manual))
+ assert.deepEqual(b.sales_rows,a.sales_rows)
+ assert.equal(b.summary.manual.operating_revenue,'10.00')
+ assert.equal(b.summary.manual.direct_costs,'2.00')
+ assert.equal(b.summary.manual.operating_profit,'3.00')
+ assert.equal(b.summary.projected.operating_profit,'113.00')
 })
