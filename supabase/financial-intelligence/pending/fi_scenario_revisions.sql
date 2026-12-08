@@ -152,7 +152,7 @@ create function private.fi_scenario_command(org uuid,req uuid,act text,p jsonb) 
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid();prior private.command_requests%rowtype; sc public.fi_scenarios%rowtype;
  base public.fi_classification_status%rowtype; snap public.ledger_close_snapshots%rowtype;
- prev public.fi_scenario_revisions%rowtype; sid uuid; rid uuid;parent uuid;version_id uuid;
+ prev public.fi_scenario_revisions%rowtype; sid uuid; rid uuid;parent uuid;selected_base_id uuid;
  revision_no integer;horizon integer;title_value text;note_value text;normalized jsonb;answer jsonb;
 begin
  if actor is null or not private.has_role(org,array['owner','admin','accountant']) then raise exception 'not authorized' using errcode='42501';end if;
@@ -166,31 +166,31 @@ begin
  end if;
  if act='fi.scenario.create' then
   perform private.fi_event_keys(p,array['classification_version_id','title','note','months','events']);
-  version_id:=(p->>'classification_version_id')::uuid;revision_no:=1;
+  selected_base_id:=(p->>'classification_version_id')::uuid;revision_no:=1;
  else
   perform private.fi_event_keys(p,array['scenario_id','expected_revision_id','title','note','months','events']);
   sid:=(p->>'scenario_id')::uuid;parent:=(p->>'expected_revision_id')::uuid;
   select * into strict sc from public.fi_scenarios where organization_id=org and id=sid;
   select * into strict prev from public.fi_scenario_revisions where organization_id=org and scenario_id=sid order by revision desc limit 1;
   if parent is distinct from prev.id then raise exception 'scenario revision conflict' using errcode='40001';end if;
-  version_id:=sc.classification_version_id;revision_no:=prev.revision+1;
+  selected_base_id:=sc.classification_version_id;revision_no:=prev.revision+1;
  end if;
  if revision_no>10000 or jsonb_typeof(p->'title') is distinct from 'string' or jsonb_typeof(p->'note') is distinct from 'string'
  or length(trim(p->>'title')) not between 3 and 120 or length(trim(p->>'note')) not between 5 and 500
  or jsonb_typeof(p->'months') is distinct from 'number' or (p->>'months')!~'^[0-9]{1,2}$' then raise exception 'invalid scenario metadata' using errcode='22023';end if;
  horizon:=(p->>'months')::integer;title_value:=trim(p->>'title');note_value:=trim(p->>'note');
- select * into strict base from public.fi_classification_status where organization_id=org and id=version_id and status='approved';
+ select * into strict base from public.fi_classification_status where organization_id=org and id=selected_base_id and status='approved';
  select * into strict snap from public.ledger_close_snapshots where organization_id=org and period_id=base.period_id;
  if snap.purchase_clearing_balance<>0 or snap.consignment_clearing_balance<>0
- or not exists(select 1 from public.fi_classification_lines where organization_id=org and version_id=fi_scenario_command.version_id)
- or (select coalesce(sum(cumulative_debit-cumulative_credit),0) from public.fi_classification_lines where organization_id=org and version_id=fi_scenario_command.version_id and bucket='cash')<0
+ or not exists(select 1 from public.fi_classification_lines cl where cl.organization_id=org and cl.version_id=selected_base_id)
+ or (select coalesce(sum(cumulative_debit-cumulative_credit),0) from public.fi_classification_lines cl where cl.organization_id=org and cl.version_id=selected_base_id and bucket='cash')<0
  then raise exception 'approved projection baseline blocked' using errcode='22023';end if;
  normalized:=private.fi_validate_scenario_events(p->'events',(snap.month_start+interval '1 month')::date,horizon);
  if act='fi.scenario.create' then
-  insert into public.fi_scenarios(organization_id,classification_version_id,created_by) values(org,version_id,actor) returning id into sid;
+  insert into public.fi_scenarios(organization_id,classification_version_id,created_by) values(org,selected_base_id,actor) returning id into sid;
  end if;
  insert into public.fi_scenario_revisions(organization_id,scenario_id,revision,parent_revision_id,title,note,months,events,input_sha256,created_by)
- values(org,sid,revision_no,parent,title_value,note_value,horizon,normalized,encode(sha256(convert_to(jsonb_build_object('engine_version',1,'classification_version_id',version_id,'months',horizon,'events',normalized)::text,'UTF8')),'hex'),actor) returning id into rid;
+ values(org,sid,revision_no,parent,title_value,note_value,horizon,normalized,encode(sha256(convert_to(jsonb_build_object('engine_version',1,'classification_version_id',selected_base_id,'months',horizon,'events',normalized)::text,'UTF8')),'hex'),actor) returning id into rid;
  answer:=jsonb_build_object('id',rid,'scenario_id',sid,'revision',revision_no,'status','saved_inputs');
  insert into private.command_requests(organization_id,request_id,actor_id,action,payload,result) values(org,req,actor,act,p,answer);
  return answer;
