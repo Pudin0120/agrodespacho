@@ -124,10 +124,11 @@ const detachedResult=await jsonResponse(await get(route('/api/financial-intellig
 assert.equal(detachedResult.operating_source,null)
 assert.equal(detachedResult.projection.summary.cash_flow.closing_cash,'250.26')
 assert.deepEqual(await jsonResponse(await get(linkedPath,owner),200),linkedResult)
-// Direct RPC callers cannot obtain a verified replay by attaching unrelated assumptions.
-const mismatched=await command(owner,'fi_scenario_command','fi.scenario.create',{...linkedInput,title:'Mismatched source fixture',events:[]})
-const rejected=await jsonResponse(await get(route('/api/financial-intelligence/projection/replay',{org,scenario:mismatched.scenario_id,revision:mismatched.id}),owner),503)
-assert.equal(rejected.error,'SCENARIO_REPLAY_UNAVAILABLE')
+// Direct RPC callers cannot persist unrelated assumptions and movements.
+const mismatchRequest=randomUUID()
+const mismatched=await owner.client.rpc('fi_scenario_command',{org,req:mismatchRequest,act:'fi.scenario.create',p:{...linkedInput,title:'Mismatched source fixture',events:[]}})
+assert.equal(mismatched.error?.code,'22023')
+assert.equal((await owner.client.rpc('command_receipt',{org,req:mismatchRequest})).data?.status,'not_confirmed')
 const official=ok(await owner.client.from('ledger_vouchers').select('id').eq('organization_id',org),'official ledger')
 assert.deepEqual(official.map(x=>x.id),[voucher.id])
 const visible=ok(await outsider.client.from('fi_scenario_heads').select('scenario_id').eq('organization_id',org),'foreign scenario visibility')
