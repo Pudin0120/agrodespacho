@@ -129,6 +129,37 @@ const mismatchRequest=randomUUID()
 const mismatched=await owner.client.rpc('fi_scenario_command',{org,req:mismatchRequest,act:'fi.scenario.create',p:{...linkedInput,title:'Mismatched source fixture',events:[]}})
 assert.equal(mismatched.error?.code,'22023')
 assert.equal((await owner.client.rpc('command_receipt',{org,req:mismatchRequest})).data?.status,'not_confirmed')
+
+ // Differential test across both compilers: all driver kinds, half-cent
+ // rounding, remainder ties, tax, several maturities and manual supplements.
+ const rowId=n=>'30000000-0000-4000-8000-'+String(n).padStart(12,'0')
+ const differentialPlan={id:'f0000000-0000-4000-8000-abcdef123456',organization_id:org,classification_version_id:classification.id,months:2,
+ purchases:[{id:rowId(1),label:'  Compra de papa  ',date:current,quantity:'4',unit_cost:'50.01',recoverable_tax_bps:1900,payable_bucket:'producer_payables',payment_terms:[{lag_days:30,share_bps:6000},{lag_days:0,share_bps:4000}]}],
+ sales:[{id:rowId(2),label:'Venta agrícola',date:current,quantity:'2.500',unit_price:'100.01',unit_cost:'50.01',revenue_bucket:'agricultural_sales',output_tax_bps:1900,collection_terms:[{lag_days:60,share_bps:6000},{lag_days:0,share_bps:4000}]},{id:rowId(3),label:'Comisión mínima',date:current,quantity:'1',unit_price:'0.01',unit_cost:'0',revenue_bucket:'commission_revenue',output_tax_bps:0,collection_terms:[{lag_days:30,share_bps:5000},{lag_days:0,share_bps:5000}]}],
+ expenses:[{id:rowId(4),label:'Gasto administrativo',date:current,amount:'20.01',expense_bucket:'administrative_expense',payable_bucket:'trade_payables',recoverable_tax_bps:0,payment_terms:[{lag_days:0,share_bps:10000}]}],opening_settlements:[]}
+ const difference=await jsonResponse(await post(operatingPath,{period:period.id,plan:differentialPlan},owner),200)
+ assert.equal(difference.accruals.find(a=>a.source_id===rowId(2)).net_amount,'250.03')
+ assert.equal(difference.accruals.find(a=>a.source_id===rowId(2)).tax,'47.51')
+ const lastSequence=Math.max(...difference.scenario.events.filter(e=>e.business_date===current).map(e=>e.sequence))
+ const independent={id:randomUUID(),business_date:current,sequence:lastSequence+1,kind:'capital_contribution',description:'Independent funding',payload:{amount:'10.00'}}
+ const fullInput={classification_version_id:classification.id,title:'Differential compiler test',note:'Compare database and JS compiler',months:2,events:[...difference.scenario.events,independent],operating_source:{compiler_version:1,plan:differentialPlan}}
+ const full=await command(owner,'fi_scenario_command','fi.scenario.create',fullInput)
+ const fullReplay=await jsonResponse(await get(route('/api/financial-intelligence/projection/replay',{org,scenario:full.scenario_id,revision:full.id}),owner),200)
+ assert.equal(fullReplay.operating_source.generated_event_ids.length,difference.scenario.events.length)
+ assert.deepEqual(fullReplay.operating_source.manual_event_ids,[independent.id])
+ for(const events of [
+  fullInput.events.slice(1),
+  fullInput.events.map((e,i)=>i===0?{...e,description:'Different source'}:e),
+  fullInput.events.map((e,i)=>i===0?{...e,id:randomUUID()}:e),
+  fullInput.events.map((e,i)=>i===0?{...e,payload:{...e.payload,net_amount:'201.00'}}:e)
+ ]){
+  const bad=await owner.client.rpc('fi_scenario_command',{org,req:randomUUID(),act:'fi.scenario.create',p:{...fullInput,events}})
+  assert.equal(bad.error?.code,'22023')
+ }
+ const invalidOpening={...differentialPlan,opening_settlements:[{id:rowId(8),label:'Cartera inexistente',date:current,bucket:'trade_receivables',amount:'0.01'}]}
+ const badOpening=await owner.client.rpc('fi_scenario_command',{org,req:randomUUID(),act:'fi.scenario.create',p:{...fullInput,operating_source:{compiler_version:1,plan:invalidOpening}}})
+ assert.equal(badOpening.error?.code,'22023')
+
 const official=ok(await owner.client.from('ledger_vouchers').select('id').eq('organization_id',org),'official ledger')
 assert.deepEqual(official.map(x=>x.id),[voucher.id])
 const visible=ok(await outsider.client.from('fi_scenario_heads').select('scenario_id').eq('organization_id',org),'foreign scenario visibility')
