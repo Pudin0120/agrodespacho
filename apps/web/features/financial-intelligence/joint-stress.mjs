@@ -3,7 +3,7 @@ import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {ProjectionError} from './projection-ledger.mjs'
 import {compileOperatingPlan} from './operating-plan.mjs'
 import {verifyOperatingPlanLink} from './operating-source.mjs'
-import {applyOperatingStress,validateStress,zeroStress} from './operating-sensitivity.mjs'
+import {applyOperatingStress,validateStress,zeroStress,isStressDomainError} from './operating-sensitivity.mjs'
 import {evaluateRiskPolicy,validateRiskRules,parseRiskParams} from './risk-policy.mjs'
 import {analyzeProjectionLiquidity} from './liquidity-analysis.mjs'
 import {loadApprovedStatements} from './historical-statements.mjs'
@@ -73,10 +73,7 @@ export function evaluateJointStress(statement,replay,input){
    check(result.months.length===baseline.months.length&&result.months.every((m,i)=>m.month_start===baseline.months[i].month_start),'JOINT_STRESS_MONTH_FAILED')
    return {...s,status:'calculated',result,error:null}
   }catch(e){
-   if(!(e instanceof ProjectionError))throw e
-   // Internal reconciliation defects must fail the entire computation; they
-   // are not admissible stochastic states.
-   if(e.code==='JOINT_STRESS_MONTH_FAILED'||/RECONCILIATION|MISMATCH|COVERAGE|RECONCILE/.test(e.code))throw e
+   if(!isStressDomainError(e))throw e
    return {...s,status:'invalid_assumption',result:null,error:e.code}
   }
  })

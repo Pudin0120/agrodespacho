@@ -8,7 +8,8 @@ import {findPriceThreshold,parsePriceThresholdParams} from '../features/financia
 import {evaluateStressGrid,parseStressGridParams} from '../features/financial-intelligence/stress-grid.mjs'
 import {evaluateWeightedGrid,parseWeightedGridParams,validateJointWeights,summarizeWeightedGrid} from '../features/financial-intelligence/weighted-grid.mjs'
 import {evaluateJointStress,parseJointStressParams,encodeJointStressState,validateJointStress} from '../features/financial-intelligence/joint-stress.mjs'
-import {zeroStress} from '../features/financial-intelligence/operating-sensitivity.mjs'
+import {zeroStress,isStressDomainError} from '../features/financial-intelligence/operating-sensitivity.mjs'
+import {ProjectionError} from '../features/financial-intelligence/projection-ledger.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -186,4 +187,10 @@ test('native form vectors and canonical tuples parse identically, mixed formats 
  assert.deepEqual(parseJointStressParams(q),validateJointStress(jointInput))
  q.append('state',encodeJointStressState(jointInput.states[0]))
  assert.throws(()=>parseJointStressParams(q),e=>e.code==='INVALID_JOINT_STRESS')
+})
+
+test('stress error classification never treats an invariant failure as a stochastic outcome',()=>{
+ for(const code of ['STRESS_QUANTITY_OUT_OF_RANGE','PLAN_AMOUNT_OVERFLOW','PLAN_NET_ROUNDS_TO_ZERO','OPERATING_PLAN_EVENT_LIMIT','INVALID_PLAN_MONEY'])assert.equal(isStressDomainError(new ProjectionError(code)),true)
+ for(const code of ['PROJECTED_EQUATION_MISMATCH','INVALID_LIQUIDITY_VOUCHER','RISK_COVERAGE_MISMATCH','INVALID_OPERATING_PLAN_SCOPE','UNKNOWN_NEW_INTERNAL_ERROR'])assert.equal(isStressDomainError(new ProjectionError(code)),false)
+ assert.equal(isStressDomainError(new Error('PLAN_AMOUNT_OVERFLOW')),false)
 })

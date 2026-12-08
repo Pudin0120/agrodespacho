@@ -2,7 +2,7 @@ import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {ProjectionError} from './projection-ledger.mjs'
 import {verifyOperatingPlanLink} from './operating-source.mjs'
 import {compileOperatingPlan} from './operating-plan.mjs'
-import {applyOperatingStress,zeroStress} from './operating-sensitivity.mjs'
+import {applyOperatingStress,zeroStress,isStressDomainError} from './operating-sensitivity.mjs'
 import {analyzeProjectionLiquidity} from './liquidity-analysis.mjs'
 import {loadApprovedStatements} from './historical-statements.mjs'
 import {replayScenarioRevision} from './scenario-replay.mjs'
@@ -40,7 +40,7 @@ export function evaluateStressGrid(statement,replay,input){
    const result=price===0&&quantity===0?baseline:summarize(compileOperatingPlan(statement,applyOperatingStress(plan,{...zeroStress,sales_price_bps:price,sales_quantity_bps:quantity})))
    cells.push({price_bps:price,quantity_bps:quantity,status:'calculated',result,delta:Object.fromEntries(amountKeys.map(k=>[k,fmt(money(result[k])-money(baseline[k]))])),error:null})
   }catch(e){
-   if(!(e instanceof ProjectionError))throw e
+   if(!isStressDomainError(e))throw e
    cells.push({price_bps:price,quantity_bps:quantity,status:'invalid_assumption',result:null,delta:null,error:e.code})
   }
  }

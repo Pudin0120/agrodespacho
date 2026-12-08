@@ -2,7 +2,7 @@ import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {ProjectionError} from './projection-ledger.mjs'
 import {compileOperatingPlan} from './operating-plan.mjs'
 import {verifyOperatingPlanLink} from './operating-source.mjs'
-import {applyOperatingStress,zeroStress} from './operating-sensitivity.mjs'
+import {applyOperatingStress,zeroStress,isStressDomainError} from './operating-sensitivity.mjs'
 import {analyzeProjectionLiquidity} from './liquidity-analysis.mjs'
 import {loadApprovedStatements} from './historical-statements.mjs'
 import {replayScenarioRevision} from './scenario-replay.mjs'
@@ -69,7 +69,7 @@ export function findPriceThreshold(statement,replay,targetInput){
  const predecessor=before===null?null:{bps:threshold-1,operating_profit:fmt(before.profit),target_shortfall:fmt(target-before.profit)}
  let candidate
  try{candidate=summary(compileOperatingPlan(statement,applyOperatingStress(plan,{...zeroStress,sales_price_bps:threshold})))}catch(e){
-  if(!(e instanceof ProjectionError))throw e
+  if(!isStressDomainError(e))throw e
   return {...metadata,status:'accounting_threshold_not_replayable',domain,threshold_bps:threshold,predecessor,candidate:null,error:e.code,evaluations}
  }
  check(money(candidate.operating_revenue)===t.revenue&&money(candidate.operating_profit)===t.profit,'PRICE_THRESHOLD_RECONCILIATION_FAILED')

@@ -11,3 +11,4 @@ export function applyOperatingStress(plan:OperatingPlan,input:StressInput):Opera
 export function parseStressParams(params:URLSearchParams):StressInput
 export function runOperatingSensitivity(statement:ApprovedStatements,replay:ScenarioReplay,input:StressInput):SensitivityResult
 export function loadOperatingSensitivity(client:unknown,org:string,scenario:string,revision:string,input:StressInput):Promise<SensitivityResult|null>
+export function isStressDomainError(error:unknown):error is import('./projection-ledger.mjs').ProjectionError

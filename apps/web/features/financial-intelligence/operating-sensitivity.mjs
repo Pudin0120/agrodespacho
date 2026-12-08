@@ -16,6 +16,11 @@ export function validateStress(s){
  for(const k of keys){const v=s[k];check(Number.isSafeInteger(v)&&(k==='collection_delay_days'?v>=0&&v<=365:v>=-9000&&v<=20000),'INVALID_STRESS_VALUE',k)}
  return {...s}
 }
+// A verified base can fail to compile after a valid driver change only in
+// specific bounded domains. Never disguise a broken accounting invariant or
+// an unexpected programming failure as a low-probability invalid assumption.
+const stressDomainErrors=new Set(['STRESS_AMOUNT_OVERFLOW','STRESS_QUANTITY_OUT_OF_RANGE','STRESS_MATURITY_OUT_OF_RANGE','PLAN_NET_ROUNDS_TO_ZERO','PLAN_AMOUNT_OVERFLOW','INVALID_PLAN_MONEY','OPERATING_PLAN_EVENT_LIMIT','OPERATING_PLAN_DATE_OVERFLOW'])
+export function isStressDomainError(e){return e instanceof ProjectionError&&stressDomainErrors.has(e.code)}
 const change=(n,bps)=>(n*BigInt(10000+bps)+5000n)/10000n
 function price(v,bps){const n=change(money(v),bps);check(n<10n**24n,'STRESS_AMOUNT_OVERFLOW');return fmt(n)}
 function qty(v,bps){
@@ -54,7 +59,7 @@ export function runOperatingSensitivity(statement,replay,input){
    const modified=applyOperatingStress(plan,c.input),result=summarize(compileOperatingPlan(statement,modified))
    return {key:c.key,input:c.input,status:'calculated',result,delta:Object.fromEntries(monetary.map(k=>[k,fmt(money(result[k])-money(base[k]))])),error:null}
   }catch(e){
-   if(!(e instanceof ProjectionError))throw e
+   if(!isStressDomainError(e))throw e
    return {key:c.key,input:c.input,status:'invalid_assumption',result:null,delta:null,error:e.code}
   }
  })
