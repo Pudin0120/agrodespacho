@@ -32,7 +32,7 @@ select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001'
 do $check$
 declare org uuid:='b1000000-0000-4000-8000-000000000001';actor uuid:=auth.uid();reviewer uuid:='a1000000-0000-4000-8000-000000000004';
  past date:=(date_trunc('month',current_date)-interval '1 month')::date; opening date:=date_trunc('month',current_date)::date;
- period_value uuid;asset_key uuid;equity_key uuid;r jsonb;v uuid;req uuid:=gen_random_uuid();p jsonb;version1 uuid;sid uuid;rid uuid;rid2 uuid;events jsonb;ev jsonb;payload jsonb;before_count bigint;
+ period_value uuid;asset_key uuid;equity_key uuid;r jsonb;v uuid;req uuid:=gen_random_uuid();p jsonb;version1 uuid;sid uuid;rid uuid;rid2 uuid;events jsonb;ev jsonb;payload jsonb;before_count bigint;first_revision jsonb;latest_revision jsonb;
 begin
  r:=public.ledger_command(org,gen_random_uuid(),'ledger.period',jsonb_build_object('month_start',past));period_value:=(r->>'id')::uuid;
  r:=public.ledger_command(org,gen_random_uuid(),'ledger.account','{"code":"1105","name":"Efectivo de prueba","account_class":"asset","normal_side":"debit","is_postable":true}');asset_key:=(r->>'id')::uuid;
@@ -57,10 +57,16 @@ begin
  r:=public.fi_scenario_command(org,req,'fi.scenario.create',p);sid:=(r->>'scenario_id')::uuid;rid:=(r->>'id')::uuid;
  if public.fi_scenario_command(org,req,'fi.scenario.create',p) is distinct from r then raise exception 'idempotency failed';end if;
  if public.command_receipt(org,req,'fi.scenario.create',p)->>'result_id'<>rid::text then raise exception 'receipt missing';end if;
- if not exists(select 1 from public.fi_scenario_revisions sr where sr.id=rid and sr.events->0->>'sequence'='1' and sr.events->1->>'id'='abcdefab-0000-4000-8000-000000000001' and sr.input_sha256=encode(sha256(convert_to(sr.events::text,'UTF8')),'hex')) then raise exception 'canonical persistence failed';end if;
+ if not exists(select 1 from public.fi_scenario_revisions sr where sr.id=rid and sr.events->0->>'sequence'='1' and sr.events->1->>'id'='abcdefab-0000-4000-8000-000000000001' and sr.input_sha256=encode(sha256(convert_to(jsonb_build_object('engine_version',1,'classification_version_id',version1,'months',12,'events',sr.events)::text,'UTF8')),'hex')) then raise exception 'canonical persistence failed';end if;
+ first_revision:=public.fi_read_scenario_revision(org,sid,rid);
+ if first_revision is null or first_revision->>'revision_id'<>rid::text or first_revision->>'classification_version_id'<>version1::text or first_revision->>'period_id'<>period_value::text or first_revision->>'status'<>'saved_inputs' then raise exception 'saved revision envelope incorrect';end if;
  p:=jsonb_build_object('scenario_id',sid,'expected_revision_id',rid,'title','Escenario revisado','note','Segunda hipótesis','months',6,'events','[]'::jsonb);
  r:=public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);rid2:=(r->>'id')::uuid;
  if not exists(select 1 from public.fi_scenario_heads where scenario_id=sid and revision_id=rid2 and revision=2 and event_count=0) then raise exception 'head not advanced';end if;
+ latest_revision:=public.fi_read_scenario_revision(org,sid);
+ if latest_revision->>'revision_id'<>rid2::text or latest_revision->>'parent_revision_id'<>rid::text or latest_revision->>'input_sha256'=first_revision->>'input_sha256' then raise exception 'revision digest or lineage incorrect';end if;
+ if public.fi_read_scenario_revision(org,sid,rid) is distinct from first_revision then raise exception 'historical envelope mutated';end if;
+ if public.fi_read_scenario_revision(org,sid,gen_random_uuid()) is not null then raise exception 'unknown revision substituted';end if;
  begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);raise exception 'stale revision accepted';exception when serialization_failure then null;end;
  if not exists(select 1 from public.fi_scenario_revisions sr where sr.id=rid and jsonb_array_length(sr.events)=2) then raise exception 'history mutated';end if;
  begin update public.fi_scenario_revisions set title='Mutated' where id=rid;raise exception 'direct write accepted';exception when insufficient_privilege then null;end;
@@ -70,6 +76,7 @@ begin
  begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);raise exception 'unauthorized revise';exception when insufficient_privilege then null;end;
  perform set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000003',true);
  if exists(select 1 from public.fi_scenario_revisions where organization_id=org) then raise exception 'tenant leak';end if;
+ begin perform public.fi_read_scenario_revision(org,sid,rid);raise exception 'cross tenant replay';exception when insufficient_privilege then null;end;
  begin perform public.fi_scenario_command(org,gen_random_uuid(),'fi.scenario.revise',p);raise exception 'cross tenant revise';exception when insufficient_privilege then null;end;
 end $check$;
 reset role;
