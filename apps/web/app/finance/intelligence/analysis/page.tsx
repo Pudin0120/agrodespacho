@@ -5,6 +5,7 @@ import {loadScenarioComparison,parseRevisionRefs,comparisonMetrics,type Scenario
 import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,type SensitivityResult,type StressInput} from '../../../../features/financial-intelligence/operating-sensitivity.mjs'
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
+import {RiskPolicyPanel} from '../../../../features/financial-intelligence/risk-policy-panel'
 import {FacilityPanel} from '../../../../features/financial-intelligence/facility-panel'
 import {FinancialHero} from '../../../../features/finance/nexus-finance'
 import {formatFinancialAmount} from '../../../../features/finance/financial-model.mjs'
@@ -56,6 +57,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  <NexusDataTable label="Desviaciones del horizonte contra la referencia" columns={[{label:'Indicador'},...comparison.variants.map((v,i)=>({label:i===0?'Referencia':v.title+' · v'+v.revision,numeric:true}))]} rows={Object.entries(comparisonMetrics).map(([k,label])=>({id:k,search:label,cells:[label,...comparison!.variants.map((v,i)=>cfmt(i===0?v.horizon[k].reference:v.horizon[k].delta,comparison!.currency_code))]}))}/>
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
+ {selected&&<RiskPolicyPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
  {selected&&<FacilityPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
  <section className="panel"><h2>Sensibilidad operativa</h2>{!selected?<p>Abre una revisión de escenario con hipótesis operativas y selecciona «Analizar sensibilidad» desde su detalle.</p>:<>
  <p><Link href={scenarioHref(selected.revision.scenario_id,selected.revision.revision_id)}>{selected.revision.title} · v{selected.revision.revision}</Link>. Los cambios son deterministas; no son previsiones probabilísticas. Se conservan las cantidades compradas, los impuestos y las liquidaciones iniciales. No se ejecuta financiación automática.</p>
