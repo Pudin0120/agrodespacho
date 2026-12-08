@@ -33,7 +33,7 @@ test('quantity, price, cost, expenses and manual effects reconcile exactly',()=>
  assert.equal(r.months[1].net_profit_delta,'-3.00')
 })
 test('added, removed and moved rows are not falsely attributed to price or volume',()=>{
- const a=fixture(1,[sale(5),sale(6,{quantity:'1'}),sale(7,{quantity:'1'})]),b=fixture(2,[sale(5,{date:'2027-01-10'}),sale(6,{revenue_bucket:'commission_revenue',unit_cost:'0'}),sale(8,{quantity:'1'})])
+ const a=fixture(1,[sale(5),sale(6,{quantity:'1'}),sale(7,{quantity:'1'})]),b=fixture(2,[sale(5,{date:'2027-01-10'}),sale(6,{quantity:'1',revenue_bucket:'commission_revenue',unit_cost:'0'}),sale(8,{quantity:'1'})])
  const r=analyzeOperatingVariance(org,[a,b])
  assert.deepEqual(r.coverage,{matched:0,added:1,removed:1,structural:2,unattributed:0})
  assert.equal(r.summary.effects.structural,'40.00')
@@ -58,4 +58,15 @@ test('scope, duplicates and absent provenance fail closed',()=>{
  assert.throws(()=>analyzeOperatingVariance(org,[a,a]),e=>e.code==='DUPLICATE_COMPARISON_REVISION')
  assert.throws(()=>analyzeOperatingVariance(org,[a,{...b,operating_source:null}]),e=>e.code==='VARIANCE_VERIFIED_SOURCES_REQUIRED')
  assert.throws(()=>analyzeOperatingVariance(id(999),[a,b]),e=>e.code==='INVALID_COMPARISON_REVISION')
+})
+
+test('a cross-product outside the supported amount domain is explicitly unattributed',()=>{
+ const a=fixture(1,[sale(5,{quantity:'1',unit_price:'1000000000000000000000',unit_cost:'0'})])
+ const b=fixture(2,[sale(5,{quantity:'999999999999999',unit_price:'0.01',unit_cost:'0'})])
+ const r=analyzeOperatingVariance(org,[a,b])
+ assert.equal(r.coverage.unattributed,1)
+ assert.equal(r.rows[0].reason,'counterfactual_amount_outside_compiler_limits')
+ assert.equal(r.summary.effects.quantity,'0.00')
+ assert.equal(r.summary.effects.price,'0.00')
+ assert.equal(r.summary.effects.unattributed,r.summary.operating_profit_delta)
 })
