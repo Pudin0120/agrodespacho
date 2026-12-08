@@ -1,0 +1,7 @@
+import type {ApprovedStatements} from './historical-statements.mjs'
+import type {ScenarioReplay} from './scenario-replay.mjs'
+export type PriceSummary={operating_revenue:string;operating_profit:string;net_profit:string;closing_cash:string;minimum_cash:string;funding_gap:string;closing_receivables:string;negative_close_days:number;status:string;operational_issues:number}
+export type PriceThreshold={schema_version:1;source:'uniform_sales_price_threshold';organization_id:string;scenario_id:string;revision_id:string;input_sha256:string;classification_version_id:string;currency_code:string;start_month:string;end_month_exclusive:string;target_profit:string;required_revenue:string;baseline:PriceSummary;status:'no_sales'|'target_unreachable'|'accounting_threshold_not_replayable'|'target_met_at_lower_bound'|'threshold_verified';domain:{minimum_bps:number;maximum_bps:number;minimum_profit:string;maximum_profit:string}|null;threshold_bps:number|null;predecessor:{bps:number;operating_profit:string;target_shortfall:string}|null;candidate:PriceSummary|null;error:string|null;evaluations?:number;policies:Record<string,string|number>}
+export function parsePriceThresholdParams(q:URLSearchParams):{target_profit:string}
+export function findPriceThreshold(statement:ApprovedStatements,replay:ScenarioReplay,target:string):PriceThreshold
+export function loadPriceThreshold(client:unknown,org:string,scenario:string,revision:string,input:{target_profit:string}):Promise<PriceThreshold|null>
