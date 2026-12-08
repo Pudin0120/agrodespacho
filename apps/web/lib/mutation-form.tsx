@@ -5,10 +5,10 @@ import Link from 'next/link'
 import {NexusButton} from '../features/design/primitives'
 import type {MutationResult} from './command-execution'
 type Payload=Record<string,unknown>
-export type MutationFormProps={org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean;onConfirmed?:(id:string)=>void}
+export type MutationFormProps={org:string;action:string;build:(f:FormData)=>Payload;children:ReactNode;label:string;disabled?:boolean;submitDisabled?:boolean;onConfirmed?:(id:string)=>void}
 type Execute=(org:string,req:string,act:string,payload:Payload)=>Promise<MutationResult>
 type Receipt={key:string;org:string}
-export function MutationForm({org,action,build,children,label,disabled=false,execute,onConfirmed}:{execute:Execute}&MutationFormProps){
+export function MutationForm({org,action,build,children,label,disabled=false,submitDisabled=false,execute,onConfirmed}:{execute:Execute}&MutationFormProps){
  const router=useRouter(),pending=useRef<{key:string;payload:Payload;org:string;action:string}|null>(null),locked=useRef(false)
  const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[notice,setNotice]=useState<{ok:boolean;text:string;key?:string}|null>(null),[receipt,setReceipt]=useState<Receipt|null>(null)
  const [invalid,setInvalid]=useState(0),[copyStatus,setCopyStatus]=useState(''),[refreshWarning,setRefreshWarning]=useState(false),statusId=useId(),receiptId=useId()
@@ -30,7 +30,7 @@ export function MutationForm({org,action,build,children,label,disabled=false,exe
  }
  function invalidCount(form:HTMLFormElement){return form.querySelectorAll('input:invalid,select:invalid,textarea:invalid').length}
  function submit(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();if(locked.current||disabled||uncertain)return
+  e.preventDefault();if(locked.current||disabled||submitDisabled||uncertain)return
   setInvalid(0);setCopyStatus('')
   try{const payload=JSON.parse(JSON.stringify(build(new FormData(e.currentTarget)))) as Payload,key=crypto.randomUUID();pending.current={key,payload,org,action};setReceipt({key,org});void send()}
   catch{setNotice({ok:false,text:'No se pudo preparar la solicitud. Revisa los datos.'});setReceipt(null)}
@@ -40,7 +40,7 @@ export function MutationForm({org,action,build,children,label,disabled=false,exe
   try{await navigator.clipboard.writeText(receipt.key);setCopyStatus('Referencia copiada.')}catch{setCopyStatus('No se pudo copiar automáticamente. Selecciona la referencia para copiarla.')}
  }
  return <form className="operation-form nx-command-form" aria-busy={busy} onSubmit={submit} onInvalidCapture={e=>setInvalid(invalidCount(e.currentTarget))} onInput={e=>{if(invalid)setInvalid(invalidCount(e.currentTarget))}} onChange={e=>{if(invalid)setInvalid(invalidCount(e.currentTarget))}}>
- <fieldset disabled={busy||uncertain||disabled}>{children}<div className="nx-command-actions"><NexusButton type="submit" busy={busy} disabled={disabled||uncertain} aria-describedby={invalid?statusId:undefined}>{busy?'Procesando…':label}</NexusButton>{disabled&&!busy&&!uncertain&&<span className="nx-command-hint">Revisa los requisitos de esta operación para habilitarla.</span>}</div></fieldset>
+ <fieldset disabled={busy||uncertain||disabled}>{children}<div className="nx-command-actions"><NexusButton type="submit" busy={busy} disabled={disabled||submitDisabled||uncertain} aria-describedby={invalid?statusId:undefined}>{busy?'Procesando…':label}</NexusButton>{(disabled||submitDisabled)&&!busy&&!uncertain&&<span className="nx-command-hint">Revisa los requisitos de esta operación para habilitarla.</span>}</div></fieldset>
  {invalid>0&&!busy&&!uncertain&&<div id={statusId} className="nx-command-feedback" data-state="invalid" role="alert"><strong>Revisa los campos del formulario</strong><p>{invalid} {invalid===1?'campo necesita':'campos necesitan'} atención. El navegador indica el primer campo inválido.</p></div>}
  {busy&&<div className="nx-command-feedback" data-state="busy" role="status"><strong>Comprobando la solicitud</strong><p>La confirmación depende del servidor. No envíes otra operación mientras se procesa.</p><span className="nx-command-progress" aria-hidden="true"><span/></span></div>}
  {notice&&<div className="nx-command-feedback" data-state={notice.ok?'confirmed':uncertain?'uncertain':'failed'} role={notice.ok?'status':'alert'} aria-atomic="true"><strong>{notice.ok?'Operación confirmada':uncertain?'Resultado sin confirmar':'No se completó la solicitud'}</strong><p>{notice.text}</p></div>}

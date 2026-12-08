@@ -37,6 +37,7 @@ export const groups=[
  entry('/finance/treasury','Tesorería y cartera','Cobros, pagos y movimientos.',FIN),
  entry('/finance/liquidity','Liquidez','Seguimiento de disponibilidades y vencimientos.',FIN),
  entry('/finance/intelligence','Financial Intelligence 360','Clasificación histórica, estados de gestión y bases prospectivas.',FIN,'inteligencia financiera proyecciones balance resultado'),
+ entry('/finance/intelligence/scenarios','Escenarios financieros','Simulación de hipótesis versionadas, flujo de efectivo y estados proyectados.',FIN,'presupuesto prospectiva partida doble'),
  entry('/finance/ledger/closing','Cierre contable','Periodos y cierre de libros.',FIN),
  entry('/finance/ledger/inventory','Contabilidad de inventarios','Movimientos y valoración contabilizada.',FIN),
  entry('/finance/ledger/sales-tax','Contabilización fiscal de ventas','Comprobantes de impuestos y conciliación.',FIN),
