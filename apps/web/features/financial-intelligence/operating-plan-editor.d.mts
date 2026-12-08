@@ -7,3 +7,5 @@ export function parsePercentBps(value:string):number
 export function createDriverDraft(kind:DriverKind,id:string,date:string):DriverDraft
 export function buildDraftPlan(org:string,version:string,id:string,months:number,drafts:DriverDraft[]):OperatingPlan
 export function repeatMonthlyDates(date:string,endExclusive:string):string[]
+
+export function draftsFromOperatingPlan(plan:OperatingPlan):DriverDraft[]

@@ -2,10 +2,11 @@
 import {useEffect,useRef,useState} from 'react'
 import {NexusButton} from '../design/primitives'
 import {formatFinancialAmount} from '../finance/financial-model.mjs'
-import {driverCatalog,createDriverDraft,buildDraftPlan,repeatMonthlyDates,type DriverDraft,type DriverKind} from './operating-plan-editor.mjs'
+import {driverCatalog,createDriverDraft,buildDraftPlan,repeatMonthlyDates,draftsFromOperatingPlan,type DriverDraft,type DriverKind} from './operating-plan-editor.mjs'
 import {horizonEnd} from './scenario-editor-model.mjs'
 import type {CompiledOperatingPlan,OperatingPlan} from './operating-plan.mjs'
 import type {ProjectionEvent} from './projection-ledger.mjs'
+import type {OperatingSource} from './operating-source.mjs'
 import {ProjectionError} from './projection-ledger.mjs'
 import {bucketLabels} from './labels'
 
@@ -29,10 +30,10 @@ const errorLabels:Record<string,string>={
  INVALID_OPERATING_PLAN_ROW:'Revisa la descripción, fecha e identidad de la hipótesis.',
  INVALID_REPEAT_RANGE:'Selecciona una fecha válida dentro del horizonte.'
 }
-type Preview={key:string;data:CompiledOperatingPlan}
+type Preview={key:string;data:CompiledOperatingPlan;source:OperatingSource}
 const parseError=(e:unknown)=>e instanceof ProjectionError?{code:e.code,detail:e.detail}:{code:'OPERATING_PLAN_UNAVAILABLE',detail:null}
-export function OperatingPlanBuilder({org,period,version,openingMonth,months,canApply,onApply}:{org:string;period:string;version:string;openingMonth:string;months:number;canApply:boolean;onApply:(events:ProjectionEvent[])=>void}){
- const [namespace,setNamespace]=useState<string|null>(null),[drafts,setDrafts]=useState<DriverDraft[]>([]),[kind,setKind]=useState<DriverKind>('sales'),[selected,setSelected]=useState<string|null>(null)
+export function OperatingPlanBuilder({org,period,version,openingMonth,months,canApply,initialSource,onApply}:{org:string;period:string;version:string;openingMonth:string;months:number;canApply:boolean;initialSource:OperatingSource|null;onApply:(source:OperatingSource,events:ProjectionEvent[])=>void}){
+ const [namespace,setNamespace]=useState<string|null>(initialSource?.plan.id??null),[drafts,setDrafts]=useState<DriverDraft[]>(()=>initialSource?draftsFromOperatingPlan(initialSource.plan):[]),[kind,setKind]=useState<DriverKind>('sales'),[selected,setSelected]=useState<string|null>(null)
  const [preview,setPreview]=useState<Preview|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState<{code:string;detail:unknown}|null>(null),[applied,setApplied]=useState(false)
  const pending=useRef<AbortController|null>(null)
  useEffect(()=>()=>{pending.current?.abort()},[])
@@ -71,7 +72,7 @@ export function OperatingPlanBuilder({org,period,version,openingMonth,months,can
    const data=await response.json()
    if(!response.ok){setNotice({code:typeof data.error==='string'?data.error:'OPERATING_PLAN_UNAVAILABLE',detail:data.detail??null});return}
    if(data?.schema_version!==1||data.plan_id!==namespace||data.scenario?.organization_id!==org||data.scenario?.classification_version_id!==version||data.scenario?.months!==months||!Array.isArray(data.scenario?.events)||!Array.isArray(data.maturity_control)||!Array.isArray(data.scheduled_after_horizon)||data.projection?.summary?.official_ledger_writes!==0)throw Error('invalid plan response')
-   setPreview({key,data:data as CompiledOperatingPlan})
+   setPreview({key,data:data as CompiledOperatingPlan,source:{compiler_version:1,plan}});setApplied(false)
   }catch(e){if(!request.signal.aborted)setNotice({code:'OPERATING_PLAN_UNAVAILABLE',detail:null})}
   finally{if(pending.current===request){pending.current=null;setBusy(false)}}
  }
@@ -90,7 +91,7 @@ export function OperatingPlanBuilder({org,period,version,openingMonth,months,can
  {currentPreview&&<div><h4>Resultado de la generación</h4><p>{currentPreview.scenario.events.length} movimientos contables previstos · resultado neto {money(currentPreview.projection.summary.total_net_profit)} · efectivo final {money(currentPreview.projection.summary.cash_flow.closing_cash)}.</p><p>Déficit máximo de efectivo: {money(currentPreview.projection.summary.cash_flow.maximum_funding_gap)}. Se supone que los pagos de un día ocurren antes que los recaudos del mismo día.</p>
  <div className="table-wrap"><table><thead><tr><th>Cuenta</th><th>Saldo inicial sin programar</th><th>Saldo final</th><th>Vencimientos posteriores</th></tr></thead><tbody>{currentPreview.maturity_control.map(m=><tr key={m.bucket}><th scope="row">{bucketLabels[m.bucket]??m.bucket}</th><td>{money(m.opening_unscheduled)}</td><td>{money(m.closing_balance)}</td><td>{money(m.scheduled_after_horizon)}</td></tr>)}</tbody></table></div>
  {currentPreview.scheduled_after_horizon.length>0&&<details><summary>{currentPreview.scheduled_after_horizon.length} vencimientos después del horizonte</summary><div className="table-wrap"><table><thead><tr><th>Concepto</th><th>Fecha</th><th>Cuenta</th><th>Importe</th></tr></thead><tbody>{currentPreview.scheduled_after_horizon.map((m,i)=><tr key={m.source_id+':'+i}><td>{m.source_label}</td><td>{m.due_date}</td><td>{bucketLabels[m.bucket]??m.bucket}</td><td>{money(m.amount)}</td></tr>)}</tbody></table></div></details>}
- <p>Al incorporar, se copian los movimientos exactos al escenario vacío. Podrás agregar financiación y otros ajustes manuales. La revisión guarda los movimientos, no una copia independiente de estas hipótesis.</p><NexusButton type="button" disabled={!canApply||busy||!currentPreview.scenario.events.length} onClick={()=>{onApply(currentPreview.scenario.events);setApplied(true)}}>Incorporar movimientos al escenario</NexusButton>
- {!canApply&&<p role="status">{applied?'Movimientos incorporados.':'El escenario ya contiene movimientos.'} No se sobrescriben ni duplican.</p>}</div>}
+ <p>Al incorporar, se conserva la fuente de hipótesis y se reemplazan únicamente los movimientos generados por ella. Los ajustes manuales permanecen; revisa posibles conflictos de secuencia antes de guardar.</p><NexusButton type="button" disabled={!canApply||busy||applied||!preview} onClick={()=>{if(preview){onApply(preview.source,currentPreview.scenario.events);setApplied(true)}}}>Incorporar hipótesis y movimientos</NexusButton>
+ {applied&&<p role="status">Hipótesis incorporadas. Guarda el escenario para conservarlas.</p>}{!canApply&&<p role="status">No se reemplazan movimientos manuales preexistentes sin una fuente vinculada. Utiliza un escenario vacío.</p>}</div>}
  </section>
 }

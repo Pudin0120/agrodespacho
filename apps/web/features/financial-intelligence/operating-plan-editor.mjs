@@ -79,3 +79,22 @@ export function repeatMonthlyDates(date,endExclusive){
  }
  return out
 }
+
+function percentText(n){
+ requireValue(Number.isSafeInteger(n)&&n>=0&&n<=10000,'INVALID_DRAFT_PERCENT')
+ return String(Math.floor(n/100))+'.'+String(n%100).padStart(2,'0')
+}
+export function draftsFromOperatingPlan(plan){
+ const drafts=[]
+ for(const [kind,definition] of Object.entries(driverCatalog)){
+  requireValue(Array.isArray(plan?.[kind]),'INVALID_OPERATING_PLAN_ROW')
+  for(const row of plan[kind]){
+   const d=createDriverDraft(kind,row.id,row.date)
+   d.label=row.label
+   for(const f of definition.fields)d.values[f.key]=f.type==='percent'?percentText(row[f.key]):row[f.key]
+   if(definition.terms)d.terms=row[kind==='sales'?'collection_terms':'payment_terms'].map(t=>({days:String(t.lag_days),percent:percentText(t.share_bps)}))
+   drafts.push(d)
+  }
+ }
+ return drafts
+}

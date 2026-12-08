@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {driverCatalog,createDriverDraft,buildDraftPlan,parsePercentBps,repeatMonthlyDates} from '../features/financial-intelligence/operating-plan-editor.mjs'
+import {driverCatalog,createDriverDraft,buildDraftPlan,parsePercentBps,repeatMonthlyDates,draftsFromOperatingPlan} from '../features/financial-intelligence/operating-plan-editor.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0')
 test('percentage values convert to exact integer basis points without float parsing',()=>{
  assert.equal(parsePercentBps('19.05'),1905);assert.equal(parsePercentBps('0.01'),1);assert.equal(parsePercentBps('100.00'),10000)
@@ -26,4 +26,11 @@ test('month repetition preserves original date and handles leap February',()=>{
 test('opening settlements do not get automatic maturity terms',()=>{
  const d=createDriverDraft('opening_settlements',id(4),'2026-12-01');d.label='Cartera inicial';d.values.amount='100'
  const p=buildDraftPlan(id(1),id(2),id(3),12,[d]);assert.equal(driverCatalog.opening_settlements.terms,false);assert.deepEqual(p.opening_settlements[0],{id:id(4),date:'2026-12-01',label:'Cartera inicial',bucket:'trade_receivables',amount:'100'})
+})
+
+test('persisted assumptions hydrate the editor without changing amounts, dates or terms',()=>{
+ const d=createDriverDraft('sales',id(4),'2026-12-01');d.label='Papa';d.values={...d.values,quantity:'5.250',unit_price:'15000.10',unit_cost:'10000',output_tax_bps:'19.50'}
+ d.terms=[{days:'0',percent:'50.00'},{days:'30',percent:'50'}]
+ const plan=buildDraftPlan(id(1),id(2),id(3),12,[d])
+ assert.deepEqual(buildDraftPlan(id(1),id(2),id(3),12,draftsFromOperatingPlan(plan)),plan)
 })
