@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {createClient} from '@supabase/supabase-js'
+import {createServerClient} from '@supabase/ssr'
+
+const api=process.env.NEXT_PUBLIC_SUPABASE_URL,app='http://127.0.0.1:3000',key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,secret=process.env.SUPABASE_EVIDENCE_SERVER_KEY
+if(api!=='http://127.0.0.1:54321'||process.env.CI!=='true'||!key||!secret)throw Error('Financial integration is restricted to disposable loopback CI')
+const service=createClient(api,secret,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
+function ok(r,label){if(r.error)throw Error(label+': '+r.error.code+' '+r.error.message);return r.data}
+const org=randomUUID(),otherOrg=randomUUID(),password='Local-only-'+randomUUID()
+async function actor(role){
+ const email='fi-'+role+'-'+randomUUID()+'@example.invalid'
+ const created=ok(await service.auth.admin.createUser({email,password,email_confirm:true}),'create '+role)
+ const jar=new Map()
+ const client=createServerClient(api,key,{cookies:{getAll:()=>Array.from(jar,([name,value])=>({name,value})),setAll:items=>{for(const {name,value} of items){if(value)jar.set(name,value);else jar.delete(name)}}}})
+ ok(await client.auth.signInWithPassword({email,password}),'login '+role)
+ return {id:created.user.id,client,cookie:()=>Array.from(jar,([k,v])=>k+'='+v).join('; ')}
+}
+const owner=await actor('owner'),accountant=await actor('accountant'),logistics=await actor('logistics'),outsider=await actor('outsider')
+ok(await service.from('organizations').insert([{id:org,name:'FI CI synthetic'},{id:otherOrg,name:'FI CI other'}]),'organizations')
+ok(await service.from('memberships').insert([{organization_id:org,user_id:owner.id,role:'owner'},{organization_id:org,user_id:accountant.id,role:'accountant'},{organization_id:org,user_id:logistics.id,role:'logistics'},{organization_id:otherOrg,user_id:outsider.id,role:'owner'}]),'memberships')
+const current=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Bogota',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).slice(0,7)+'-01'
+const previous=new Date(Date.parse(current+'T00:00:00Z')-86400000).toISOString().slice(0,7)+'-01'
+const command=async(a,rpc,act,p,req=randomUUID())=>ok(await a.client.rpc(rpc,{org,req,act,p}),act)
+const period=await command(owner,'ledger_command','ledger.period',{month_start:previous})
+const cash=await command(owner,'ledger_command','ledger.account',{code:'1105',name:'Cash CI',account_class:'asset',normal_side:'debit',is_postable:true})
+const capital=await command(owner,'ledger_command','ledger.account',{code:'3101',name:'Capital CI',account_class:'equity',normal_side:'credit',is_postable:true})
+const voucher=await command(owner,'ledger_command','ledger.manual',{business_date:previous,description:'Synthetic opening',lines:[{account_id:cash.id,debit:'150.25'},{account_id:capital.id,credit:'150.25'}]})
+await command(accountant,'ledger_command','ledger.post',{id:voucher.id})
+await command(owner,'ledger_command','ledger.close',{id:period.id,reason:'Synthetic close'})
+const classification=await command(owner,'fi_classification_command','fi.classification.create',{period_id:period.id,note:'Synthetic classification',mappings:[{account_id:cash.id,bucket:'cash'},{account_id:capital.id,bucket:'contributed_capital'}]})
+const get=(path,a)=>fetch(app+path,{headers:a?{Cookie:a.cookie()}:undefined,redirect:'manual'})
+const post=(path,p,a,origin=app)=>fetch(app+path,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(a?{Cookie:a.cookie()}:{})},body:JSON.stringify(p),redirect:'manual'})
+const route=(path,p)=>path+'?'+new URLSearchParams(p)
+async function jsonResponse(r,status){assert.equal(r.status,status,await r.clone().text());assert.match(r.headers.get('cache-control')??'',/no-store/);return r.json()}
+const statements=route('/api/financial-intelligence/statements',{org,period:period.id,version:classification.id})
+await jsonResponse(await get(statements,owner),404)
+await command(accountant,'fi_classification_command','fi.classification.review',{id:classification.id,decision:'approved',note:'Independent synthetic review'})
+const baseline=await jsonResponse(await get(statements,owner),200)
+assert.equal(baseline.balance_sheet.total_assets,'150.25')
+assert.equal(baseline.projection.opening_balances.cash,'150.25')
+assert.equal(baseline.projection.opening_month,current)
+for(const a of [outsider,logistics])await jsonResponse(await get(statements,a),403)
+const input={classification_version_id:classification.id,title:'Synthetic prospective scenario',note:'Explicit simulation only',months:12,events:[
+ {id:randomUUID(),business_date:current,sequence:1,kind:'capital_contribution',description:'Projected capital',payload:{amount:'10.25'}},
+ {id:randomUUID(),business_date:current,sequence:2,kind:'sale',description:'Projected sale',payload:{revenue_bucket:'agricultural_sales',payment_bucket:'trade_receivables',net_amount:'20.01',output_tax:'0'}},
+ {id:randomUUID(),business_date:current,sequence:3,kind:'collection',description:'Projected collection',payload:{amount:'20.01'}}
+]}
+const preview='/api/financial-intelligence/projection/preview',previewInput={org,period:period.id,version:classification.id,scenario_id:randomUUID(),months:input.months,events:input.events}
+await jsonResponse(await post(preview,previewInput,owner,'https://example.invalid'),403)
+await jsonResponse(await post(preview,previewInput,logistics),403)
+const projected=await jsonResponse(await post(preview,previewInput,owner),200)
+assert.equal(projected.summary.cash_flow.closing_cash,'180.51')
+assert.equal(projected.summary.total_net_profit,'20.01')
+assert.equal(projected.summary.official_ledger_writes,0)
+assert.equal(projected.months.length,12)
+const req=randomUUID(),saved=await command(owner,'fi_scenario_command','fi.scenario.create',input,req)
+assert.deepEqual(await command(owner,'fi_scenario_command','fi.scenario.create',input,req),saved)
+const replayPath=route('/api/financial-intelligence/projection/replay',{org,scenario:saved.scenario_id,revision:saved.id})
+const first=await jsonResponse(await get(replayPath,accountant),200)
+assert.equal(first.revision.revision_id,saved.id)
+assert.equal(first.projection.summary.cash_flow.closing_cash,'180.51')
+assert.equal(first.projection.summary.total_net_profit,'20.01')
+assert.deepEqual(first,await jsonResponse(await get(replayPath,owner),200))
+for(const a of [outsider,logistics])await jsonResponse(await get(replayPath,a),403)
+await jsonResponse(await get(replayPath),401)
+await jsonResponse(await get(route('/api/financial-intelligence/projection/replay',{org,scenario:saved.scenario_id,revision:randomUUID()}),owner),404)
+const revise={scenario_id:saved.scenario_id,expected_revision_id:saved.id,title:'Revised simulation',note:'Remove prospective movements',months:6,events:[]}
+const second=await command(accountant,'fi_scenario_command','fi.scenario.revise',revise)
+const stale=await owner.client.rpc('fi_scenario_command',{org,req:randomUUID(),act:'fi.scenario.revise',p:revise})
+assert.equal(stale.error?.code,'40001')
+const currentReplay=await jsonResponse(await get(route('/api/financial-intelligence/projection/replay',{org,scenario:saved.scenario_id}),owner),200)
+assert.equal(currentReplay.revision.revision_id,second.id)
+assert.equal(currentReplay.projection.summary.cash_flow.closing_cash,'150.25')
+assert.deepEqual(first,await jsonResponse(await get(replayPath,owner),200))
+const history=route('/finance/intelligence/scenarios',{org,scenario:saved.scenario_id,revision:saved.id})
+let page=await get(history,owner)
+assert.equal(page.status,200);assert.match(await page.text(),/Synthetic prospective scenario/)
+page=await get(history,outsider);assert.ok([303,307,308].includes(page.status))
+const official=ok(await owner.client.from('ledger_vouchers').select('id').eq('organization_id',org),'official ledger')
+assert.deepEqual(official.map(x=>x.id),[voucher.id])
+const visible=ok(await outsider.client.from('fi_scenario_heads').select('scenario_id').eq('organization_id',org),'foreign scenario visibility')
+assert.deepEqual(visible,[])
+console.log('PASS: real local auth, approved historical base, exact preview and pinned replay, revision fencing and tenant isolation; official ledger unchanged')

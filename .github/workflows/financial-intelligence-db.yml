@@ -5,6 +5,11 @@ on:
     paths:
       - 'supabase/**'
       - '.github/workflows/financial-intelligence-db.yml'
+      - 'apps/web/features/financial-intelligence/**'
+      - 'apps/web/app/finance/intelligence/**'
+      - 'apps/web/app/api/financial-intelligence/**'
+      - 'apps/web/tests/financial-intelligence-*.mjs'
+      - 'apps/web/lib/mutation-form.tsx'
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,6 +53,35 @@ jobs:
           for file in supabase/tests/ledger_close_snapshots.sql supabase/financial-intelligence/tests/*.sql; do
             { echo "SET timezone = 'America/Bogota';"; cat "$file"; } | docker exec -i "$container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1
           done
+      - name: Prepare local-only financial integration credentials
+        run: |
+          set -euo pipefail
+          npx supabase status -o json > "$RUNNER_TEMP/fi-status.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const j=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/fi-status.json','utf8'))
+          const url=j.API_URL,key=j.PUBLISHABLE_KEY??j.ANON_KEY,secret=j.SERVICE_ROLE_KEY??j.SECRET_KEY
+          if(url!=='http://127.0.0.1:54321'||!key||!secret)throw Error('Refusing nonlocal database')
+          for(const v of [key,secret])console.log('::add-mask::'+v)
+          fs.appendFileSync(process.env.GITHUB_ENV,'NEXT_PUBLIC_SUPABASE_URL='+url+'\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY='+key+'\nSUPABASE_EVIDENCE_SERVER_KEY='+secret+'\nAGRODESPACHO_APP_ORIGIN=http://127.0.0.1:3000\nNEXT_TELEMETRY_DISABLED=1\nTZ=America/Bogota\n')
+          NODE
+          rm -f "$RUNNER_TEMP/fi-status.json"
+      - name: Run real authenticated financial API and scenario replay
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm run start > "$RUNNER_TEMP/fi-web.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for n in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then ready=1; break; fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then cat "$RUNNER_TEMP/fi-web.log"; exit 1; fi
+          node tests/financial-intelligence-http-e2e.mjs
       - name: Stop isolated database
         if: always()
         run: npx supabase stop
