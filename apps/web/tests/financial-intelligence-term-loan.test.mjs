@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {taxonomy} from '../features/financial-intelligence/foundation.mjs'
 import {runProjectionLedger} from '../features/financial-intelligence/projection-ledger.mjs'
-import {buildLoanSchedule,analyzeLoanOverlay,parseLoanParams} from '../features/financial-intelligence/term-loan.mjs'
+import {buildLoanSchedule,analyzeLoanOverlay,parseLoanParams,loanEffectiveCost,compareLoanMethods} from '../features/financial-intelligence/term-loan.mjs'
 const input={principal:'100',monthly_rate_bps:100,months:3,grace_months:0,method:'equal_principal',upfront_fee:'1'}
 test('equal principal allocates remainder cents deterministically, exact interest',()=>{
  const r=buildLoanSchedule('2027-01-01',input)
@@ -51,4 +51,28 @@ test('overlay preserves baseline, captures debt after horizon and does not inven
  assert.equal(r.summary.service_after_horizon,'67.66')
  assert.equal(r.months[0].operating_cash_to_incremental_service,'-4.3681')
  assert.equal(JSON.stringify(p),before)
+})
+
+test('effective borrowing cost uses net advance and exact rounded payment flow',()=>{
+ const r=loanEffectiveCost(buildLoanSchedule('2027-01-01',{...input,months:1,upfront_fee:'10',monthly_rate_bps:1000}))
+ assert.equal(r.status,'bracketed')
+ assert.equal(r.monthly_lower_bps,2222);assert.equal(r.monthly_upper_bps,2223)
+ assert.ok(BigInt(r.annual_upper_bps)>BigInt(r.annual_lower_bps))
+ const exact=loanEffectiveCost(buildLoanSchedule('2027-01-01',{...input,months:1,upfront_fee:'0',monthly_rate_bps:100}))
+ assert.equal(exact.status,'exact');assert.equal(exact.monthly_lower_bps,100)
+ assert.equal(exact.annual_lower_bps,'1268');assert.equal(exact.annual_upper_bps,'1269')
+ const free=loanEffectiveCost(buildLoanSchedule('2027-01-01',{...input,upfront_fee:'0',monthly_rate_bps:0}))
+ assert.equal(free.monthly_lower_bps,0);assert.equal(free.annual_upper_bps,'0')
+ const outside=loanEffectiveCost(buildLoanSchedule('2027-01-01',{...input,months:1,upfront_fee:'99',monthly_rate_bps:0}))
+ assert.equal(outside.status,'outside_supported_range')
+})
+test('compare loan methods uses the same assumptions, shows differences without ranking',()=>{
+ const r=compareLoanMethods(projection(),input)
+ assert.equal(r.alternatives.length,2)
+ assert.equal(r.delta_equal_principal_minus_level_payment.total_financing_cost,'-0.01')
+ assert.equal(r.delta_equal_principal_minus_level_payment.maximum_payment,'0.33')
+ assert.equal(r.delta_equal_principal_minus_level_payment.closing_cash,'-0.33')
+ assert.equal(r.alternatives[0].overlay.schedule.summary.net_disbursement,'99.00')
+ assert.equal(r.alternatives[1].overlay.schedule.summary.net_disbursement,'99.00')
+ assert.equal(r.policies.ranking,'none')
 })

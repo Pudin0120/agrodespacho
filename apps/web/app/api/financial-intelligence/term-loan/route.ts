@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server'
 import {supabase} from '../../../../lib/supabase'
-import {loadLoanOverlay,parseLoanParams} from '../../../../features/financial-intelligence/term-loan.mjs'
+import {loadLoanOverlay,loadLoanMethodComparison,parseLoanParams} from '../../../../features/financial-intelligence/term-loan.mjs'
 import {ProjectionError} from '../../../../features/financial-intelligence/projection-ledger.mjs'
 import {FinancialReadError} from '../../../../features/financial-intelligence/closed-ledger.mjs'
 export const dynamic='force-dynamic'
@@ -9,6 +9,8 @@ const respond=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:
 export async function GET(request:Request){
  const q=new URL(request.url).searchParams,org=q.get('org'),scenario=q.get('scenario'),revision=q.get('revision')
  if(!org||!scenario||!revision||![org,scenario,revision].every(v=>uuid.test(v))||['org','scenario','revision'].some(k=>q.getAll(k).length!==1))return respond({error:'INVALID_SCOPE'},400)
+ const compare=q.getAll('compare')
+ if(compare.length>1||compare.length===1&&compare[0]!=='1')return respond({error:'INVALID_LOAN_MODE'},400)
  let policy
  try{policy=parseLoanParams(q)}catch{return respond({error:'INVALID_LOAN_INPUT'},400)}
  try{
@@ -17,7 +19,7 @@ export async function GET(request:Request){
   const m=await client.from('memberships').select('organization_id').eq('organization_id',org).eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant']).maybeSingle()
   if(m.error)return respond({error:'SOURCE_UNAVAILABLE'},503)
   if(!m.data)return respond({error:'FORBIDDEN'},403)
-  const result=await loadLoanOverlay(client,org,scenario,revision,policy)
+  const result=await (compare.length?loadLoanMethodComparison(client,org,scenario,revision,policy):loadLoanOverlay(client,org,scenario,revision,policy))
   return result?respond(result):respond({error:'SCENARIO_REVISION_NOT_FOUND'},404)
  }catch(e){
   if((e instanceof ProjectionError||e instanceof FinancialReadError)&&e.code==='FORBIDDEN')return respond({error:'FORBIDDEN'},403)

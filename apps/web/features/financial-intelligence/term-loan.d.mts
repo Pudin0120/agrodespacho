@@ -7,3 +7,8 @@ export function parseLoanParams(q:URLSearchParams):LoanPolicy
 export function buildLoanSchedule(startMonth:string,input:LoanPolicy):LoanSchedule
 export function analyzeLoanOverlay(projection:ProjectionResult,input:LoanPolicy):LoanOverlay
 export function loadLoanOverlay(client:unknown,org:string,scenario:string,revision:string,policy:LoanPolicy):Promise<(LoanOverlay&{revision_id:string;input_sha256:string})|null>
+export type LoanEffectiveCost={status:'exact'|'bracketed'|'outside_supported_range';monthly_lower_bps:number|null;monthly_upper_bps:number|null;annual_lower_bps:string|null;annual_upper_bps:string|null;reason:string|null}
+export type LoanMethodComparison={schema_version:1;source:'same_terms_loan_method_comparison';organization_id:string;scenario_id:string;classification_version_id:string;currency_code:string;start_month:string;end_month_exclusive:string;alternatives:{method:LoanPolicy['method'];overlay:LoanOverlay;effective_cost:LoanEffectiveCost}[];delta_equal_principal_minus_level_payment:Record<string,string>;policies:Record<string,string|number>}
+export function loanEffectiveCost(schedule:LoanSchedule):LoanEffectiveCost
+export function compareLoanMethods(projection:ProjectionResult,input:LoanPolicy):LoanMethodComparison
+export function loadLoanMethodComparison(client:unknown,org:string,scenario:string,revision:string,policy:LoanPolicy):Promise<(LoanMethodComparison&{revision_id:string;input_sha256:string})|null>

@@ -96,3 +96,56 @@ export async function loadLoanOverlay(client,org,scenario,revision,policy){
  if(!replay)return null
  return {revision_id:replay.revision.revision_id,input_sha256:replay.revision.input_sha256,...analyzeLoanOverlay(replay.projection,policy)}
 }
+
+// Borrower effective cost is the unique rate equating net disbursement with
+// the rounded repayment schedule. Include the upfront fee once, not twice.
+// Bound the calculation to a declared monthly interval; never extrapolate.
+export function loanEffectiveCost(schedule){
+ check(schedule?.source==='explicit_monthly_loan_schedule'&&Array.isArray(schedule.months)&&schedule.months.length===schedule.policy?.months&&schedule.months.length>=1&&schedule.months.length<=120&&schedule.summary?.reconciled===true,'INVALID_LOAN_COST_SCHEDULE')
+ const net=money(schedule.summary.net_disbursement),gross=money(schedule.summary.gross_disbursement),fee=money(schedule.summary.upfront_fee)
+ check(net>0n&&fee>=0n&&gross-fee===net,'LOAN_COST_RECONCILIATION_FAILED')
+ const flows=schedule.months.map((r,i)=>{
+  check(r.period===i+1,'LOAN_COST_RECONCILIATION_FAILED')
+  const payment=money(r.payment),principal=money(r.principal),interest=money(r.interest)
+  check(payment>=0n&&principal>=0n&&interest>=0n&&payment===principal+interest,'LOAN_COST_RECONCILIATION_FAILED')
+  return payment
+ })
+ const total=flows.reduce((a,b)=>a+b,0n)
+ check(total===money(schedule.summary.total_debt_service)&&total>=gross,'LOAN_COST_RECONCILIATION_FAILED')
+ const sign=bps=>{
+  const b=10000n,d=b+BigInt(bps),n=BigInt(flows.length)
+  let numerator=-net*d**n
+  for(let i=0;i<flows.length;i++)if(flows[i]!==0n)numerator+=flows[i]*b**BigInt(i+1)*d**BigInt(flows.length-i-1)
+  return numerator
+ }
+ function result(lo,hi,status){
+  // Outward bounds for effective annual equivalent, in basis points.
+  const b=10000n,den=b**12n,annual=r=>((b+BigInt(r))**12n-den)*b
+  const a=annual(lo),z=annual(hi)
+  return {status,monthly_lower_bps:lo,monthly_upper_bps:hi,annual_lower_bps:(a/den).toString(),annual_upper_bps:((z+den-1n)/den).toString(),reason:null}
+ }
+ let lo=0,hi=20000
+ if(sign(lo)===0n)return result(0,0,'exact')
+ const upper=sign(hi)
+ if(upper>0n)return {status:'outside_supported_range',monthly_lower_bps:null,monthly_upper_bps:null,annual_lower_bps:null,annual_upper_bps:null,reason:'effective_cost_exceeds_200_percent_monthly'}
+ if(upper===0n)return result(hi,hi,'exact')
+ while(hi-lo>1){const mid=Math.floor((lo+hi)/2),v=sign(mid);if(v===0n)return result(mid,mid,'exact');if(v>0n)lo=mid;else hi=mid}
+ return result(lo,hi,'bracketed')
+}
+export function compareLoanMethods(projection,input){
+ const policy=validateLoan(input),methods=['level_payment','equal_principal']
+ const alternatives=methods.map(method=>{const overlay=analyzeLoanOverlay(projection,{...policy,method});return {method,overlay,effective_cost:loanEffectiveCost(overlay.schedule)}})
+ const [a,b]=alternatives
+ const d=(x,y)=>fmt(money(y)-money(x))
+ check(a.overlay.schedule.summary.net_disbursement===b.overlay.schedule.summary.net_disbursement&&a.overlay.schedule.end_month_exclusive===b.overlay.schedule.end_month_exclusive,'LOAN_COMPARISON_SCOPE_MISMATCH')
+ const horizon={}
+ for(const k of ['closing_cash','minimum_cash','maximum_funding_gap','interest_paid_in_horizon','debt_service_in_horizon','principal_remaining_at_horizon','service_after_horizon'])horizon[k]=d(a.overlay.summary[k],b.overlay.summary[k])
+ for(const k of ['total_interest','total_financing_cost','maximum_payment'])horizon[k]=d(a.overlay.schedule.summary[k],b.overlay.schedule.summary[k])
+ return {schema_version:1,source:'same_terms_loan_method_comparison',organization_id:projection.organization_id,scenario_id:projection.scenario_id,classification_version_id:projection.classification_version_id,currency_code:projection.currency_code,start_month:projection.start_month,end_month_exclusive:projection.end_month_exclusive,alternatives,delta_equal_principal_minus_level_payment:horizon,policies:{fixed_terms:'same_gross_principal_fee_rate_term_grace_and_baseline',effective_cost:'net_disbursement_against_rounded_monthly_payments; monthly_integer_bps_bracket; effective_annual_outward_bounds',ranking:'none',official_ledger_writes:0}}
+}
+export async function loadLoanMethodComparison(client,org,scenario,revision,policy){
+ check([org,scenario,revision].every(v=>typeof v==='string'&&uuid.test(v)),'INVALID_LOAN_SCOPE')
+ const replay=await replayScenarioRevision(client,org,scenario,revision)
+ if(!replay)return null
+ return {revision_id:replay.revision.revision_id,input_sha256:replay.revision.input_sha256,...compareLoanMethods(replay.projection,policy)}
+}
