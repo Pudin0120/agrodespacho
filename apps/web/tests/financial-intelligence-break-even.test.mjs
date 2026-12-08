@@ -6,6 +6,7 @@ import {compileOperatingPlan} from '../features/financial-intelligence/operating
 import {analyzeBreakEven,parseBreakEvenTarget} from '../features/financial-intelligence/break-even.mjs'
 import {findPriceThreshold,parsePriceThresholdParams} from '../features/financial-intelligence/price-threshold.mjs'
 import {evaluateStressGrid,parseStressGridParams} from '../features/financial-intelligence/stress-grid.mjs'
+import {evaluateWeightedGrid,parseWeightedGridParams,validateJointWeights,summarizeWeightedGrid} from '../features/financial-intelligence/weighted-grid.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -102,4 +103,39 @@ test('grid rejects duplicate parameters, zero shocks, or missing sales',()=>{
  q.append('price_down_bps','0');assert.throws(()=>parseStressGridParams(q),e=>e.code==='INVALID_STRESS_GRID_VALUE')
  const {replay}=fixture({sales:[]})
  assert.throws(()=>evaluateStressGrid(statement,replay,gridInput),e=>e.code==='STRESS_GRID_SALES_REQUIRED')
+})
+
+test('joint weights produce exact expectations, discrete quantiles and fractional atom tail means',()=>{
+ const {replay}=fixture()
+ const r=evaluateWeightedGrid(statement,replay,{grid:gridInput,weights:[200,0,0,0,4800,0,0,0,5000]})
+ assert.equal(r.status,'complete')
+ assert.equal(r.distributions.operating_profit.expected,'133.20')
+ assert.equal(r.distributions.operating_profit.p05,'110.00')
+ assert.equal(r.distributions.operating_profit.p50,'110.00')
+ assert.equal(r.distributions.operating_profit.p95,'158.00')
+ assert.equal(r.distributions.operating_profit.lower_tail_mean_5_percent,'94.00')
+ assert.equal(r.distributions.operating_profit.upper_tail_mean_5_percent,'158.00')
+ assert.equal(r.events.net_loss.exact_bps,0)
+ assert.equal(r.coverage.calculated_bps,10000)
+})
+test('invalid positive-mass assumptions retain uncertainty and block distributions',()=>{
+ const {plan}=fixture(),{replay}=fixture({sales:[{...plan.sales[0],quantity:'0.001',unit_price:'100',unit_cost:'0'}]})
+ const grid={...gridInput,quantity_down_bps:-9000}
+ const r=evaluateWeightedGrid(statement,replay,{grid,weights:[1000,0,0,0,9000,0,0,0,0]})
+ assert.equal(r.status,'incomplete_probability_mass')
+ assert.equal(r.coverage.invalid_bps,1000)
+ assert.equal(r.distributions,null)
+ assert.deepEqual(r.events.operating_loss,{known_event_bps:9000,unknown_bps:1000,lower_bps:9000,upper_bps:10000,exact_bps:null})
+ const z=evaluateWeightedGrid(statement,replay,{grid,weights:[0,0,0,0,10000,0,0,0,0]})
+ assert.equal(z.status,'complete')
+ assert.equal(z.distributions.operating_profit.expected,'-9.90')
+})
+test('weight sums, integer bounds, query order and mismatched cells are checked',()=>{
+ assert.throws(()=>validateJointWeights(Array(9).fill(1000)),e=>e.code==='INVALID_JOINT_WEIGHTS')
+ assert.throws(()=>validateJointWeights([10000,0,0,0,0,0,0,0,0.1]),e=>e.code==='INVALID_JOINT_WEIGHTS')
+ const q=new URLSearchParams(Object.entries(gridInput).map(([k,v])=>[k,String(v)]))
+ for(const w of [0,0,0,0,10000,0,0,0,0])q.append('weight',String(w))
+ assert.deepEqual(parseWeightedGridParams(q),{grid:gridInput,weights:[0,0,0,0,10000,0,0,0,0]})
+ const g=evaluateStressGrid(statement,fixture().replay,gridInput);g.cells.reverse()
+ assert.throws(()=>summarizeWeightedGrid(g,parseWeightedGridParams(q).weights),e=>e.code==='WEIGHTED_GRID_CELL_FAILED')
 })
