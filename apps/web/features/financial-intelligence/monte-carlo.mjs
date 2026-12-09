@@ -100,7 +100,7 @@ function exposure(rows,total,predicate){
 // all full voucher ledgers. Additional work is budgeted before any trajectory.
 export function prepareMonteCarloPaths(statement,replay,input,workMultiplier=1){
  const policy=validateMonteCarlo(input),r=replay?.revision
- check([1,4].includes(workMultiplier),'INVALID_MONTE_CARLO_WORK_MULTIPLIER')
+ check([1,4,6].includes(workMultiplier),'INVALID_MONTE_CARLO_WORK_MULTIPLIER')
  check(r?.status==='saved_inputs'&&r.operating_source&&r.organization_id===statement.organization_id&&r.classification_version_id===statement.classification.id,'MONTE_CARLO_SOURCE_REQUIRED')
  const verified=verifyOperatingPlanLink(statement,r.operating_source,r.months,r.events)
  check(verified.manual_event_ids.length===0,'MONTE_CARLO_MANUAL_EVENTS_UNSUPPORTED')
@@ -112,8 +112,9 @@ export function prepareMonteCarloPaths(statement,replay,input,workMultiplier=1){
  check(work<=60000,'MONTE_CARLO_WORK_LIMIT',{work,limit:60000,unique_vectors:unique.size})
  const original=compileOperatingPlan(statement,plan)
  const sample_sha256=createHash('sha256').update(JSON.stringify({version:1,revision_id:r.revision_id,input_sha256:r.input_sha256,policy,draws}),'utf8').digest('hex')
- function* paths(){
+ function* paths(predicate=()=>true){
   for(const row of unique.values()){
+   if(!predicate(row))continue
    let compiled
    try{compiled=keys.every(k=>row.stress[k]===0)?original:compileOperatingPlan(statement,applyOperatingStress(plan,row.stress))}
    catch(e){if(!isStressDomainError(e))throw e;yield {...row,status:'invalid_assumption',compiled:null,error:e.code};continue}

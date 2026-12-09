@@ -8,12 +8,13 @@ import {findPriceThreshold,parsePriceThresholdParams} from '../features/financia
 import {evaluateStressGrid,parseStressGridParams} from '../features/financial-intelligence/stress-grid.mjs'
 import {evaluateWeightedGrid,parseWeightedGridParams,validateJointWeights,summarizeWeightedGrid} from '../features/financial-intelligence/weighted-grid.mjs'
 import {evaluateJointStress,parseJointStressParams,encodeJointStressState,validateJointStress} from '../features/financial-intelligence/joint-stress.mjs'
-import {zeroStress,isStressDomainError} from '../features/financial-intelligence/operating-sensitivity.mjs'
+import {zeroStress,isStressDomainError,applyOperatingStress} from '../features/financial-intelligence/operating-sensitivity.mjs'
 import {ProjectionError} from '../features/financial-intelligence/projection-ledger.mjs'
 import {analyzeProbabilityAmbiguity,parseAmbiguityRadius} from '../features/financial-intelligence/probability-ambiguity.mjs'
 import {evaluateMonteCarlo,generateMonteCarloVectors,empiricalMoneyDistribution,parseMonteCarloParams,validateMonteCarlo} from '../features/financial-intelligence/monte-carlo.mjs'
 import {analyzeSamplingUncertainty,simultaneousSamplingMargin} from '../features/financial-intelligence/sampling-diagnostics.mjs'
 import {evaluateMonteCarloFacility,selectSampleCreditLimit,parseMonteCarloFacilityParams} from '../features/financial-intelligence/monte-carlo-facility.mjs'
+import {simulateLiquidityFacility} from '../features/financial-intelligence/liquidity-facility.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -337,6 +338,10 @@ test('sample credit minimum reuses exactly the same seeded trajectories and veri
  assert.equal(r.selection.predecessor.verified_covered,0)
  assert.equal(r.minimum_limit_distribution.expected,'10.00')
  assert.equal(r.ceiling_distributions.total_interest.expected,'0.00')
+ assert.equal(r.selected_limit_distributions.closing_cash.expected,'1000.00')
+ assert.equal(r.selected_minus_ceiling_distributions.closing_cash.expected,'0.00')
+ assert.equal(r.coverage.reused_verified_paths,1)
+ assert.equal(r.coverage.selected_limit_replays,0)
  assert.equal(r.outcomes[0].predecessor.maximum_reserve_gap,'0.01')
  assert.equal(r.coverage.unique_vectors,1)
  assert.ok(r.coverage.facility_evaluations<=3)
@@ -380,4 +385,21 @@ test('credit sample parameters reject duplicates and malformed coverage',()=>{
  assert.equal(parseMonteCarloFacilityParams(q).target_coverage_bps,10000)
  q.append('target_coverage_bps','1')
  assert.throws(()=>parseMonteCarloFacilityParams(q),e=>e.code==='INVALID_CREDIT_COVERAGE_TARGET')
+})
+
+test('partial coverage replays uncovered paths and reconciles paired cost distributions',()=>{
+ const p={...mcCredit,simulation:{...mcPolicy,ranges:{...mcPolicy.ranges,expense_bps:[-1000,2000]}},facility:{...mcCredit.facility,annual_rate_bps:1200},target_coverage_bps:5000}
+ const {replay,plan}=fixture(),r=evaluateMonteCarloFacility(statement,replay,p)
+ assert.equal(r.selection.status,'target_verified')
+ assert.ok(r.selection.at_minimum.verified_uncovered>0)
+ assert.ok(r.coverage.selected_limit_replays>0)
+ assert.equal(r.coverage.reused_verified_paths+r.coverage.selected_limit_replays,r.coverage.unique_vectors)
+ for(const row of r.outcomes){
+  const projected=compileOperatingPlan(statement,applyOperatingStress(plan,row.stress)).projection
+  const expected=simulateLiquidityFacility(projected,{...p.facility,credit_limit:r.selection.minimum_limit}).summary
+  assert.deepEqual(row.selected_summary,expected)
+ }
+ assert.equal(r.selected_limit_distributions.maximum_reserve_gap.minimum,'0.00')
+ assert.ok(BigInt(r.selected_limit_distributions.maximum_reserve_gap.maximum.replace('.',''))>0n)
+ assert.equal(r.selected_minus_ceiling_distributions.maximum_reserve_gap.minimum,'0.00')
 })
