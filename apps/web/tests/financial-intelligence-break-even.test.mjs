@@ -13,7 +13,7 @@ import {ProjectionError} from '../features/financial-intelligence/projection-led
 import {analyzeProbabilityAmbiguity,parseAmbiguityRadius} from '../features/financial-intelligence/probability-ambiguity.mjs'
 import {evaluateMonteCarlo,generateMonteCarloVectors,empiricalMoneyDistribution,parseMonteCarloParams,validateMonteCarlo} from '../features/financial-intelligence/monte-carlo.mjs'
 import {analyzeSamplingUncertainty,simultaneousSamplingMargin} from '../features/financial-intelligence/sampling-diagnostics.mjs'
-import {evaluateMonteCarloFacility,selectSampleCreditLimit,parseMonteCarloFacilityParams} from '../features/financial-intelligence/monte-carlo-facility.mjs'
+import {evaluateMonteCarloFacility,selectSampleCreditLimit,parseMonteCarloFacilityParams,analyzeCreditCoverageBand} from '../features/financial-intelligence/monte-carlo-facility.mjs'
 import {simulateLiquidityFacility} from '../features/financial-intelligence/liquidity-facility.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
@@ -402,4 +402,28 @@ test('partial coverage replays uncovered paths and reconciles paired cost distri
  assert.equal(r.selected_limit_distributions.maximum_reserve_gap.minimum,'0.00')
  assert.ok(BigInt(r.selected_limit_distributions.maximum_reserve_gap.maximum.replace('.',''))>0n)
  assert.equal(r.selected_minus_ceiling_distributions.maximum_reserve_gap.minimum,'0.00')
+})
+
+test('uniform credit band protects all cent thresholds, including data-selected limits',()=>{
+ const rows=[{count:64,status:'minimum_verified',minimum_limit:'2.00'},{count:64,status:'minimum_verified',minimum_limit:'10.00'}]
+ const r=analyzeCreditCoverageBand(rows,128,'20',7500)
+ assert.equal(r.status,'conditional_target_met')
+ assert.equal(r.minimum_limit,'10.00')
+ assert.equal(r.at_minimum.conditional_lower_bps,10000-r.margin_bps)
+ assert.equal(r.predecessor.credit_limit,'9.99')
+ assert.equal(r.predecessor.conditional_lower_bps,5000-r.margin_bps)
+ assert.equal(r.curve.length,4)
+ assert.equal(r.curve[0].credit_limit,'0.00')
+ assert.equal(r.at_ceiling.credit_limit,'20.00')
+ assert.equal(analyzeCreditCoverageBand(rows,128,'20',10000).status,'conditional_target_not_demonstrated')
+})
+test('credit band distinguishes unknown outcomes and known insufficient ceiling',()=>{
+ const rows=[{count:16,status:'minimum_verified',minimum_limit:'2.00'},{count:80,status:'ceiling_insufficient',minimum_limit:null},{count:32,status:'invalid_assumption',minimum_limit:null}]
+ const r=analyzeCreditCoverageBand(rows,128,'10',9000)
+ assert.equal(r.status,'conditional_ceiling_below_target')
+ assert.equal(r.at_ceiling.empirical_lower_bps,1250)
+ assert.equal(r.at_ceiling.empirical_upper_bps,3750)
+ assert.equal(r.at_ceiling.conditional_upper_bps,3750+r.margin_bps)
+ assert.equal(r.minimum_limit,null)
+ assert.equal(r.curve[0].conditional_lower_bps,0)
 })
