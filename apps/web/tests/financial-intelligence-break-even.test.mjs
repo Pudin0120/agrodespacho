@@ -13,6 +13,7 @@ import {ProjectionError} from '../features/financial-intelligence/projection-led
 import {analyzeProbabilityAmbiguity,parseAmbiguityRadius} from '../features/financial-intelligence/probability-ambiguity.mjs'
 import {evaluateMonteCarlo,generateMonteCarloVectors,empiricalMoneyDistribution,parseMonteCarloParams,validateMonteCarlo} from '../features/financial-intelligence/monte-carlo.mjs'
 import {analyzeSamplingUncertainty,simultaneousSamplingMargin} from '../features/financial-intelligence/sampling-diagnostics.mjs'
+import {evaluateMonteCarloFacility,selectSampleCreditLimit,parseMonteCarloFacilityParams} from '../features/financial-intelligence/monte-carlo-facility.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -323,4 +324,60 @@ test('unknown samples widen sampling bounds without imputing a breach or pass',(
  assert.equal(d.sampling_upper_bps,10000)
  const bad=structuredClone(r);bad.events.net_loss.unknown_count=33
  assert.throws(()=>analyzeSamplingUncertainty(bad),e=>e.code==='INVALID_SAMPLING_EXPOSURE')
+})
+
+const mcCredit={simulation:mcPolicy,facility:{reserve:'1000',credit_limit:'100',annual_rate_bps:0,repay_surplus:true},target_coverage_bps:10000}
+test('sample credit minimum reuses exactly the same seeded trajectories and verifies cent boundary',()=>{
+ const {replay}=fixture(),r=evaluateMonteCarloFacility(statement,replay,mcCredit)
+ assert.equal(r.sample_sha256,evaluateMonteCarlo(statement,replay,mcPolicy).sample_sha256)
+ assert.equal(r.selection.status,'target_verified')
+ assert.equal(r.selection.minimum_limit,'10.00')
+ assert.equal(r.selection.at_minimum.verified_covered,32)
+ assert.equal(r.selection.predecessor.credit_limit,'9.99')
+ assert.equal(r.selection.predecessor.verified_covered,0)
+ assert.equal(r.minimum_limit_distribution.expected,'10.00')
+ assert.equal(r.ceiling_distributions.total_interest.expected,'0.00')
+ assert.equal(r.outcomes[0].predecessor.maximum_reserve_gap,'0.01')
+ assert.equal(r.coverage.unique_vectors,1)
+ assert.ok(r.coverage.facility_evaluations<=3)
+})
+test('credit sizing uses exact weighted order statistic with ties and unknown counts',()=>{
+ const rows=[{count:7,status:'minimum_verified',minimum_limit:'2.00'},{count:4,status:'minimum_verified',minimum_limit:'10.00'},{count:3,status:'minimum_verified',minimum_limit:'10.00'},{count:1,status:'ceiling_insufficient',minimum_limit:null},{count:1,status:'invalid_assumption',minimum_limit:null}]
+ const r=selectSampleCreditLimit(rows,16,'20',6250)
+ assert.equal(r.required_samples,10)
+ assert.equal(r.minimum_limit,'10.00')
+ assert.equal(r.at_minimum.verified_covered,14)
+ assert.equal(r.at_minimum.upper_count,15)
+ assert.equal(r.predecessor.verified_covered,7)
+ assert.equal(selectSampleCreditLimit(rows,16,'20',9375).status,'target_unknown')
+ assert.equal(selectSampleCreditLimit(rows,16,'20',10000).status,'ceiling_insufficient')
+ const zero=selectSampleCreditLimit([{count:16,status:'minimum_verified',minimum_limit:'0'}],16,'0',10000)
+ assert.equal(zero.minimum_limit,'0.00')
+ assert.equal(zero.predecessor,null)
+ assert.throws(()=>selectSampleCreditLimit(rows,17,'20',10000),e=>e.code==='CREDIT_SAMPLE_MASS_FAILED')
+})
+test('ceiling insufficiency censors credit need but retains observed ceiling costs',()=>{
+ const r=evaluateMonteCarloFacility(statement,fixture().replay,{...mcCredit,facility:{...mcCredit.facility,credit_limit:'5'}})
+ assert.equal(r.selection.status,'ceiling_insufficient')
+ assert.equal(r.selection.minimum_limit,null)
+ assert.equal(r.minimum_limit_distribution,null)
+ assert.equal(r.ceiling_distributions.maximum_reserve_gap.expected,'5.00')
+ assert.equal(r.selection.at_ceiling.verified_uncovered,32)
+})
+test('invalid sampled operating assumptions remain unknown in financing evaluation',()=>{
+ const {plan}=fixture(),{replay}=fixture({sales:[{...plan.sales[0],quantity:'0.001',unit_price:'100',unit_cost:'0'}]})
+ const r=evaluateMonteCarloFacility(statement,replay,{...mcCredit,simulation:{...mcPolicy,ranges:{...mcPolicy.ranges,sales_quantity_bps:[-9000,-9000]}}})
+ assert.equal(r.selection.status,'target_unknown')
+ assert.equal(r.selection.at_ceiling.unknown,32)
+ assert.equal(r.selection.at_ceiling.verified_covered,0)
+ assert.equal(r.ceiling_distributions,null)
+ assert.equal(r.minimum_limit_distribution,null)
+ assert.equal(r.coverage.facility_evaluations,0)
+})
+test('credit sample parameters reject duplicates and malformed coverage',()=>{
+ const q=new URLSearchParams({seed:'42',samples:'32',dependence:'independent',minimum_cash:'995',reserve:'1000',credit_limit:'100',annual_rate_bps:'0',repay_surplus:'true',target_coverage_bps:'10000'})
+ for(const [k,[lo,hi]] of Object.entries(mcPolicy.ranges)){q.set(k+'_low',String(lo));q.set(k+'_high',String(hi))}
+ assert.equal(parseMonteCarloFacilityParams(q).target_coverage_bps,10000)
+ q.append('target_coverage_bps','1')
+ assert.throws(()=>parseMonteCarloFacilityParams(q),e=>e.code==='INVALID_CREDIT_COVERAGE_TARGET')
 })

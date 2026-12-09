@@ -15,3 +15,6 @@ export function generateMonteCarloVectors(input:MonteCarloPolicy):StressInput[]
 export function empiricalMoneyDistribution(rows:{amount:string;count:number}[]):EmpiricalDistribution
 export function evaluateMonteCarlo(statement:ApprovedStatements,replay:ScenarioReplay,input:MonteCarloPolicy):MonteCarloResult
 export function loadMonteCarlo(client:unknown,org:string,scenario:string,revision:string,input:MonteCarloPolicy):Promise<MonteCarloResult|null>
+
+export type MonteCarloPaths={policy:MonteCarloPolicy;original:ReturnType<typeof import('./operating-plan.mjs').compileOperatingPlan>;paths:()=>Generator<{stress:StressInput;count:number;status:'calculated'|'invalid_assumption';compiled:ReturnType<typeof import('./operating-plan.mjs').compileOperatingPlan>|null;error:string|null}>;unique_vectors:number;work_units:number;sample_sha256:string}
+export function prepareMonteCarloPaths(statement:ApprovedStatements,replay:ScenarioReplay,input:MonteCarloPolicy,workMultiplier?:1|4):MonteCarloPaths

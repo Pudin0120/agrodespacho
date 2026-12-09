@@ -1,0 +1,87 @@
+import {createHash} from 'node:crypto'
+import {moneyToMinor,minorToMoney} from './foundation.mjs'
+import {ProjectionError} from './projection-ledger.mjs'
+import {validateFacility,parseFacilityParams,sizeLiquidityFacility} from './liquidity-facility.mjs'
+import {prepareMonteCarloPaths,parseMonteCarloParams,validateMonteCarlo,empiricalMoneyDistribution} from './monte-carlo.mjs'
+import {replayScenarioRevision} from './scenario-replay.mjs'
+import {loadApprovedStatements} from './historical-statements.mjs'
+const check=(ok,code,detail=null)=>{if(!ok)throw new ProjectionError(code,detail)}
+const money=moneyToMinor,fmt=minorToMoney
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export function validateSampleCoverageTarget(v){
+ check(Number.isSafeInteger(v)&&v>=1&&v<=10000,'INVALID_CREDIT_COVERAGE_TARGET')
+ return v
+}
+export function parseMonteCarloFacilityParams(q){
+ const values=q.getAll('target_coverage_bps')
+ check(values.length===1&&/^\d{1,5}$/.test(values[0]),'INVALID_CREDIT_COVERAGE_TARGET')
+ return {simulation:parseMonteCarloParams(q),facility:parseFacilityParams(q),target_coverage_bps:validateSampleCoverageTarget(Number(values[0]))}
+}
+// An individually verified minimum is a threshold for the entire fixed path.
+// All larger limits produce the same unconstrained path, while a smaller
+// limit must fail. Unknown trajectories cannot count as verified coverage.
+export function selectSampleCreditLimit(rows,samples,ceiling,targetInput){
+ const target=validateSampleCoverageTarget(targetInput)
+ check(Number.isSafeInteger(samples)&&samples>=16&&samples<=128&&Array.isArray(rows)&&rows.length>=1&&rows.length<=samples,'INVALID_CREDIT_SAMPLE')
+ const cap=money(validateFacility({reserve:'0',credit_limit:ceiling,annual_rate_bps:0,repay_surplus:true}).credit_limit)
+ let known=0,insufficient=0,unknown=0
+ const feasible=[]
+ for(const row of rows){
+  check(row&&Number.isSafeInteger(row.count)&&row.count>0&&row.count<=samples,'INVALID_CREDIT_SAMPLE')
+  if(row.status==='minimum_verified'){
+   const limit=money(row.minimum_limit)
+   check(limit>=0n&&limit<=cap,'INVALID_CREDIT_SAMPLE_LIMIT')
+   feasible.push({limit,count:row.count});known+=row.count
+  }else{
+   check(row.minimum_limit===null,'INVALID_CREDIT_SAMPLE_LIMIT')
+   if(row.status==='ceiling_insufficient')insufficient+=row.count
+   else if(row.status==='invalid_assumption')unknown+=row.count
+   else throw new ProjectionError('INVALID_CREDIT_SAMPLE_STATUS')
+  }
+ }
+ check(known+insufficient+unknown===samples,'CREDIT_SAMPLE_MASS_FAILED')
+ const required=Math.ceil(samples*target/10000)
+ const atCeiling={verified_covered:known,verified_uncovered:insufficient,unknown,lower_count:known,upper_count:known+unknown}
+ if(known<required)return {status:known+unknown>=required?'target_unknown':'ceiling_insufficient',target_coverage_bps:target,required_samples:required,samples,ceiling:fmt(cap),minimum_limit:null,at_ceiling:atCeiling,at_minimum:null,predecessor:null}
+ feasible.sort((a,b)=>a.limit<b.limit?-1:a.limit>b.limit?1:0)
+ let cumulative=0,minimum=null
+ for(const r of feasible){cumulative+=r.count;if(cumulative>=required){minimum=r.limit;break}}
+ check(minimum!==null,'CREDIT_SAMPLE_THRESHOLD_FAILED')
+ const coveredAt=limit=>feasible.reduce((n,r)=>n+(r.limit<=limit?r.count:0),0)
+ const covered=coveredAt(minimum)
+ const before=minimum===0n?null:coveredAt(minimum-1n)
+ check(covered>=required&&(before===null||before<required),'CREDIT_SAMPLE_BOUNDARY_FAILED')
+ return {status:'target_verified',target_coverage_bps:target,required_samples:required,samples,ceiling:fmt(cap),minimum_limit:fmt(minimum),at_ceiling:atCeiling,at_minimum:{verified_covered:covered,verified_uncovered:samples-covered-unknown,unknown,lower_count:covered,upper_count:covered+unknown},predecessor:before===null?null:{credit_limit:fmt(minimum-1n),verified_covered:before,upper_count:before+unknown,required_samples:required}}
+}
+const distributionKeys=['peak_principal','closing_principal','total_interest','closing_cash','maximum_reserve_gap','maximum_funding_gap']
+export function evaluateMonteCarloFacility(statement,replay,input){
+ check(input&&typeof input==='object'&&Object.keys(input).length===3,'INVALID_MONTE_CARLO_FACILITY')
+ const simulation=validateMonteCarlo(input.simulation),facility=validateFacility(input.facility),target=validateSampleCoverageTarget(input.target_coverage_bps)
+ const prepared=prepareMonteCarloPaths(statement,replay,simulation,4),r=replay.revision
+ let evaluations=0
+ const outcomes=Array.from(prepared.paths(),({compiled,...row})=>{
+  if(!compiled)return {...row,minimum_limit:null,ceiling_summary:null,predecessor:null}
+  // No catch here: errors in credit sizing are internal errors, not stochastic
+  // invalid operating assumptions.
+  const sizing=sizeLiquidityFacility(compiled.projection,facility)
+  evaluations+=sizing.evaluations
+  check(sizing.ceiling_policy.credit_limit===facility.credit_limit&&sizing.ceiling_summary.reconciled===true,'CREDIT_SAMPLE_REPLAY_FAILED')
+  return {...row,status:sizing.status,minimum_limit:sizing.minimum_limit,ceiling_summary:sizing.ceiling_summary,predecessor:sizing.predecessor}
+ })
+ const selection=selectSampleCreditLimit(outcomes,simulation.samples,facility.credit_limit,target)
+ const invalid=selection.at_ceiling.unknown
+ const distributions=invalid?null:Object.fromEntries(distributionKeys.map(k=>[k,empiricalMoneyDistribution(outcomes.map(row=>({amount:row.ceiling_summary[k],count:row.count})))]))
+ // A distribution of required credit is censored when even one trajectory
+ // cannot be covered by the ceiling. Never substitute the ceiling for need.
+ const minimum_distribution=selection.at_ceiling.verified_covered===simulation.samples?empiricalMoneyDistribution(outcomes.map(row=>({amount:row.minimum_limit,count:row.count}))):null
+ const analysis_sha256=createHash('sha256').update(JSON.stringify({version:1,sample_sha256:prepared.sample_sha256,facility,target_coverage_bps:target}),'utf8').digest('hex')
+ return {schema_version:1,source:'sample_coverage_revolving_credit_sizing',organization_id:r.organization_id,scenario_id:r.scenario_id,revision_id:r.revision_id,input_sha256:r.input_sha256,sample_sha256:prepared.sample_sha256,analysis_sha256,classification_version_id:r.classification_version_id,currency_code:statement.currency_code,start_month:prepared.original.projection.start_month,end_month_exclusive:prepared.original.projection.end_month_exclusive,policy:{simulation,facility,target_coverage_bps:target},selection,coverage:{unique_vectors:prepared.unique_vectors,work_units:prepared.work_units,facility_evaluations:evaluations},outcomes,ceiling_distributions:distributions,minimum_limit_distribution:minimum_distribution,policies:{target:'minimum_integer_count_ceil_samples_times_target_bps; verified_sample_coverage_only_not_population_guarantee',minimum:'weighted_order_statistic_of_individually_verified_cent_thresholds',boundary:'one_cent_less_covers_fewer_verified_samples; unknown_may_change_actual_minimum',unknown:'invalid_samples_never_count_as_covered',censoring:'no_distribution_of_minimum_limit_if_any_path_is_invalid_or_ceiling_insufficient',cost_distributions:'evaluated_ceiling_only_not_selected_limit',interest:'nominal_act_365_daily_peak_monthly_half_up',fees:'excluded',accounting:'cash_overlay_not_approved_credit_or_financial_statement',official_ledger_writes:0}}
+}
+export async function loadMonteCarloFacility(client,org,scenario,revision,input){
+ check([org,scenario,revision].every(v=>typeof v==='string'&&uuid.test(v)),'INVALID_MONTE_CARLO_SCOPE')
+ const replay=await replayScenarioRevision(client,org,scenario,revision)
+ if(!replay)return null
+ const r=replay.revision,statement=await loadApprovedStatements(client,org,r.period_id,r.classification_version_id)
+ check(statement,'MONTE_CARLO_SOURCE_REQUIRED')
+ return evaluateMonteCarloFacility(statement,replay,input)
+}

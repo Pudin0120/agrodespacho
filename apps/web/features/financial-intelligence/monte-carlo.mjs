@@ -95,27 +95,38 @@ function exposure(rows,total,predicate){
  check(known+unknown<=total,'MONTE_CARLO_SAMPLE_COVERAGE_FAILED')
  return {known_event_count:known,unknown_count:unknown,samples:total,lower_count:known,upper_count:known+unknown,exact_count:unknown===0?known:null}
 }
-export function evaluateMonteCarlo(statement,replay,input){
+// Shared trajectory preparation for analysis and financing. Compile at most
+// one path per distinct vector and stream projections rather than retaining
+// all full voucher ledgers. Additional work is budgeted before any trajectory.
+export function prepareMonteCarloPaths(statement,replay,input,workMultiplier=1){
  const policy=validateMonteCarlo(input),r=replay?.revision
+ check([1,4].includes(workMultiplier),'INVALID_MONTE_CARLO_WORK_MULTIPLIER')
  check(r?.status==='saved_inputs'&&r.operating_source&&r.organization_id===statement.organization_id&&r.classification_version_id===statement.classification.id,'MONTE_CARLO_SOURCE_REQUIRED')
  const verified=verifyOperatingPlanLink(statement,r.operating_source,r.months,r.events)
  check(verified.manual_event_ids.length===0,'MONTE_CARLO_MANUAL_EVENTS_UNSUPPORTED')
  const plan=r.operating_source.plan,rows=plan.sales.length+plan.purchases.length+plan.expenses.length+plan.opening_settlements.length
  const draws=generateMonteCarloVectors(policy),unique=new Map()
  for(const stress of draws){const key=keys.map(k=>stress[k]).join(',');if(unique.has(key))unique.get(key).count++;else unique.set(key,{stress,count:1})}
- // Bound worst-case CPU work before compiling any sampled trajectory.
- // Include the full horizon and all potentially generated maturities.
  const eventBound=plan.sales.reduce((n,x)=>n+3+x.collection_terms.length,0)+plan.purchases.reduce((n,x)=>n+1+x.payment_terms.length,0)+plan.expenses.reduce((n,x)=>n+1+x.payment_terms.length,0)+plan.opening_settlements.length
- const work=(unique.size+1)*(eventBound+rows+r.months*31)
+ const work=workMultiplier*(unique.size+1)*(eventBound+rows+r.months*31)
  check(work<=60000,'MONTE_CARLO_WORK_LIMIT',{work,limit:60000,unique_vectors:unique.size})
- const original=compileOperatingPlan(statement,plan),baseline=summarizeJointProjection(original,policy.rules)
- const outcomes=[...unique.values()].map(row=>{
-  try{
-   const result=keys.every(k=>row.stress[k]===0)?baseline:summarizeJointProjection(compileOperatingPlan(statement,applyOperatingStress(plan,row.stress)),policy.rules)
-   check(result.months.length===baseline.months.length&&result.months.every((m,i)=>m.month_start===baseline.months[i].month_start),'MONTE_CARLO_MONTH_FAILED')
-   return {...row,status:'calculated',result,error:null}
-  }catch(e){if(!isStressDomainError(e))throw e;return {...row,status:'invalid_assumption',result:null,error:e.code}}
- })
+ const original=compileOperatingPlan(statement,plan)
+ const sample_sha256=createHash('sha256').update(JSON.stringify({version:1,revision_id:r.revision_id,input_sha256:r.input_sha256,policy,draws}),'utf8').digest('hex')
+ function* paths(){
+  for(const row of unique.values()){
+   let compiled
+   try{compiled=keys.every(k=>row.stress[k]===0)?original:compileOperatingPlan(statement,applyOperatingStress(plan,row.stress))}
+   catch(e){if(!isStressDomainError(e))throw e;yield {...row,status:'invalid_assumption',compiled:null,error:e.code};continue}
+   check(compiled.projection.months.length===original.projection.months.length&&compiled.projection.months.every((m,i)=>m.month_start===original.projection.months[i].month_start),'MONTE_CARLO_MONTH_FAILED')
+   yield {...row,status:'calculated',compiled,error:null}
+  }
+ }
+ return {policy,original,paths,unique_vectors:unique.size,work_units:work,sample_sha256}
+}
+export function evaluateMonteCarlo(statement,replay,input){
+ const prepared=prepareMonteCarloPaths(statement,replay,input),{policy,original,sample_sha256}=prepared,r=replay.revision
+ const baseline=summarizeJointProjection(original,policy.rules)
+ const outcomes=Array.from(prepared.paths(),({compiled,...row})=>({...row,result:compiled?(compiled===original?baseline:summarizeJointProjection(compiled,policy.rules)):null}))
  const invalid=outcomes.reduce((n,r)=>n+(r.result?0:r.count),0),total=policy.samples
  check(outcomes.reduce((n,r)=>n+r.count,0)===total,'MONTE_CARLO_SAMPLE_COVERAGE_FAILED')
  const ruleKeys=Object.keys(policy.rules),bound=fn=>exposure(outcomes,total,fn)
@@ -127,8 +138,7 @@ export function evaluateMonteCarlo(statement,replay,input){
   check(m.risk_breach.lower_count<=events.any_risk_breach.lower_count&&m.risk_breach.upper_count<=events.any_risk_breach.upper_count,'MONTE_CARLO_PATH_FAILED')
   for(const k of ruleKeys)check(m.rules[k].lower_count<=rule_events[k].lower_count&&m.rules[k].upper_count<=rule_events[k].upper_count,'MONTE_CARLO_PATH_FAILED')
  }
- const sample_sha256=createHash('sha256').update(JSON.stringify({version:1,revision_id:r.revision_id,input_sha256:r.input_sha256,policy,draws}),'utf8').digest('hex')
- const simulation={schema_version:1,source:'seeded_operating_monte_carlo',organization_id:r.organization_id,scenario_id:r.scenario_id,revision_id:r.revision_id,input_sha256:r.input_sha256,sample_sha256,classification_version_id:r.classification_version_id,currency_code:statement.currency_code,start_month:original.projection.start_month,end_month_exclusive:original.projection.end_month_exclusive,policy,status:invalid?'incomplete_samples':'complete',baseline,coverage:{samples:total,calculated_samples:total-invalid,invalid_samples:invalid,unique_vectors:unique.size,work_units:work},outcomes:outcomes.map(({result,...row})=>({...row,result:result?Object.fromEntries([...metrics,'risk_status','operational_issues'].map(k=>[k,result[k]])):null})),events,rule_events,distributions:distributions(),months,policies:{sampling:'version_1_sha256_counter_seeded; integer_uniform_marginals; independent_mode_rejection; common_factor_mode_shared_32_bit_quantile',dependence:'explicit_assumption_not_estimated_correlation',frequency:'empirical_sample_counts_not_calibrated_probabilities_or_confidence_intervals',invalid:'retain_invalid_samples; no_renormalization_or_monetary_distribution',quantiles:'empirical_inverse_cdf; exact_fractional_5_percent_tail',deduplication:'compile_equal_vectors_once_preserve_multiplicity',work:'maximum_60000_work_units_and_128_samples',official_ledger_writes:0}}
+ const simulation={schema_version:1,source:'seeded_operating_monte_carlo',organization_id:r.organization_id,scenario_id:r.scenario_id,revision_id:r.revision_id,input_sha256:r.input_sha256,sample_sha256,classification_version_id:r.classification_version_id,currency_code:statement.currency_code,start_month:original.projection.start_month,end_month_exclusive:original.projection.end_month_exclusive,policy,status:invalid?'incomplete_samples':'complete',baseline,coverage:{samples:total,calculated_samples:total-invalid,invalid_samples:invalid,unique_vectors:prepared.unique_vectors,work_units:prepared.work_units},outcomes:outcomes.map(({result,...row})=>({...row,result:result?Object.fromEntries([...metrics,'risk_status','operational_issues'].map(k=>[k,result[k]])):null})),events,rule_events,distributions:distributions(),months,policies:{sampling:'version_1_sha256_counter_seeded; integer_uniform_marginals; independent_mode_rejection; common_factor_mode_shared_32_bit_quantile',dependence:'explicit_assumption_not_estimated_correlation',frequency:'empirical_sample_counts_not_calibrated_probabilities_or_confidence_intervals',invalid:'retain_invalid_samples; no_renormalization_or_monetary_distribution',quantiles:'empirical_inverse_cdf; exact_fractional_5_percent_tail',deduplication:'compile_equal_vectors_once_preserve_multiplicity',work:'maximum_60000_work_units_and_128_samples',official_ledger_writes:0}}
  return {...simulation,sampling_diagnostics:analyzeSamplingUncertainty(simulation)}
 }
 export async function loadMonteCarlo(client,org,scenario,revision,input){
