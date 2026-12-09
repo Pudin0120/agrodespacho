@@ -27,6 +27,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
       - name: Validate hosted migration baseline
         run: node scripts/check-migrations.mjs
       - name: Install locked CLI and stage development migrations

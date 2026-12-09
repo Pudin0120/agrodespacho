@@ -33,6 +33,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
       # Install audit tooling before creating any synthetic database credentials.
       - name: Install isolated browser and Lighthouse tooling
         run: |
