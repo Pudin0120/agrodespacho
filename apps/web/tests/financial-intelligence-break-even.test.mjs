@@ -12,6 +12,7 @@ import {zeroStress,isStressDomainError} from '../features/financial-intelligence
 import {ProjectionError} from '../features/financial-intelligence/projection-ledger.mjs'
 import {analyzeProbabilityAmbiguity,parseAmbiguityRadius} from '../features/financial-intelligence/probability-ambiguity.mjs'
 import {evaluateMonteCarlo,generateMonteCarloVectors,empiricalMoneyDistribution,parseMonteCarloParams,validateMonteCarlo} from '../features/financial-intelligence/monte-carlo.mjs'
+import {analyzeSamplingUncertainty,simultaneousSamplingMargin} from '../features/financial-intelligence/sampling-diagnostics.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -295,4 +296,31 @@ test('Monte Carlo rejects malformed, duplicate, excessive and reversed input',()
  q.append('seed','43');assert.throws(()=>parseMonteCarloParams(q),e=>e.code==='INVALID_MONTE_CARLO_PARAMETER')
  assert.throws(()=>validateMonteCarlo({...mcPolicy,samples:129}),e=>e.code==='INVALID_MONTE_CARLO_POLICY')
  assert.throws(()=>validateMonteCarlo({...mcPolicy,ranges:{...mcPolicy.ranges,expense_bps:[1,0]}}),e=>e.code==='INVALID_MONTE_CARLO_RANGE')
+})
+
+test('simultaneous sampling bounds are conservative and narrower for more observations',()=>{
+ const m32=simultaneousSamplingMargin(32,5),m128=simultaneousSamplingMargin(128,5)
+ assert.equal(m32,2878)
+ assert.equal(m128,1439)
+ assert.ok(m128<m32)
+ assert.ok(simultaneousSamplingMargin(32,15)>m32)
+ assert.ok(simultaneousSamplingMargin(32,5,9900)>m32)
+ const r=evaluateMonteCarlo(statement,fixture().replay,mcPolicy)
+ const d=r.sampling_diagnostics
+ assert.equal(d.event_family_size,5)
+ assert.equal(d.confidence_bps,9500)
+ assert.equal(d.events.any_risk_breach.empirical_lower_bps,10000)
+ assert.equal(d.events.any_risk_breach.sampling_lower_bps,10000-m32)
+ assert.equal(d.events.net_loss.sampling_upper_bps,m32)
+ assert.deepEqual(analyzeSamplingUncertainty(r),d)
+})
+test('unknown samples widen sampling bounds without imputing a breach or pass',()=>{
+ const {plan}=fixture(),{replay}=fixture({sales:[{...plan.sales[0],quantity:'0.001',unit_price:'100',unit_cost:'0'}]})
+ const r=evaluateMonteCarlo(statement,replay,{...mcPolicy,ranges:{...mcPolicy.ranges,sales_quantity_bps:[-9000,-9000]}})
+ const d=r.sampling_diagnostics.events.net_loss
+ assert.equal(d.unknown_count,32)
+ assert.equal(d.sampling_lower_bps,0)
+ assert.equal(d.sampling_upper_bps,10000)
+ const bad=structuredClone(r);bad.events.net_loss.unknown_count=33
+ assert.throws(()=>analyzeSamplingUncertainty(bad),e=>e.code==='INVALID_SAMPLING_EXPOSURE')
 })
