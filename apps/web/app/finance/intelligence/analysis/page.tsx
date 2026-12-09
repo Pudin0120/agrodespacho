@@ -25,8 +25,10 @@ import {loadOperatingVariance,type OperatingVariance} from '../../../../features
 import {CashBridgePanel} from '../../../../features/financial-intelligence/cash-bridge-panel'
 import {SourceEconomicsPanel} from '../../../../features/financial-intelligence/source-economics-panel'
 import {OperatingMaturityPanel} from '../../../../features/financial-intelligence/operating-maturity-panel'
+import {MonteCarloFacilityPanel} from '../../../../features/financial-intelligence/monte-carlo-facility-panel'
+import {loadMonteCarloFacility,parseMonteCarloFacilityParams,type MonteCarloFacilityResult} from '../../../../features/financial-intelligence/monte-carlo-facility.mjs'
 import {MonteCarloPanel} from '../../../../features/financial-intelligence/monte-carlo-panel'
-import {loadMonteCarlo,parseMonteCarloParams,type MonteCarloResult} from '../../../../features/financial-intelligence/monte-carlo.mjs'
+import {loadMonteCarlo,parseMonteCarloParams,type MonteCarloResult,type MonteCarloPolicy} from '../../../../features/financial-intelligence/monte-carlo.mjs'
 import {ProbabilityAmbiguityPanel} from '../../../../features/financial-intelligence/probability-ambiguity-panel'
 import {analyzeProbabilityAmbiguity,parseAmbiguityRadius,type ProbabilityAmbiguity} from '../../../../features/financial-intelligence/probability-ambiguity.mjs'
 import {JointStressPanel} from '../../../../features/financial-intelligence/joint-stress-panel'
@@ -100,6 +102,8 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  if(one('mode')==='joint-ambiguity'&&jointStress)try{ambiguity=analyzeProbabilityAmbiguity(jointStress,parseAmbiguityRadius(p))}catch{ambiguityError=true}
  let monteCarlo:MonteCarloResult|null=null,monteCarloError:string|null=null
  if(one('mode')==='monte-carlo'&&selected)try{monteCarlo=await loadMonteCarlo(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseMonteCarloParams(p));if(!monteCarlo)monteCarloError='Revisión no disponible.'}catch(e){monteCarloError=e instanceof ProjectionError&&e.code==='MONTE_CARLO_WORK_LIMIT'?'La combinación supera el límite de trabajo. Reduce el número de trayectorias o el tamaño del horizonte.':'No se pudo verificar la simulación. Comprueba los rangos, límites y revisión.'}
+ let mcFacility:MonteCarloFacilityResult|null=null,mcFacilityError:string|null=null,mcFacilityPolicy:MonteCarloPolicy|null=monteCarlo?.policy??null
+ if(one('mode')==='monte-carlo-facility'&&selected)try{mcFacilityPolicy=parseMonteCarloParams(p);mcFacility=await loadMonteCarloFacility(client,org,selected.revision.scenario_id,selected.revision.revision_id,parseMonteCarloFacilityParams(p));if(!mcFacility)mcFacilityError='Revisión no disponible.'}catch(e){mcFacilityError=e instanceof ProjectionError&&e.code==='MONTE_CARLO_WORK_LIMIT'?'La financiación requiere más trabajo por trayectoria. Reduce las muestras o el horizonte.':'No se pudo verificar la cobertura crediticia. Comprueba los parámetros y la revisión.'}
  const selectedRef=selected?selected.revision.scenario_id+':'+selected.revision.revision_id:null
  // Preserve every requested historical pin, even when its scenario has since
  // advanced or fallen outside the bounded head registry. Only tenant-scoped
@@ -154,6 +158,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {selected&&<SourceEconomicsPanel replay={selected} params={p}/>}
  {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
  {selected&&<MonteCarloPanel replay={selected} result={monteCarlo} error={monteCarloError} params={p}/>}
+ {selected&&<MonteCarloFacilityPanel replay={selected} simulation={mcFacilityPolicy} result={mcFacility} error={mcFacilityError} params={p}/>}
  {selected&&<JointStressPanel replay={selected} result={jointStress} failed={jointStressError} params={p}/>}
  {jointStress&&<ProbabilityAmbiguityPanel joint={jointStress} result={ambiguity} failed={ambiguityError} params={p}/>}
  {selected&&<WeightedGridPanel replay={selected} result={weightedGrid} failed={weightedGridError} params={p}/>}
