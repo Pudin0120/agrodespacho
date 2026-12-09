@@ -342,6 +342,10 @@ test('sample credit minimum reuses exactly the same seeded trajectories and veri
  assert.equal(r.selected_minus_ceiling_distributions.closing_cash.expected,'0.00')
  assert.equal(r.coverage.reused_verified_paths,1)
  assert.equal(r.coverage.selected_limit_replays,0)
+ assert.equal(r.months[0].selected.distributions.draws.expected,'10.00')
+ assert.equal(r.months[1].selected.distributions.draws.expected,'0.00')
+ assert.equal(r.months[1].selected.distributions.closing_principal.expected,'10.00')
+ assert.equal(r.months[0].selected.verified_covered,32)
  assert.equal(r.outcomes[0].predecessor.maximum_reserve_gap,'0.01')
  assert.equal(r.coverage.unique_vectors,1)
  assert.ok(r.coverage.facility_evaluations<=3)
@@ -378,6 +382,9 @@ test('invalid sampled operating assumptions remain unknown in financing evaluati
  assert.equal(r.ceiling_distributions,null)
  assert.equal(r.minimum_limit_distribution,null)
  assert.equal(r.coverage.facility_evaluations,0)
+ assert.equal(r.months[0].ceiling.unknown,32)
+ assert.equal(r.months[0].ceiling.distributions,null)
+ assert.equal(r.months[0].selected,null)
 })
 test('credit sample parameters reject duplicates and malformed coverage',()=>{
  const q=new URLSearchParams({seed:'42',samples:'32',dependence:'independent',minimum_cash:'995',reserve:'1000',credit_limit:'100',annual_rate_bps:'0',repay_surplus:'true',target_coverage_bps:'10000'})
@@ -396,8 +403,9 @@ test('partial coverage replays uncovered paths and reconciles paired cost distri
  assert.equal(r.coverage.reused_verified_paths+r.coverage.selected_limit_replays,r.coverage.unique_vectors)
  for(const row of r.outcomes){
   const projected=compileOperatingPlan(statement,applyOperatingStress(plan,row.stress)).projection
-  const expected=simulateLiquidityFacility(projected,{...p.facility,credit_limit:r.selection.minimum_limit}).summary
-  assert.deepEqual(row.selected_summary,expected)
+  const expected=simulateLiquidityFacility(projected,{...p.facility,credit_limit:r.selection.minimum_limit})
+  assert.deepEqual(row.selected_summary,expected.summary)
+  assert.deepEqual(row.selected_months,expected.months)
  }
  assert.equal(r.selected_limit_distributions.maximum_reserve_gap.minimum,'0.00')
  assert.ok(BigInt(r.selected_limit_distributions.maximum_reserve_gap.maximum.replace('.',''))>0n)
