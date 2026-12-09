@@ -52,7 +52,7 @@ export function parseJointStressParams(q){
  return validateJointStress({states,rules:parseRiskParams(q)})
 }
 export function encodeJointStressState(state){return JSON.stringify([state.label,state.weight_bps,...keys.map(k=>state.stress[k])])}
-function summarize(compiled,rules){
+export function summarizeJointProjection(compiled,rules){
  const p=compiled.projection,liquidity=analyzeProjectionLiquidity(p),risk=evaluateRiskPolicy(p,rules)
  const total=k=>fmt(p.months.reduce((n,m)=>n+money(m.income_statement[k]),0n))
  return {status:p.status,operational_issues:p.summary.operational_issues,operating_profit:total('operating_profit'),net_profit:p.summary.total_net_profit,closing_cash:p.summary.cash_flow.closing_cash,minimum_cash:p.summary.cash_flow.minimum_cash,funding_gap:p.summary.cash_flow.maximum_funding_gap,working_capital:p.summary.closing_balance_sheet.working_capital,negative_close_days:liquidity.summary.negative_close.days,risk_status:risk.coverage.status,rule_status:Object.fromEntries(Object.entries(risk.summary).map(([k,v])=>[k,v.status])),months:p.months.map((m,i)=>{
@@ -66,10 +66,10 @@ export function evaluateJointStress(statement,replay,input){
  const verified=verifyOperatingPlanLink(statement,r.operating_source,r.months,r.events)
  check(verified.manual_event_ids.length===0,'JOINT_STRESS_MANUAL_EVENTS_UNSUPPORTED')
  const plan=r.operating_source.plan
- const original=compileOperatingPlan(statement,plan),baseline=summarize(original,policy.rules)
+ const original=compileOperatingPlan(statement,plan),baseline=summarizeJointProjection(original,policy.rules)
  const states=policy.states.map(s=>{
   try{
-   const result=keys.every(k=>s.stress[k]===0)?baseline:summarize(compileOperatingPlan(statement,applyOperatingStress(plan,s.stress)),policy.rules)
+   const result=keys.every(k=>s.stress[k]===0)?baseline:summarizeJointProjection(compileOperatingPlan(statement,applyOperatingStress(plan,s.stress)),policy.rules)
    check(result.months.length===baseline.months.length&&result.months.every((m,i)=>m.month_start===baseline.months[i].month_start),'JOINT_STRESS_MONTH_FAILED')
    return {...s,status:'calculated',result,error:null}
   }catch(e){

@@ -11,6 +11,7 @@ import {evaluateJointStress,parseJointStressParams,encodeJointStressState,valida
 import {zeroStress,isStressDomainError} from '../features/financial-intelligence/operating-sensitivity.mjs'
 import {ProjectionError} from '../features/financial-intelligence/projection-ledger.mjs'
 import {analyzeProbabilityAmbiguity,parseAmbiguityRadius} from '../features/financial-intelligence/probability-ambiguity.mjs'
+import {evaluateMonteCarlo,generateMonteCarloVectors,empiricalMoneyDistribution,parseMonteCarloParams,validateMonteCarlo} from '../features/financial-intelligence/monte-carlo.mjs'
 const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0'),org=id(1),period=id(2),version=id(3)
 const balances=Object.fromEntries(Object.entries(taxonomy).filter(([,c])=>['asset','liability','equity'].includes(c)).map(([k])=>[k,'0.00']))
 Object.assign(balances,{cash:'1000',inventory:'500',contributed_capital:'1500'})
@@ -241,4 +242,57 @@ test('mass transfer greedily crosses several states and agrees with exhaustive l
  const q=new URLSearchParams({ambiguity_bps:'1000'})
  assert.equal(parseAmbiguityRadius(q),1000)
  q.append('ambiguity_bps','0');assert.throws(()=>parseAmbiguityRadius(q),e=>e.code==='INVALID_AMBIGUITY_RADIUS')
+})
+
+const mcPolicy={seed:42,samples:32,dependence:'independent',ranges:Object.fromEntries(Object.keys(zeroStress).map(k=>[k,[0,0]])),rules:{minimum_cash:'995'}}
+test('constant Monte Carlo state compiles once and preserves all observations',()=>{
+ const r=evaluateMonteCarlo(statement,fixture().replay,mcPolicy)
+ assert.equal(r.coverage.unique_vectors,1)
+ assert.equal(r.coverage.calculated_samples,32)
+ assert.equal(r.distributions.net_profit.expected,'110.00')
+ assert.equal(r.events.any_risk_breach.exact_count,32)
+ assert.equal(r.outcomes[0].count,32)
+ assert.equal(r.months[0].risk_breach.exact_count,32)
+ assert.match(r.sample_sha256,/^[0-9a-f]{64}$/)
+})
+test('seeded joint vectors reproduce exactly and common factor couples identical ranges',()=>{
+ const ranges={...mcPolicy.ranges,sales_price_bps:[-1000,1000],sales_quantity_bps:[-1000,1000]}
+ const p={...mcPolicy,ranges,dependence:'common_factor'}
+ const a=generateMonteCarloVectors(p)
+ assert.deepEqual(a,generateMonteCarloVectors(p))
+ assert.ok(a.every(x=>x.sales_price_bps===x.sales_quantity_bps&&x.sales_price_bps>=-1000&&x.sales_price_bps<=1000))
+ assert.notDeepEqual(a,generateMonteCarloVectors({...p,seed:43}))
+ const independent=generateMonteCarloVectors({...p,dependence:'independent'})
+ assert.ok(independent.some(x=>x.sales_price_bps!==x.sales_quantity_bps))
+ const r=evaluateMonteCarlo(statement,fixture().replay,p)
+ assert.equal(r.coverage.samples,32)
+ assert.equal(r.coverage.invalid_samples,0)
+ assert.equal(r.sample_sha256,evaluateMonteCarlo(statement,fixture().replay,p).sample_sha256)
+})
+test('empirical quantiles and exact fractional tails preserve observation multiplicity',()=>{
+ const r=empiricalMoneyDistribution([{amount:'-20',count:1},{amount:'10',count:30},{amount:'100',count:1}])
+ assert.equal(r.expected,'11.88')
+ assert.equal(r.p05,'10.00')
+ assert.equal(r.p95,'10.00')
+ assert.equal(r.lower_tail_mean_5_percent,'-8.75')
+ assert.equal(r.upper_tail_mean_5_percent,'66.25')
+ assert.equal(r.observations,32)
+})
+test('invalid samples remain unknown and do not get silently renormalized',()=>{
+ const {plan}=fixture(),{replay}=fixture({sales:[{...plan.sales[0],quantity:'0.001',unit_price:'100',unit_cost:'0'}]})
+ const r=evaluateMonteCarlo(statement,replay,{...mcPolicy,ranges:{...mcPolicy.ranges,sales_quantity_bps:[-9000,-9000]}})
+ assert.equal(r.status,'incomplete_samples')
+ assert.equal(r.coverage.invalid_samples,32)
+ assert.equal(r.distributions,null)
+ assert.equal(r.events.net_loss.lower_count,0)
+ assert.equal(r.events.net_loss.upper_count,32)
+ assert.equal(r.events.net_loss.exact_count,null)
+})
+test('Monte Carlo rejects malformed, duplicate, excessive and reversed input',()=>{
+ const q=new URLSearchParams({seed:'42',samples:'32',dependence:'independent',minimum_cash:'995'})
+ for(const [k,[lo,hi]] of Object.entries(mcPolicy.ranges)){q.set(k+'_low',String(lo));q.set(k+'_high',String(hi))}
+ assert.deepEqual(parseMonteCarloParams(q),validateMonteCarlo(mcPolicy))
+ q.append('seed','43');assert.throws(()=>parseMonteCarloParams(q),e=>e.code==='INVALID_MONTE_CARLO_PARAMETER')
+ assert.throws(()=>validateMonteCarlo({...mcPolicy,samples:129}),e=>e.code==='INVALID_MONTE_CARLO_POLICY')
+ assert.throws(()=>validateMonteCarlo({...mcPolicy,ranges:{...mcPolicy.ranges,expense_bps:[1,0]}}),e=>e.code==='INVALID_MONTE_CARLO_RANGE')
 })

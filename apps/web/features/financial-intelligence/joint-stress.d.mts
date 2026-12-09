@@ -13,3 +13,4 @@ export function parseJointStressParams(q:URLSearchParams):JointStressInput
 export function encodeJointStressState(state:JointStressState):string
 export function evaluateJointStress(statement:ApprovedStatements,replay:ScenarioReplay,input:JointStressInput):JointStressResult
 export function loadJointStress(client:unknown,org:string,scenario:string,revision:string,input:JointStressInput):Promise<JointStressResult|null>
+export function summarizeJointProjection(compiled:ReturnType<typeof import('./operating-plan.mjs').compileOperatingPlan>,rules:Record<string,string>):JointStressSummary
