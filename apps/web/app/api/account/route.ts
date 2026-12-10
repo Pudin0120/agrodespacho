@@ -36,7 +36,7 @@ export async function POST(request:Request){
   const byLink=p.action==='recover_link'
   const validAccess=(v:unknown):v is string=>typeof v==='string'&&v.length<=4096&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)
   const validRefresh=(v:unknown):v is string=>typeof v==='string'&&v.length>=8&&v.length<=1024&&/^[A-Za-z0-9_-]+$/.test(v)
-  if(!passwordValid(p.password)||(byLink?(!validAccess(p.access_token)||!validRefresh(p.refresh_token)):(!emailValid(p.email)||typeof p.code!=='string'||!/^\d{6}$/.test(p.code))))return invalid()
+  if(!passwordValid(p.password)||(byLink?(!validAccess(p.access_token)||!validRefresh(p.refresh_token)):(!emailValid(p.email)||typeof p.code!=='string'||!/^(?:\d{6}|\d{8})$/.test(p.code))))return invalid()
   let temp:ReturnType<typeof isolated>|null=null,changed=false
   try{
    temp=isolated()
