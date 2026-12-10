@@ -11,9 +11,9 @@ const passwordValid=(v:unknown):v is string=>typeof v==='string'&&Array.from(v).
 function isolated(){
  const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
  if(!url||!key)throw Error('Auth environment unavailable')
- return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
+ return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,flowType:'implicit'}})
 }
-const generic='Si existe una cuenta y el servicio de correo está disponible, recibirás un código. Revisa también el correo no deseado.'
+const generic='Si existe una cuenta y el servicio de correo está disponible, recibirás un enlace o código. Revisa también el correo no deseado.'
 const invalid=()=>reply({ok:false,message:'Datos no válidos. La contraseña debe tener al menos 12 caracteres y como máximo 72 bytes.'},400)
 const unauthorized=()=>reply({ok:false,message:'Sesión no válida. Inicia sesión nuevamente.'},401)
 export async function POST(request:Request){
@@ -26,22 +26,32 @@ export async function POST(request:Request){
  if(p.action==='request'){
   if(!emailValid(p.email))return invalid()
   // Do not disclose whether an account exists or provider delivery succeeded.
-  try{await isolated().auth.resetPasswordForEmail(p.email.toLowerCase())}catch{/* identical response */}
+  try{
+   const origin=new URL(process.env.AGRODESPACHO_APP_ORIGIN||request.url).origin
+   await isolated().auth.resetPasswordForEmail(p.email.toLowerCase(),{redirectTo:origin+'/recover'})
+  }catch{/* identical response */}
   return reply({ok:true,message:generic},202)
  }
- if(p.action==='recover'){
-  if(!emailValid(p.email)||typeof p.code!=='string'||!/^\d{6}$/.test(p.code)||!passwordValid(p.password))return invalid()
+ if(p.action==='recover'||p.action==='recover_link'){
+  const byLink=p.action==='recover_link'
+  const validAccess=(v:unknown):v is string=>typeof v==='string'&&v.length<=4096&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)
+  const validRefresh=(v:unknown):v is string=>typeof v==='string'&&v.length>=8&&v.length<=1024&&/^[A-Za-z0-9_-]+$/.test(v)
+  if(!passwordValid(p.password)||(byLink?(!validAccess(p.access_token)||!validRefresh(p.refresh_token)):(!emailValid(p.email)||typeof p.code!=='string'||!/^\d{6}$/.test(p.code))))return invalid()
   let temp:ReturnType<typeof isolated>|null=null,changed=false
   try{
    temp=isolated()
-   const {data,error}=await temp.auth.verifyOtp({email:p.email.toLowerCase(),token:p.code,type:'recovery'})
-   if(error||!data.session)return reply({ok:false,message:'Código no válido, vencido o ya utilizado.'},400)
+   // An email link supplies a Supabase-issued session, not an ERP session or an administrator credential.
+   // Supabase validates the tokens and enforces its own password/MFA rules. Never trust the fragment type as authorization.
+   const {data,error}=byLink?await temp.auth.setSession({access_token:p.access_token as string,refresh_token:p.refresh_token as string}):await temp.auth.verifyOtp({email:(p.email as string).toLowerCase(),token:p.code as string,type:'recovery'})
+   if(error||!data.session)return reply({ok:false,message:'Enlace o código no válido, vencido o ya utilizado.'},400)
+   const verified=await temp.auth.getUser()
+   if(verified.error||!verified.data.user||verified.data.user.id!==data.session.user.id)return reply({ok:false,message:'No se pudo validar la sesión de recuperación.'},400)
    const update=await temp.auth.updateUser({password:p.password})
-   if(update.error)return reply({ok:false,message:'No se pudo cambiar la contraseña. Solicita un nuevo código e inténtalo nuevamente.'},400)
+   if(update.error)return reply({ok:false,message:'No se pudo cambiar la contraseña. Solicita un nuevo enlace o código e inténtalo nuevamente.'},400)
    changed=true
    const revocation=await temp.auth.signOut({scope:'global'})
    return reply({ok:true,revoked:!revocation.error,message:revocation.error?'Contraseña actualizada, pero no se confirmó el cierre de todas las sesiones. Inicia sesión y ciérralas desde Seguridad.':'Contraseña actualizada y cierre global confirmado. Inicia sesión nuevamente.'})
-  }catch{return reply({ok:changed,revoked:false,message:changed?'Contraseña actualizada; no se confirmó la revocación.':'No se confirmó la operación. Solicita un nuevo código si es necesario.'},changed?200:503)}
+  }catch{return reply({ok:changed,revoked:false,message:changed?'Contraseña actualizada; no se confirmó la revocación.':'No se confirmó la operación. Solicita un nuevo enlace o código si es necesario.'},changed?200:503)}
   finally{if(temp&&!changed){try{await temp.auth.signOut({scope:'local'})}catch{/* temporary client discarded */}}}
  }
  if(!['change','others','global'].includes(String(p.action)))return invalid()
