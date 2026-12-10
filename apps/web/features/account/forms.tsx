@@ -1,5 +1,5 @@
 'use client'
-import {useState,useRef,type FormEvent} from 'react'
+import {useState,useRef,useEffect,type FormEvent} from 'react'
 import {useRouter} from 'next/navigation'
 import Link from 'next/link'
 import {NexusButton,NexusField} from '../design/primitives'
@@ -11,18 +11,31 @@ async function submitAccount(p:Record<string,string>):Promise<Result>{
 const read=(f:FormData,k:string)=>String(f.get(k)??'')
 function validate(p:string,repeat:string){if(p!==repeat)return 'Las contraseñas no coinciden.';if(Array.from(p).length<12||new TextEncoder().encode(p).length>72||p.includes('\u0000'))return 'Utiliza al menos 12 caracteres y hasta 72 bytes.';return ''}
 function Notice({notice}:{notice:Result|null}){return notice?<div role={notice.ok?'status':'alert'} className={'nx-auth-notice nx-auth-notice--'+(notice.ok?'success':'danger')}>{notice.message}</div>:null}
+type RecoveryLink={access_token:string;refresh_token:string}
 export function RecoveryForm(){
- const [email,setEmail]=useState(''),[stage,setStage]=useState<'request'|'code'|'done'>('request'),[busy,setBusy]=useState(false),[notice,setNotice]=useState<Result|null>(null),lock=useRef(false)
+ const [email,setEmail]=useState(''),[stage,setStage]=useState<'request'|'code'|'link'|'done'>('request'),[busy,setBusy]=useState(false),[notice,setNotice]=useState<Result|null>(null),lock=useRef(false),link=useRef<RecoveryLink|null>(null)
+ useEffect(()=>{
+  const hash=new URLSearchParams(window.location.hash.slice(1))
+  if(hash.get('type')==='recovery'||hash.has('error_code')){
+   const access=hash.get('access_token'),refresh=hash.get('refresh_token')
+   // Keep credentials only in component memory; remove them from the visible URL and history.
+   window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search)
+   if(hash.get('type')==='recovery'&&access&&refresh){link.current={access_token:access,refresh_token:refresh};setStage('link')}
+   else setNotice({ok:false,message:'El enlace no es válido o ha vencido. Solicita otro.'})
+  }
+ },[])
  async function send(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(lock.current)return;lock.current=true;setBusy(true);setNotice(null)
   try{const data=new FormData(e.currentTarget)
    if(stage==='request'){const r=await submitAccount({action:'request',email:email.trim()});setNotice(r);if(r.ok)setStage('code')}
    else{const password=read(data,'password'),error=validate(password,read(data,'repeat'));if(error){setNotice({ok:false,message:error});return}
-    const r=await submitAccount({action:'recover',email:email.trim(),code:read(data,'code').trim(),password});setNotice(r);if(r.ok)setStage('done')}
+    const credentials=link.current
+    if(stage==='link'&&!credentials){setNotice({ok:false,message:'El enlace ya no está disponible. Solicita otro.'});return}
+    const r=stage==='link'&&credentials?await submitAccount({action:'recover_link',...credentials,password}):await submitAccount({action:'recover',email:email.trim(),code:read(data,'code').trim(),password});setNotice(r);if(r.ok){link.current=null;setStage('done')}}
   }finally{lock.current=false;setBusy(false)}
  }
- const index=stage==='request'?0:stage==='code'?1:2
- return <div><ol className="nx-auth-progress" aria-label="Etapas de recuperación">{['Correo','Código y clave','Confirmación'].map((s,i)=><li key={s} aria-current={i===index?'step':undefined} data-complete={i<index}>{String(i+1).padStart(2,'0')} · {s}</li>)}</ol>{stage!=='done'&&<form onSubmit={send} className="nx-auth-form"><fieldset disabled={busy}><NexusField id="recovery-email" label="Correo electrónico" type="email" value={email} onChange={e=>setEmail(e.target.value)} readOnly={stage==='code'} required maxLength={254} autoComplete="email"/>{stage==='code'&&<><NexusField id="recovery-code" label="Código recibido" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" hint="Utiliza el código más reciente."/><PasswordField id="recovery-password" label="Nueva contraseña" name="password" required autoComplete="new-password" minLength={12} maxLength={72} hint="Al menos 12 caracteres y hasta 72 bytes."/><PasswordField id="recovery-repeat" label="Repite la nueva contraseña" name="repeat" required autoComplete="new-password" minLength={12} maxLength={72}/></>}<NexusButton type="submit" busy={busy} className="nx-auth-submit">{busy?'Procesando…':stage==='request'?'Solicitar código':'Cambiar contraseña'}</NexusButton></fieldset></form>}{stage==='code'&&<NexusButton variant="secondary" className="nx-auth-secondary" disabled={busy} onClick={()=>{setStage('request');setNotice(null)}}>Volver / solicitar otro código</NexusButton>}<Notice notice={notice}/>{stage==='done'&&<div className="nx-auth-links"><Link href="/">Iniciar sesión con la nueva contraseña ↗</Link></div>}</div>
+ const index=stage==='request'?0:stage==='done'?2:1
+ return <div><ol className="nx-auth-progress" aria-label="Etapas de recuperación">{['Correo','Nueva contraseña','Confirmación'].map((s,i)=><li key={s} aria-current={i===index?'step':undefined} data-complete={i<index}>{String(i+1).padStart(2,'0')} · {s}</li>)}</ol>{stage!=='done'&&<form onSubmit={send} className="nx-auth-form"><fieldset disabled={busy}>{stage!=='link'&&<NexusField id="recovery-email" label="Correo electrónico" type="email" value={email} onChange={e=>setEmail(e.target.value)} readOnly={stage==='code'} required maxLength={254} autoComplete="email"/>}{stage==='code'&&<NexusField id="recovery-code" label="Código recibido" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000" hint="Utiliza el código más reciente."/>}{(stage==='code'||stage==='link')&&<><PasswordField id="recovery-password" label="Nueva contraseña" name="password" required autoComplete="new-password" minLength={12} maxLength={72} hint="Al menos 12 caracteres y hasta 72 bytes."/><PasswordField id="recovery-repeat" label="Repite la nueva contraseña" name="repeat" required autoComplete="new-password" minLength={12} maxLength={72}/></>}<NexusButton type="submit" busy={busy} className="nx-auth-submit">{busy?'Procesando…':stage==='request'?'Enviar instrucciones':'Cambiar contraseña'}</NexusButton></fieldset></form>}{stage==='code'&&<p className="nx-auth-helper">Si recibiste un enlace, ábrelo en el navegador para cambiar tu contraseña. Solo usa este campo si recibiste un código de seis dígitos.</p>}{(stage==='code'||stage==='link')&&<NexusButton variant="secondary" className="nx-auth-secondary" disabled={busy} onClick={()=>{link.current=null;setStage('request');setNotice(null)}}>Volver / solicitar nuevas instrucciones</NexusButton>}<Notice notice={notice}/>{stage==='done'&&<div className="nx-auth-links"><Link href="/">Iniciar sesión con la nueva contraseña ↗</Link></div>}</div>
 }
 export function PasswordForm(){
  const router=useRouter(),[busy,setBusy]=useState(false),[notice,setNotice]=useState<Result|null>(null),lock=useRef(false)
