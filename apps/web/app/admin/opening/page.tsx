@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import {filterText,filterChoice} from '../../../features/operations/query-filters'
 import {OperationalPagination} from '../../../features/operations/operational-pagination'
 import {EcosystemHero,ControlStatus,InspectionFacts} from '../../../features/design/nexus-ecosystem'
 import {NexusDataTable} from '../../../features/design/nexus-data-table'
@@ -14,7 +15,7 @@ const fields='id,kind,cutoff_date,source_name,declared_amount,calculated_amount,
 type Batch={id:string;kind:string;cutoff_date:string;source_name:string;declared_amount:number;calculated_amount:number;declared_kg:number|null;calculated_kg:number|null;amount_difference:number;kg_difference:number|null;row_count:number;status:string;revision:number;created_by:string;review_note:string|null;posted_count:number}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const money=(v:number|string)=>new Intl.NumberFormat('es-CO',{maximumFractionDigits:2,minimumFractionDigits:2}).format(Number(v))
-export default async function Opening({searchParams}:{searchParams:Promise<{org?:string;id?:string;page?:string}>}){
+export default async function Opening({searchParams}:{searchParams:Promise<{org?:string;id?:string;page?:string;q?:string;kind?:string;state?:string}>}){
  const params=await searchParams,client=await supabase(),{data:{user}}=await client.auth.getUser()
  if(!user)redirect('/')
  const {data:members,error:memberError}=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
@@ -22,11 +23,16 @@ export default async function Opening({searchParams}:{searchParams:Promise<{org?
  const member=members?.find(m=>m.organization_id===params.org)||(!params.org?members?.[0]:undefined)
  if(!member)redirect('/')
  const org=member.organization_id,admin=['owner','admin'].includes(member.role),id=params.id&&uuid.test(params.id)?params.id:'',n=Number(params.page),page=Number.isSafeInteger(n)&&n>0?Math.min(n,10000):1,size=25
- const href=(p=1,detail='')=>'/admin/opening?'+new URLSearchParams({org,page:String(p),...(detail?{id:detail}:{})})
+ const q=filterText(params.q,120),kind=filterChoice(params.kind,['cash','inventory','receivable','payable'] as const),state=filterChoice(params.state,['draft','reviewed','rejected','cancelled','applied'] as const)
+ const href=(p=1,detail='')=>'/admin/opening?'+new URLSearchParams({org,page:String(p),q,kind,state,...(detail?{id:detail}:{})})
+ let batchList=client.from('opening_batch_status').select(fields,{count:'exact'}).eq('organization_id',org)
+ if(q)batchList=batchList.ilike('source_name','%'+q+'%')
+ if(kind)batchList=batchList.eq('kind',kind)
+ if(state)batchList=batchList.eq('status',state)
  const [setup,company,batches,selected,accounts,parties,branches,products,presentations]=await Promise.all([
  client.rpc('opening_cutoff',{org}),
  client.from('organizations').select('currency_code').eq('id',org).single(),
- client.from('opening_batch_status').select(fields,{count:'exact'}).eq('organization_id',org).order('created_at',{ascending:false}).order('id').range((page-1)*size,page*size-1),
+ batchList.order('created_at',{ascending:false}).order('id').range((page-1)*size,page*size-1),
  id?client.from('opening_batch_status').select(fields).eq('organization_id',org).eq('id',id).maybeSingle():Promise.resolve({data:null,error:null}),
  client.from('cash_accounts').select('id,name').eq('organization_id',org).eq('active',true).order('name').limit(1000),
  client.from('parties').select('id,display_name').eq('organization_id',org).eq('active',true).order('display_name').limit(1000),
@@ -45,8 +51,8 @@ export default async function Opening({searchParams}:{searchParams:Promise<{org?
  <section className="panel"><p>Se admite un lote vigente por categoría, máximo 100 registros. Caja y bancos pueden incorporarse a cuentas sin movimientos y generar comprobantes en borrador. Cartera y obligaciones pueden incorporarse a su submayor histórico. El inventario inicial se incorpora como lotes propios de apertura, sin compras ficticias. No constituye un cierre contable completo.</p></section>
  {failed?<section className="panel"><p role="alert">No se pudo comprobar la información. Operaciones deshabilitadas.</p></section>:<>
  <EcosystemHero area="admin" eyebrow="OPENING RECONCILIATION" title="Un punto de partida conciliado." description="Cortes de apertura con revisión independiente. Los registros iniciales no constituyen compras ni cierre contable ficticio." metrics={[{label:'Cortes registrados',value:count},{label:'Fecha de corte configurada',value:cutoff||'Sin configurar'},{label:'Moneda',value:currency}]} action={{href:'/admin/setup?org='+org,label:'Preparación empresarial'}}/>{cutoff?<OpeningStage key={org+cutoff} org={org} cutoff={cutoff} options={options}/>:<section className="panel"><p>Configura primero una fecha de inicio y la modalidad de migración histórica. <Link href={'/admin/setup?'+new URLSearchParams({org})}>Preparación empresarial</Link>. La parametrización corresponde a administradores.</p></section>}
- <section className="panel"><h2>Cortes registrados ({count})</h2><NexusDataTable label="Cortes registrados" scope="Página actual de lotes de apertura; no agrega categorías." columns={[{label:'Categoría'},{label:'Fecha de corte'},{label:'Total declarado',numeric:true},{label:'Diferencia',numeric:true},{label:'Estado'},{label:'Detalle'}]} rows={((batches.data??[]) as Batch[]).map(b=>({id:b.id,search:[kinds[b.kind],b.cutoff_date,states[b.status]].join(' '),cells:[kinds[b.kind],b.cutoff_date,money(b.declared_amount)+' '+currency,money(b.amount_difference),<ControlStatus label={states[b.status]??b.status}/>,<Link href={href(page,b.id)}>Consultar</Link>]}))}/>{count===0&&<p>No hay cortes registrados.</p>}<OperationalPagination page={page} size={size} count={count} loaded={batches.data?.length??0} href={p=>href(p)}/></section>
- {j&&<section className="panel" key={j.id+':'+j.revision}><h2>{kinds[j.kind]} · {states[j.status]}</h2><p>{j.source_name} · {j.cutoff_date} · {j.row_count} registros</p><p>Declarado {money(j.declared_amount)} {currency} · Calculado {money(j.calculated_amount)} · Diferencia {money(j.amount_difference)}</p>{j.kind==='inventory'&&<p>Peso declarado {j.declared_kg} kg · Calculado {j.calculated_kg} kg · Diferencia {j.kg_difference} kg</p>}{j.review_note&&<p>Revisión: {j.review_note}</p>}
+ <section className="panel"><h2>Cortes registrados ({count??'—'})</h2><form method="get" action="/admin/opening" className="op-grid"><input type="hidden" name="org" value={org}/><label>Documento de origen<input name="q" type="search" defaultValue={q} maxLength={120}/></label><label>Categoría<select name="kind" defaultValue={kind}><option value="">Todas</option>{Object.entries(kinds).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><label>Estado<select name="state" defaultValue={state}><option value="">Todos</option>{Object.entries(states).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label><button>Consultar</button><Link href={'/admin/opening?'+new URLSearchParams({org})}>Limpiar filtros</Link></form><NexusDataTable label="Cortes registrados" scope="Página actual de lotes de apertura; no agrega categorías." columns={[{label:'Categoría'},{label:'Fecha de corte'},{label:'Total declarado',numeric:true},{label:'Diferencia',numeric:true},{label:'Estado'},{label:'Detalle'}]} rows={((batches.data??[]) as Batch[]).map(b=>({id:b.id,search:[kinds[b.kind],b.cutoff_date,states[b.status]].join(' '),cells:[kinds[b.kind],b.cutoff_date,money(b.declared_amount)+' '+currency,money(b.amount_difference),<ControlStatus label={states[b.status]??b.status}/>,<Link href={href(page,b.id)}>Consultar</Link>]}))}/>{count===0&&<p>No hay cortes registrados.</p>}<OperationalPagination page={page} size={size} count={count} loaded={batches.data?.length??0} href={p=>href(p)}/></section>
+ {j&&<section className="panel" key={j.id+':'+j.revision}><h2>{kinds[j.kind]} · {states[j.status]}</h2><Link href={href(page)}>Cerrar expediente</Link><p>{j.source_name} · {j.cutoff_date} · {j.row_count} registros</p><p>Declarado {money(j.declared_amount)} {currency} · Calculado {money(j.calculated_amount)} · Diferencia {money(j.amount_difference)}</p>{j.kind==='inventory'&&<p>Peso declarado {j.declared_kg} kg · Calculado {j.calculated_kg} kg · Diferencia {j.kg_difference} kg</p>}{j.review_note&&<p>Revisión: {j.review_note}</p>}
  {j.status==='draft'&&admin&&j.created_by!==user.id&&<OpeningDecision org={org} id={j.id} revision={j.revision} action="opening.review"/>}
  {j.status==='draft'&&(!admin||j.created_by===user.id)&&<p>Se requiere otro administrador para revisar este corte.</p>}
  {j.status==='reviewed'&&j.kind==='cash'&&admin&&j.created_by!==user.id&&<OpeningDecision org={org} id={j.id} revision={j.revision} action="opening.apply_cash"/>}
