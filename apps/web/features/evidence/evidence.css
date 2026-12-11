@@ -13,3 +13,5 @@
 .nx-evidence-upload input[type=file]{max-width:100%;min-width:0}
 @media(max-width:600px){.nx-evidence-source>button,.nx-evidence-upload .op-buttons>button{flex:1 1 140px;min-height:48px}.nx-evidence-upload input,.nx-evidence-upload select{font-size:16px}}
 @media print{.nx-evidence-upload{display:none!important}}
+
+#evidence-detail{scroll-margin-top:20px}.nx-document-dossier{min-width:0;overflow-wrap:anywhere}.nx-document-dossier code{white-space:normal;overflow-wrap:anywhere}
