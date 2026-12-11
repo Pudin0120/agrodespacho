@@ -3,6 +3,7 @@ import {useMemo,useState,type FormEvent} from 'react'
 import {analyzeCollectionActions,type CollectionAction,type CollectionActionResult} from './collection-actions.mjs'
 import type {PositionExposure} from './position-exposure.mjs'
 import type {CollectionStressResult} from './collection-stress.mjs'
+import {CollectionStrategyPanel} from './collection-strategy-panel'
 import {NexusDataTable} from '../design/nexus-data-table'
 import {LogisticsPagedTable} from '../analytics/logistics-paged-table'
 export function CollectionActionsPanel({source,stress,names}:{source:PositionExposure;stress:CollectionStressResult;names:Record<string,string>}){
@@ -42,5 +43,6 @@ export function CollectionActionsPanel({source,stress,names}:{source:PositionExp
  <details><summary>Asignaciones por obligación</summary><LogisticsPagedTable label="Componentes desplazados" columns={[{label:'Contraparte'},{label:'Obligación'},{label:'Componente'},{label:'Fecha original'},{label:'Fecha propuesta'},{label:'Importe',numeric:true}]} rows={result.actions.flatMap(a=>a.allocations.map(p=>({id:a.party_id+':'+p.position_key+':'+p.component,search:name(a.party_id)+' '+p.position_key,cells:[name(a.party_id),p.position_key,p.component==='scheduled'?'Programado':'Sin programar',p.original_date,p.new_date,fmt(p.amount)]})))}/></details>
  <NexusDataTable label="Caja diaria antes y después de anticipación" columns={[{label:'Fecha'},{label:'Cobros',numeric:true},{label:'Pagos',numeric:true},{label:'Adelantos recibidos',numeric:true},{label:'Cobros desplazados',numeric:true},{label:'Caja original',numeric:true},{label:'Caja modificada',numeric:true},{label:'Mejora',numeric:true},{label:'Brecha',numeric:true}]} rows={result.daily.map(d=>({id:d.date,search:d.date,cells:[d.date,fmt(d.inflow),fmt(d.outflow),fmt(d.accelerated_in),fmt(d.removed_original_in),fmt(d.baseline_balance),fmt(d.balance),fmt(d.improvement),fmt(d.reserve_gap)]}))}/>
  <p>La hipótesis no altera el vencimiento, programación, obligación o saldo registrados. Los pagos conservan sus fechas. No se comunica con terceros ni se comprometen condiciones de recaudo.</p></>}<button type="button" className="secondary" onClick={save}>Exportar hipótesis y asignaciones JSON</button></>}
+ <CollectionStrategyPanel source={source} stress={stress} names={names} onUse={(key,rows)=>{setCaseKey(key);setActions(rows);reset();setMessage('Hipótesis de estrategia copiadas. Evalúa las prioridades y anticipación para revisar las asignaciones.')}}/>
  </section>
 }
