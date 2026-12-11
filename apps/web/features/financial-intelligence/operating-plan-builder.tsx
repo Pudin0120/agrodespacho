@@ -1,5 +1,7 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
+import {OpeningScheduleTemplate} from './opening-schedule-template'
+import type {OpeningScheduleSource} from './opening-schedule-template.mjs'
 import {DispatchPlanTemplate} from './dispatch-plan-template'
 import {MarketReferenceInput} from './market-reference-input'
 import type {MarketReference} from './market-reference-plan.mjs'
@@ -35,7 +37,7 @@ const errorLabels:Record<string,string>={
 }
 type Preview={key:string;data:CompiledOperatingPlan;source:OperatingSource}
 const parseError=(e:unknown)=>e instanceof ProjectionError?{code:e.code,detail:e.detail}:{code:'OPERATING_PLAN_UNAVAILABLE',detail:null}
-export function OperatingPlanBuilder({org,period,version,openingMonth,months,canApply,initialSource,onApply,marketReference,currency}:{org:string;period:string;version:string;openingMonth:string;months:number;canApply:boolean;initialSource:OperatingSource|null;marketReference?:MarketReference|null;currency?:string;onApply:(source:OperatingSource,events:ProjectionEvent[])=>void}){
+export function OperatingPlanBuilder({org,period,version,openingMonth,months,canApply,initialSource,onApply,marketReference,currency,openingSchedule}:{org:string;period:string;version:string;openingMonth:string;months:number;canApply:boolean;initialSource:OperatingSource|null;marketReference?:MarketReference|null;currency?:string;openingSchedule?:OpeningScheduleSource|null;onApply:(source:OperatingSource,events:ProjectionEvent[])=>void}){
  const [namespace,setNamespace]=useState<string|null>(initialSource?.plan.id??null),[drafts,setDrafts]=useState<DriverDraft[]>(()=>initialSource?draftsFromOperatingPlan(initialSource.plan):[]),[kind,setKind]=useState<DriverKind>('sales'),[selected,setSelected]=useState<string|null>(null)
  const [preview,setPreview]=useState<Preview|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState<{code:string;detail:unknown}|null>(null),[applied,setApplied]=useState(false)
  const pending=useRef<AbortController|null>(null)
@@ -82,6 +84,7 @@ export function OperatingPlanBuilder({org,period,version,openingMonth,months,can
  return <section className="panel" aria-label="Generador de hipótesis operativas">
  <h3>Generar movimientos desde cantidades, precios y vencimientos</h3><p>Define las hipótesis comerciales antes de construir el diario prospectivo. Los impuestos son tasas introducidas por ti. Las compras y ventas se valoran con costos unitarios explícitos, no con un inventario FIFO simulado.</p>
  {marketReference&&<MarketReferenceInput reference={marketReference} currency={currency??''} opening={openingMonth} end={end} disabled={busy||drafts.length>=240} onAdd={draft=>{if(drafts.length>=240)return;if(!namespace)setNamespace(crypto.randomUUID());setDrafts(old=>[...old,draft]);setSelected(draft.id);setNotice(null)}}/>}
+ {openingSchedule&&<OpeningScheduleTemplate source={openingSchedule} end={end} drafts={drafts} disabled={busy} onAdd={rows=>{if(drafts.length+rows.length>240)return;if(!namespace)setNamespace(crypto.randomUUID());setDrafts(old=>[...old,...rows]);setSelected(rows[0]?.id??null);setNotice(null)}}/>}
  <DispatchPlanTemplate opening={openingMonth} end={end} currency={currency??'COP'} disabled={busy} remaining={240-drafts.length} onAdd={rows=>{if(drafts.length+rows.length>240)return;if(!namespace)setNamespace(crypto.randomUUID());setDrafts(old=>[...old,...rows]);setSelected(rows[0]?.id??null);setNotice(null)}}/>
  <div className="op-grid"><label>Tipo de hipótesis<select value={kind} onChange={e=>setKind(e.target.value as DriverKind)}>{Object.entries(driverCatalog).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}</select></label><NexusButton type="button" variant="secondary" disabled={busy||drafts.length>=240} onClick={add}>Agregar hipótesis</NexusButton></div>
  {drafts.length>0&&<label>Hipótesis ({drafts.length}/240)<select value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Seleccionar para editar</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.date} · {driverCatalog[d.kind].label} · {d.label||'Sin nombre'}</option>)}</select></label>}
