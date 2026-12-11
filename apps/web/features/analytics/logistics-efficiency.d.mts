@@ -12,3 +12,13 @@ export function roundedDivision(n:bigint,d:bigint):bigint
 export function parseEfficiencyScope(q:URLSearchParams,today:string):EfficiencyScope
 export function buildLogisticsEfficiency(org:string,scope:EfficiencyScope,currency:string,today:string,rows:unknown[],totalCount:number):LogisticsEfficiency
 export function loadLogisticsEfficiency(client:unknown,org:string,scope:EfficiencyScope,currency:string,today:string):Promise<LogisticsEfficiency>
+
+export type EvidenceReason='other_currency'|'missing_weight'|'missing_cost'|'negative_cost'|'missing_contribution'|'review_pending'|'modality_unavailable'|'commercial_totals_unavailable'|'commercial_components_unavailable'|'signed_commercial_components'|'commercial_equation_mismatch'
+export type EvidenceEligibility='cost_weight'|'reviewed_cost_weight'|'contribution_weight'|'commercial'
+export type LogisticsEvidenceRow={dispatch_item_id:string;dispatch_id:string;group_key:string;presentation_id:string;completion_date:string;unit:string;currency_code:string;modality:string|null;weight_kg:string|null;shipped_quantity:string|null;accepted_quantity:string|null;approved_logistics_cost:string|null;provisional_contribution:string|null;reviewed:boolean;eligibility:Record<EvidenceEligibility,boolean>;issues:EvidenceReason[]}
+export type LogisticsEvidence={schema_version:1;source:'completed_dispatch_economics_evidence';organization_id:string;currency_code:string;as_of:string;scope:EfficiencyScope;total_rows:number;loaded_rows:number;status:'window_too_large'|'calculated';summary:{active_currency_rows:number;excluded_currency_rows:number;clean_rows:number;flagged_rows:number;cost_weight_rows:number;reviewed_cost_weight_rows:number;contribution_weight_rows:number;commercial_rows:number;reason_counts:Record<EvidenceReason,number>}|null;rows:LogisticsEvidenceRow[];policies:Record<string,string|number>}
+export type LogisticsEvidenceFilter={reason:'all'|'flagged'|'clean'|EvidenceReason;group:string;month:string;dispatch:string;eligibility:'all'|'excluded_commercial'|EvidenceEligibility}
+export const evidenceReasons:Readonly<Record<EvidenceReason,string>>
+export function buildLogisticsEvidence(org:string,scope:EfficiencyScope,currency:string,today:string,rows:unknown[],totalCount:number):LogisticsEvidence
+export function loadLogisticsEvidence(client:unknown,org:string,scope:EfficiencyScope,currency:string,today:string):Promise<LogisticsEvidence>
+export function filterLogisticsEvidence(report:LogisticsEvidence,input:LogisticsEvidenceFilter):LogisticsEvidenceRow[]
