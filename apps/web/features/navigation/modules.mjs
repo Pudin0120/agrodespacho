@@ -31,7 +31,8 @@ export const groups=[
  entry('/operations/sipsa-acquisition','Adquisiciones SIPSA','Fuentes, perfiles de lectura y vigencia.',MARKET),
  entry('/operations/intelligence','Inteligencia comercial','Comparaciones y tendencias de precios.',MARKET),
  entry('/analytics','Inteligencia empresarial','Indicadores y reportes de gestión.',FIN),
- entry('/analytics/comparison','Comparación operativa','Variación de contribución, costos y cobertura entre períodos equivalentes.',FIN,'comparar rentabilidad despachos periodos')]},
+ entry('/analytics/comparison','Comparación operativa','Variación de contribución, costos y cobertura entre períodos equivalentes.',FIN,'comparar rentabilidad despachos periodos'),
+ entry('/analytics/concentration','Concentración comercial','Distribución de actividad y dependencia por agrupación operativa.',FIN,'clientes proveedores concentración hhi dependencia')]},
  {id:'finance',label:'Finanzas y contabilidad',description:'Liquidaciones, cartera, tesorería y libros',entries:[
  entry('/finance','Liquidaciones de transporte','Acuerdos, anticipos y saldos.',FIN),
  entry('/finance/producers','Liquidaciones de productores','Obligaciones con productores.',FIN),
