@@ -1,0 +1,502 @@
+{
+  "schema_version": 1,
+  "scope": "AgroDespacho review-adversarial-rescue; both pinned branch trees; no deployment or merge",
+  "snapshots": {
+    "financial": {
+      "branch": "feature/financial-intelligence-batch",
+      "commit": "9c82fd9947dab0782070218cdaefe865fc3d52c2",
+      "files": 891
+    },
+    "parallel": {
+      "branch": "feature/agro-nexus-parallel-completion",
+      "commit": "da2ede0e5c0c1729922df171c9b879c17cb07c9f",
+      "files": 769
+    },
+    "identical_path_versions": 641,
+    "distinct_paths": 915,
+    "distinct_path_versions": 1019
+  },
+  "checkpoint": {
+    "reviewed_financial_snapshot_files": 51,
+    "reviewed_identical_parallel_versions": 37,
+    "remaining_original_path_versions": 968,
+    "post_rescue_commit": "ce57ce642df9f57051e0ede6254aafcb7d453e17",
+    "review_scope": "complete text inspected; targeted static/adversarial analysis; not a certification; untouched dependencies and runtime integration still pending",
+    "tests": {
+      "method": "isolated V8 with exact retrieved source and explicit imports; lightweight assertion adapter, not native Node test runner",
+      "cases_passed": 43,
+      "cases_failed": 0,
+      "native_node_suite": false,
+      "nextjs_build": false,
+      "sql_execution": false
+    },
+    "files": [
+      {
+        "path": "apps/web/app/api/financial-intelligence/agricultural-plan-bridge/route.ts",
+        "original_blob": "7f29666e4170d5ed704fa18b900a99c6f20ff0e0",
+        "current_blob": "7f29666e4170d5ed704fa18b900a99c6f20ff0e0",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/app/api/financial-intelligence/projection/operating-plan/route.ts",
+        "original_blob": "b4f5a568a8e95b11055f8124e5fdce3816471a96",
+        "current_blob": "b4f5a568a8e95b11055f8124e5fdce3816471a96",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/app/api/financial-intelligence/projection/replay/route.ts",
+        "original_blob": "c87d01cb3f3fec21b28b514cd762c1e843365828",
+        "current_blob": "c87d01cb3f3fec21b28b514cd762c1e843365828",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/agricultural-plan-bridge.d.mts",
+        "original_blob": "9c86cb05bf22c5dd5b3fd976ff7b8323132ca927",
+        "current_blob": "9c86cb05bf22c5dd5b3fd976ff7b8323132ca927",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/agricultural-plan-bridge.mjs",
+        "original_blob": "e26973fbc4eabc56ec3ecefd67c74f4513539745",
+        "current_blob": "e26973fbc4eabc56ec3ecefd67c74f4513539745",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/closed-ledger.d.mts",
+        "original_blob": "705ebc0e58aa46642d6f77dbaa13607985e8ac1b",
+        "current_blob": "705ebc0e58aa46642d6f77dbaa13607985e8ac1b",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/closed-ledger.mjs",
+        "original_blob": "b4ecdb7aaec2ec59dbe58a2d7fc6d3b14db17751",
+        "current_blob": "b4ecdb7aaec2ec59dbe58a2d7fc6d3b14db17751",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/direct-cost-editor.tsx",
+        "original_blob": "8e2d52e6263b63696d09cd04fc459549dff10572",
+        "current_blob": "b182e5c25c6a09dcd7eb634af746bf514a412c8a",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/direct-cost-event.d.mts",
+        "original_blob": "726ca566d969470f2f3495267ed35d075362e48a",
+        "current_blob": "726ca566d969470f2f3495267ed35d075362e48a",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/direct-cost-event.mjs",
+        "original_blob": "62b51ecf23c808e1ddbe4df3d61c030ef7d2a564",
+        "current_blob": "fd74b20681eb1c62d27f70609a4c86af19886493",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/dispatch-plan-template.d.mts",
+        "original_blob": "d01f450a57c522e425f3bafc1dbdd45c70f00750",
+        "current_blob": "d01f450a57c522e425f3bafc1dbdd45c70f00750",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/dispatch-plan-template.mjs",
+        "original_blob": "fdfbba2b47650bf378ae11fe79632a4da5f4d90c",
+        "current_blob": "fdfbba2b47650bf378ae11fe79632a4da5f4d90c",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/dispatch-plan-template.tsx",
+        "original_blob": "22ee26e343056781cebfc30aa4b215590293531a",
+        "current_blob": "bca302192cf0b9e79d00f4953d143a6308a4d1b4",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/foundation.d.mts",
+        "original_blob": "d3e2b013f02983dd66e3ecfca595224e86b24fab",
+        "current_blob": "d3e2b013f02983dd66e3ecfca595224e86b24fab",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/foundation.mjs",
+        "original_blob": "4c31f0cb4766876cfac36714ee0bfb02d0187b06",
+        "current_blob": "4c31f0cb4766876cfac36714ee0bfb02d0187b06",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/indicators.d.mts",
+        "original_blob": "36c82fd7a11799f50a9bca5790165c64b92a4ab6",
+        "current_blob": "36c82fd7a11799f50a9bca5790165c64b92a4ab6",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/indicators.mjs",
+        "original_blob": "75a676e34dc174fc59723e6cd4ef0f25d950c681",
+        "current_blob": "75a676e34dc174fc59723e6cd4ef0f25d950c681",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/liquidity-analysis.d.mts",
+        "original_blob": "1a5543a138507af833ad45836c61098942702d35",
+        "current_blob": "1a5543a138507af833ad45836c61098942702d35",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/liquidity-analysis.mjs",
+        "original_blob": "a09ff74c67fa74e04f6f2e133e93e9ed10945e42",
+        "current_blob": "0066fbbe440a441d4fafe515b1500981f368b3fc",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/opening-schedule-template.d.mts",
+        "original_blob": "42ffb89fa5aa02d7377c359b19e551dede0d4e42",
+        "current_blob": "42ffb89fa5aa02d7377c359b19e551dede0d4e42",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/opening-schedule-template.mjs",
+        "original_blob": "69f27fdd82279d723f0a04cf83ccdf0f32274ae4",
+        "current_blob": "69f27fdd82279d723f0a04cf83ccdf0f32274ae4",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/opening-schedule-template.tsx",
+        "original_blob": "8aa304140b3e4377cb09b7b5a71883ce52409af1",
+        "current_blob": "c5021c035e0a058a11dd03fca122c07190a6369d",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-maturities.d.mts",
+        "original_blob": "1b0da809d041da8404940c2e5ec210c7c3060d29",
+        "current_blob": "1b0da809d041da8404940c2e5ec210c7c3060d29",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-maturities.mjs",
+        "original_blob": "a4b19688358b44351facec8a04c5c576fa10049c",
+        "current_blob": "a4b19688358b44351facec8a04c5c576fa10049c",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-plan-builder.tsx",
+        "original_blob": "ec7ba1aa6ee4829c8d20f4da69fabb96495be53a",
+        "current_blob": "09f8acaa79297373293535ed5b0feecebe74aaf3",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-plan-editor.d.mts",
+        "original_blob": "3ebe01a1be29c6dc52a802b931f55bf8acd928f2",
+        "current_blob": "3ebe01a1be29c6dc52a802b931f55bf8acd928f2",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-plan-editor.mjs",
+        "original_blob": "2e84a87d0f68e2944719401b52b7fde4db7c371b",
+        "current_blob": "2e84a87d0f68e2944719401b52b7fde4db7c371b",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-plan.d.mts",
+        "original_blob": "ab6245ce5f0ed4e1b4020cca8af890c88474c6f9",
+        "current_blob": "ab6245ce5f0ed4e1b4020cca8af890c88474c6f9",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-plan.mjs",
+        "original_blob": "0d773391e32606be3fecce6fc009217cdaed7fc2",
+        "current_blob": "0d773391e32606be3fecce6fc009217cdaed7fc2",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-source.d.mts",
+        "original_blob": "e02762ea32585d64fe8904aafdddc146ef0ba800",
+        "current_blob": "e02762ea32585d64fe8904aafdddc146ef0ba800",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/operating-source.mjs",
+        "original_blob": "8e4914565bfe9fba4cb9ce6e887c27e13a9ebb42",
+        "current_blob": "8e4914565bfe9fba4cb9ce6e887c27e13a9ebb42",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/projection-ledger.d.mts",
+        "original_blob": "d71e62660fc58692292b5fcb2a1fd4d38ed1d633",
+        "current_blob": "d71e62660fc58692292b5fcb2a1fd4d38ed1d633",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/projection-ledger.mjs",
+        "original_blob": "add9e61184cd58e18646f1ebd65b857cdfab0750",
+        "current_blob": "add9e61184cd58e18646f1ebd65b857cdfab0750",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/scenario-actions.ts",
+        "original_blob": "cd464475274d6fb8efdb2c93d7c44238df1e5d79",
+        "current_blob": "cd464475274d6fb8efdb2c93d7c44238df1e5d79",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/scenario-editor-model.d.mts",
+        "original_blob": "dd44a4f8db61195c6b461f32365fe718f5069fb3",
+        "current_blob": "a22026c12ff102f40fd74ae9f5e8925a4f841861",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/scenario-editor-model.mjs",
+        "original_blob": "df65cd1e8fe959c15ad5648020069d09f2e4112e",
+        "current_blob": "3979b61f4cab9fcfaa5822c4d442c16aa5d285fc",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/scenario-editor.tsx",
+        "original_blob": "aa7c7ccbe37f031a29a6c4b86123fe9ceb0afc4a",
+        "current_blob": "200dccafcf80fbb92f17e0984fc3b01dd03d9d08",
+        "other_branch_same_original_blob": false,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/scenario-replay.d.mts",
+        "original_blob": "2473f054ee03e7a4720c19ff13309b37a83ded5d",
+        "current_blob": "2473f054ee03e7a4720c19ff13309b37a83ded5d",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/scenario-replay.mjs",
+        "original_blob": "417ddfc4c85eaee0e607603d646bfb6483818d9f",
+        "current_blob": "417ddfc4c85eaee0e607603d646bfb6483818d9f",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/source-economics.d.mts",
+        "original_blob": "7870f07d94895a3fed1cf5dca0a22d640f198c59",
+        "current_blob": "7870f07d94895a3fed1cf5dca0a22d640f198c59",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/features/financial-intelligence/source-economics.mjs",
+        "original_blob": "9e7aad83ecb6e61e08d27084cae1aff20dcf20dc",
+        "current_blob": "9e7aad83ecb6e61e08d27084cae1aff20dcf20dc",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "targeted_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/lib/command-execution.ts",
+        "original_blob": "65f1367d2d774541093316adc660f5a215044897",
+        "current_blob": "65f1367d2d774541093316adc660f5a215044897",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/lib/mutation-form.tsx",
+        "original_blob": "4feae789e4a7140b377634a99e4c820f5fb0915f",
+        "current_blob": "4feae789e4a7140b377634a99e4c820f5fb0915f",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/lib/request-origin.ts",
+        "original_blob": "1f33dd549b59d5248017b956b401a2308e8d9bdc",
+        "current_blob": "1f33dd549b59d5248017b956b401a2308e8d9bdc",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/lib/supabase.ts",
+        "original_blob": "106d0e628e4906e7e6b40c984004cb866e266e0b",
+        "current_blob": "106d0e628e4906e7e6b40c984004cb866e266e0b",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/proxy.ts",
+        "original_blob": "bba88cb2e5cb03f872e1b82bbab487c3005c3800",
+        "current_blob": "bba88cb2e5cb03f872e1b82bbab487c3005c3800",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/tests/financial-intelligence-liquidity-analysis.test.mjs",
+        "original_blob": "88aee999066167da6f26ddb1c61b44c065184bb2",
+        "current_blob": "702c16027a5c80bad3763600719c72d2a7970193",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "suite_cases_isolated_js",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "apps/web/tests/financial-intelligence-operating-plan.test.mjs",
+        "original_blob": "692ae5da6cf06bef207d3445a67d0979d4ac36b4",
+        "current_blob": "692ae5da6cf06bef207d3445a67d0979d4ac36b4",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "suite_cases_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/tests/financial-intelligence-projection-ledger.test.mjs",
+        "original_blob": "091252b3bad1ba5734cb4d96bf4d47fc574099dc",
+        "current_blob": "091252b3bad1ba5734cb4d96bf4d47fc574099dc",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "suite_cases_isolated_js",
+        "rescue": "no_change_in_this_batch"
+      },
+      {
+        "path": "apps/web/tests/financial-intelligence-scenario-editor.test.mjs",
+        "original_blob": "69549a027ffc5ed502d7b2c44c167993646f384f",
+        "current_blob": "54a809cb105e8c1fd88332d5039758f2d9bae0e0",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "suite_cases_isolated_js",
+        "rescue": "corrected_in_this_batch"
+      },
+      {
+        "path": "supabase/migrations/20261130162717_general_ledger_schema.sql",
+        "original_blob": "32b3562a78f0c198ccc826d51f02d41e96f554f0",
+        "current_blob": "32b3562a78f0c198ccc826d51f02d41e96f554f0",
+        "other_branch_same_original_blob": true,
+        "review": "full_text_static",
+        "adversarial": "static_only",
+        "rescue": "no_change_in_this_batch"
+      }
+    ],
+    "added_regression_files": [
+      {
+        "path": "apps/web/tests/financial-intelligence-agricultural-plan-bridge.test.mjs",
+        "blob": "12fd7297263cda723075bd7d1b0dab227f40d6f7"
+      }
+    ],
+    "pending": "Remaining path versions, native build and database/integration verification; changes in either branch after snapshots require incremental review."
+  }
+}
