@@ -40,6 +40,7 @@ import {loadStressGrid,parseStressGridParams,type StressGrid} from '../../../../
 import {BreakEvenPanel} from '../../../../features/financial-intelligence/break-even-panel'
 import {loadPriceThreshold,parsePriceThresholdParams,type PriceThreshold} from '../../../../features/financial-intelligence/price-threshold.mjs'
 import {TermLoanPanel} from '../../../../features/financial-intelligence/term-loan-panel'
+import {CapitalAlternativesPanel} from '../../../../features/financial-intelligence/capital-alternatives-panel'
 import {InvestmentPanel} from '../../../../features/financial-intelligence/investment-panel'
 import {FacilityPanel} from '../../../../features/financial-intelligence/facility-panel'
 import {FinancialHero} from '../../../../features/finance/nexus-finance'
@@ -68,7 +69,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  try{
   if(query.error)throw Error('registry unavailable')
   if(scenario||revision){if(!scenario||!revision||!uuid.test(scenario)||!uuid.test(revision))throw Error('invalid scope');selected=await replayScenarioRevision(client,org,scenario,revision);if(!selected)throw Error('missing revision')}
-  if(['compare','investment','frontier'].includes(one('mode')??'')){
+  if(['compare','investment','frontier','capital'].includes(one('mode')??'')){
    comparison=await loadScenarioComparison(client,org,parseRevisionRefs(refs))
   }else if(one('mode')==='stress'){
    if(!selected)throw Error('missing revision')
@@ -147,6 +148,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
+ {comparison&&<CapitalAlternativesPanel comparison={comparison} params={p}/>}
  <WeightedScenariosPanel comparison={comparison} result={weightedScenarios} error={weightedScenariosError} params={p}/>
  <ConstrainedFrontierPanel comparison={comparison} result={constrained} error={constrainedError} params={p}/>
  <DecisionFrontierPanel comparison={comparison} result={frontier} error={frontierError} params={p}/>
