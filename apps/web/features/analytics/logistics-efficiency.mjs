@@ -1,4 +1,6 @@
 import {operationalDecimal as decimal,formatOperationalDecimal as fmt} from '../financial-intelligence/operational-targets.mjs'
+export const efficiencyReadLimit=12000
+const pageSize=1000
 const S=100000000n,check=(ok,code)=>{if(!ok)throw Error(code)},uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v
 const abs=v=>v<0n?-v:v
@@ -18,13 +20,19 @@ function normalized(row,org,scope){
  check(group===null||typeof group==='string'&&uuid.test(group),'INVALID_EFFICIENCY_GROUP')
  const values=Object.fromEntries(['shipped_qty','shipped_kg','accepted_qty','approved_logistics_cost','provisional_contribution'].map(k=>[k,decimal(row[k])]))
  for(const k of ['shipped_qty','shipped_kg','accepted_qty'])check(values[k]===null||values[k]>=0n,'INVALID_EFFICIENCY_QUANTITY')
- return {id:row.dispatch_item_id,dispatch:row.dispatch_id,presentation:row.presentation_id,group,unit:row.unit,currency:row.currency_code,reviewed:row.reviewed_inputs_complete,...values}
+ return {id:row.dispatch_item_id,dispatch:row.dispatch_id,presentation:row.presentation_id,group,unit:row.unit,currency:row.currency_code,reviewed:row.reviewed_inputs_complete,month:row.completion_date.slice(0,7)+'-01',...values}
 }
-const fresh=()=>({items:0,dispatches:new Set(),reviewed_items:0,weight_items:0,weight:0n,cost_items:0,cost:0n,paired_items:0,paired_weight:0n,paired_cost:0n,reviewed_paired_items:0,reviewed_weight:0n,reviewed_cost:0n,contribution_items:0,contribution_weight:0n,contribution:0n,quantity_items:0,quantity:0n,accepted_items:0,accepted_basis:0n,accepted:0n,quantity_cost_items:0,quantity_cost_quantity:0n,quantity_cost:0n})
+const fresh=()=>({items:0,dispatches:new Set(),reviewed_items:0,weight_items:0,weight:0n,cost_items:0,cost:0n,paired_items:0,paired_weight:0n,paired_cost:0n,reviewed_paired_items:0,reviewed_weight:0n,reviewed_cost:0n,contribution_items:0,contribution_weight:0n,contribution:0n,quantity_items:0,quantity:0n,accepted_items:0,accepted_basis:0n,accepted:0n,quantity_cost_items:0,quantity_cost_quantity:0n,quantity_cost:0n,missing_weight:0,missing_cost:0,missing_both:0,negative_cost:0,unreviewed:0,unpaired_known_cost:0n,unpaired_cost_items:0})
 function add(a,r){
  a.items++;a.dispatches.add(r.dispatch)
  if(r.reviewed)a.reviewed_items++
  const w=r.shipped_kg,c=r.approved_logistics_cost,p=r.provisional_contribution,q=r.shipped_qty,x=r.accepted_qty
+ if(w===null||w<=0n)a.missing_weight++
+ if(c===null)a.missing_cost++
+ if((w===null||w<=0n)&&c===null)a.missing_both++
+ if(c!==null&&c<0n)a.negative_cost++
+ if(!r.reviewed)a.unreviewed++
+ if(c!==null&&(w===null||w<=0n)){a.unpaired_known_cost+=c;a.unpaired_cost_items++}
  if(w!==null&&w>0n){a.weight_items++;a.weight+=w}
  if(c!==null){a.cost_items++;a.cost+=c}
  if(w!==null&&w>0n&&c!==null){a.paired_items++;a.paired_weight+=w;a.paired_cost+=c;if(r.reviewed){a.reviewed_paired_items++;a.reviewed_weight+=w;a.reviewed_cost+=c}}
@@ -32,20 +40,23 @@ function add(a,r){
  if(q!==null&&q>0n){a.quantity_items++;a.quantity+=q;if(x!==null){a.accepted_items++;a.accepted_basis+=q;a.accepted+=x}if(c!==null){a.quantity_cost_items++;a.quantity_cost_quantity+=q;a.quantity_cost+=c}}
 }
 function output(a,unit=null){
- const result={items:a.items,dispatches:a.dispatches.size,reviewed_items:a.reviewed_items,weight_items:a.weight_items,known_weight_kg:a.weight_items?fmt(a.weight):null,cost_items:a.cost_items,known_cost:a.cost_items?fmt(a.cost):null,paired_items:a.paired_items,paired_weight_kg:a.paired_items?fmt(a.paired_weight):null,paired_cost:a.paired_items?fmt(a.paired_cost):null,cost_per_kg:ratio(a.paired_cost,a.paired_weight),reviewed_paired_items:a.reviewed_paired_items,reviewed_weight_kg:a.reviewed_paired_items?fmt(a.reviewed_weight):null,reviewed_cost:a.reviewed_paired_items?fmt(a.reviewed_cost):null,reviewed_cost_per_kg:ratio(a.reviewed_cost,a.reviewed_weight),contribution_items:a.contribution_items,contribution_weight_kg:a.contribution_items?fmt(a.contribution_weight):null,known_contribution:a.contribution_items?fmt(a.contribution):null,contribution_per_kg:ratio(a.contribution,a.contribution_weight),complete_cost_weight:a.items>0&&a.reviewed_paired_items===a.items}
+ const result={items:a.items,dispatches:a.dispatches.size,reviewed_items:a.reviewed_items,weight_items:a.weight_items,known_weight_kg:a.weight_items?fmt(a.weight):null,cost_items:a.cost_items,known_cost:a.cost_items?fmt(a.cost):null,paired_items:a.paired_items,paired_weight_kg:a.paired_items?fmt(a.paired_weight):null,paired_cost:a.paired_items?fmt(a.paired_cost):null,cost_per_kg:ratio(a.paired_cost,a.paired_weight),reviewed_paired_items:a.reviewed_paired_items,reviewed_weight_kg:a.reviewed_paired_items?fmt(a.reviewed_weight):null,reviewed_cost:a.reviewed_paired_items?fmt(a.reviewed_cost):null,reviewed_cost_per_kg:ratio(a.reviewed_cost,a.reviewed_weight),contribution_items:a.contribution_items,contribution_weight_kg:a.contribution_items?fmt(a.contribution_weight):null,known_contribution:a.contribution_items?fmt(a.contribution):null,contribution_per_kg:ratio(a.contribution,a.contribution_weight),complete_cost_weight:a.items>0&&a.reviewed_paired_items===a.items,missing_weight_items:a.missing_weight,missing_cost_items:a.missing_cost,missing_both_items:a.missing_both,negative_cost_items:a.negative_cost,unreviewed_items:a.unreviewed,unpaired_cost_items:a.unpaired_cost_items,unpaired_known_cost:a.unpaired_cost_items?fmt(a.unpaired_known_cost):null}
  if(unit!==null)Object.assign(result,{unit,quantity_items:a.quantity_items,shipped_quantity:a.quantity_items?fmt(a.quantity):null,accepted_items:a.accepted_items,accepted_quantity:a.accepted_items?fmt(a.accepted):null,accepted_basis_quantity:a.accepted_items?fmt(a.accepted_basis):null,acceptance_percent:ratio(a.accepted*100n,a.accepted_basis),quantity_cost_items:a.quantity_cost_items,paired_quantity:a.quantity_cost_items?fmt(a.quantity_cost_quantity):null,cost_per_unit:ratio(a.quantity_cost,a.quantity_cost_quantity)})
  return result
 }
 export function buildLogisticsEfficiency(org,scope,currency,today,rows,totalCount){
  const p=parseEfficiencyScope(new URLSearchParams(scope),today)
- check(uuid.test(org)&&/^[A-Z]{3}$/.test(currency)&&Array.isArray(rows)&&rows.length<=1000&&Number.isSafeInteger(totalCount)&&totalCount>=rows.length,'INVALID_EFFICIENCY_SOURCE')
- const base={schema_version:1,source:'completed_dispatch_matched_unit_economics',organization_id:org,currency_code:currency,as_of:today,scope:p,coverage:{total_rows:totalCount,loaded_rows:rows.length,other_currency_rows:null,active_currency_rows:null},policies:{basis:'matched_rows_with_positive_recorded_weight_and_known_cost; not_accepted_weight_or_distance',coverage:'no_partial_period_aggregates_when_read_limit_truncates; no_zero_fill_for_missing_amounts',reviewed:'existing_reviewed_inputs_complete_flag_not_accounting_certification',units:'quantity_ratios_only_within_identical_presentation_and_unit',cost:'approved_logistics_cost_as_recorded; signed_adjustments_preserved',contribution:'known_operating_contribution_not_net_profit',precision:'text_decimal_source_up_to_eight_places; rounded_ratios',official_ledger_writes:0}}
- if(totalCount!==rows.length)return {...base,status:'window_too_large',summary:null,groups:[],units:[]}
+ check(uuid.test(org)&&/^[A-Z]{3}$/.test(currency)&&Array.isArray(rows)&&rows.length<=efficiencyReadLimit&&Number.isSafeInteger(totalCount)&&totalCount>=rows.length,'INVALID_EFFICIENCY_SOURCE')
+ const base={schema_version:1,source:'completed_dispatch_matched_unit_economics',organization_id:org,currency_code:currency,as_of:today,scope:p,coverage:{total_rows:totalCount,loaded_rows:rows.length,other_currency_rows:null,active_currency_rows:null},policies:{basis:'matched_rows_with_positive_recorded_weight_and_known_cost; not_accepted_weight_or_distance',coverage:'no_partial_period_aggregates_when_read_limit_truncates; no_zero_fill_for_missing_amounts',read_consistency:'bounded_keyset_reads_with_count_and_identity_checks; not_a_transactional_snapshot',reviewed:'existing_reviewed_inputs_complete_flag_not_accounting_certification',units:'quantity_ratios_only_within_identical_presentation_and_unit',cost:'approved_logistics_cost_as_recorded; signed_adjustments_preserved',contribution:'known_operating_contribution_not_net_profit',precision:'text_decimal_source_up_to_eight_places; rounded_ratios',official_ledger_writes:0}}
+ if(totalCount!==rows.length)return {...base,status:'window_too_large',summary:null,groups:[],units:[],months:[]}
  const all=rows.map(r=>normalized(r,org,p)),seen=new Set()
  for(const r of all){check(!seen.has(r.id),'DUPLICATE_EFFICIENCY_FACT');seen.add(r.id)}
- const active=all.filter(r=>r.currency===currency),summary=fresh(),groups=new Map(),units=new Map()
+ const active=all.filter(r=>r.currency===currency),summary=fresh(),groups=new Map(),units=new Map(),months=new Map()
+ for(let m=p.from.slice(0,7)+'-01';m<=p.to;){
+  months.set(m,fresh());const d=new Date(m+'T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+1);m=d.toISOString().slice(0,10)
+ }
  for(const r of active){
-  add(summary,r)
+  add(summary,r);add(months.get(r.month),r)
   const key=r.group??'unassigned'
   if(!groups.has(key))groups.set(key,fresh())
   add(groups.get(key),r)
@@ -53,12 +64,35 @@ export function buildLogisticsEfficiency(org,scope,currency,today,rows,totalCoun
   if(!units.has(unitKey))units.set(unitKey,{presentation_id:r.presentation,unit:r.unit,values:fresh()})
   add(units.get(unitKey).values,r)
  }
- return {...base,status:'calculated',coverage:{...base.coverage,other_currency_rows:all.length-active.length,active_currency_rows:active.length},summary:output(summary),groups:[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>({key,...output(v)})),units:[...units].sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>({key,presentation_id:v.presentation_id,...output(v.values,v.unit)}))}
+ return {...base,status:'calculated',coverage:{...base.coverage,other_currency_rows:all.length-active.length,active_currency_rows:active.length},summary:output(summary),months:[...months].map(([month_start,v])=>({month_start,partial_calendar_month:month_start<p.from||new Date(Date.UTC(Number(month_start.slice(0,4)),Number(month_start.slice(5,7)),0)).toISOString().slice(0,10)>p.to,...output(v)})),groups:[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>({key,...output(v)})),units:[...units].sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>({key,presentation_id:v.presentation_id,...output(v.values,v.unit)}))}
 }
 export async function loadLogisticsEfficiency(client,org,scope,currency,today){
  const p=parseEfficiencyScope(new URLSearchParams(scope),today)
  check(uuid.test(org),'INVALID_EFFICIENCY_ORG')
- const q=await client.from('bi_delivery_facts').select('organization_id,dispatch_item_id,dispatch_id,product_id,presentation_id,vehicle_id,branch_id,supplier_id,customer_id,completion_date,currency_code,unit,reviewed_inputs_complete,shipped_qty::text,shipped_kg::text,accepted_qty::text,approved_logistics_cost::text,provisional_contribution::text',{count:'exact'}).eq('organization_id',org).gte('completion_date',p.from).lte('completion_date',p.to).order('dispatch_item_id').limit(1000)
- check(!q.error&&Array.isArray(q.data)&&q.count!==null,'EFFICIENCY_SOURCE_UNAVAILABLE')
- return buildLogisticsEfficiency(org,p,currency,today,q.data,q.count)
+ const fields='organization_id,dispatch_item_id,dispatch_id,product_id,presentation_id,vehicle_id,branch_id,supplier_id,customer_id,completion_date,currency_code,unit,reviewed_inputs_complete,shipped_qty::text,shipped_kg::text,accepted_qty::text,approved_logistics_cost::text,provisional_contribution::text'
+ const scoped=()=>client.from('bi_delivery_facts').select(fields,{count:'exact'}).eq('organization_id',org).gte('completion_date',p.from).lte('completion_date',p.to)
+ const rows=[];let expected=null,cursor=null
+ for(let page=0;page<=Math.ceil(efficiencyReadLimit/pageSize);page++){
+  let query=scoped()
+  if(cursor!==null)query=query.gt('dispatch_item_id',cursor)
+  const q=await query.order('dispatch_item_id',{ascending:true}).limit(pageSize)
+  check(!q.error&&Array.isArray(q.data)&&Number.isSafeInteger(q.count)&&q.count>=q.data.length,'EFFICIENCY_SOURCE_UNAVAILABLE')
+  if(expected===null){
+   expected=q.count
+   if(expected>efficiencyReadLimit)return buildLogisticsEfficiency(org,p,currency,today,[],expected)
+  }else check(q.count===expected-rows.length,'EFFICIENCY_SOURCE_CHANGED')
+  if(rows.length===expected){check(q.data.length===0,'EFFICIENCY_SOURCE_CHANGED');break}
+  check(q.data.length>0&&q.data.length<=pageSize&&rows.length+q.data.length<=expected,'EFFICIENCY_SOURCE_CHANGED')
+  for(const row of q.data){
+   const id=row?.dispatch_item_id
+   check(typeof id==='string'&&uuid.test(id)&&(cursor===null||id.toLowerCase()>cursor.toLowerCase()),'EFFICIENCY_SOURCE_CHANGED')
+   rows.push(row);cursor=id
+  }
+  if(rows.length===expected)break
+ }
+ check(expected!==null&&rows.length===expected,'EFFICIENCY_SOURCE_CHANGED')
+ // A count check detects changes in the size of the source, not edits to existing rows.
+ const end=await client.from('bi_delivery_facts').select('dispatch_item_id',{count:'exact',head:true}).eq('organization_id',org).gte('completion_date',p.from).lte('completion_date',p.to)
+ check(!end.error&&end.count===expected,'EFFICIENCY_SOURCE_CHANGED')
+ return buildLogisticsEfficiency(org,p,currency,today,rows,expected)
 }
