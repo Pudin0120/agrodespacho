@@ -60,3 +60,15 @@ export function validateEditorEvents(events,startMonth,months){
  }
  return errors
 }
+
+ // Merge a regenerated source atomically. Never change independent movements
+ // or replace the active plan when the combined journal fails validation.
+export function mergeGeneratedEvents(existing,generatedIds,generated,opening,months){
+ if(!Array.isArray(existing)||!Array.isArray(generated)||!(generatedIds instanceof Set))throw new ProjectionError('INVALID_SCENARIO')
+ const protectedIds=new Set([...generatedIds].map(id=>String(id).toLowerCase()))
+ const independent=existing.filter(e=>!protectedIds.has(String(e?.id).toLowerCase()))
+ const next=[...independent,...generated]
+ const errors=validateEditorEvents(next,opening,months)
+ if(errors.length)throw new ProjectionError(errors[0].code,errors[0].id)
+ return next
+}
