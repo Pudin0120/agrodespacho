@@ -57,11 +57,13 @@ export function allocationReview(rows,lots,sales){
  const lotIndex=new Map(lots.map(l=>[l.id,l])),saleIndex=new Map(sales.map(s=>[s.id,s]))
  const lotTotals=new Map(),saleTotals=new Map(),issues=new Set()
  let weight=0,validRows=0
+ const assignments=new Set()
  for(const r of rows){
   const l=lotIndex.get(r.lot),s=r.sale?saleIndex.get(r.sale):null
   const q=quantityMilli(r.qty,['bag','crate','unit'].includes(r.unit)),kg=quantityMilli(r.kg)
   if(!l||!r.unit||q===null||q<=0||kg===null||kg<=0){issues.add('Completa el lote, unidad, cantidad y peso de cada carga.');continue}
   if(r.unit==='kg'&&q!==kg||r.unit==='tonne'&&q*1000!==kg){issues.add('Cantidad y peso no coinciden con la presentación.');continue}
+  if(r.requiresSale&&r.stop!==undefined&&s){const key=JSON.stringify([r.stop,s.id,l.id]);if(assignments.has(key))issues.add('Una partida y lote se repiten en el mismo destino. Consolida esas cargas.');assignments.add(key)}
   if(r.requiresSale&&(!s||s.customer_id!==r.customer||s.product_id!==l.product_id||s.presentation_id!==l.presentation_id)){issues.add('La carga no coincide con el pedido y comprador seleccionados.');continue}
   const old=lotTotals.get(l.id)??{qty:0,kg:0}
   lotTotals.set(l.id,{qty:old.qty+q,kg:old.kg+kg})
