@@ -162,3 +162,55 @@ export function analyzeRobustCommercialPricing(source,input){
  }
  return {...report,status:'calculated',baseline:describe(total),minimum_common_price_bps:common,scenario_thresholds:prepared.map(s=>({key:s.key,label:s.label,minimum_price_bps:s.threshold,reason:s.reason,price_sensitive:s.price_sensitive,logistics_cost:s.logistics_cost,contribution_at_lower_bound:fmt(s.at(lo).contribution),contribution_at_upper_bound:fmt(s.at(hi).contribution)})),candidates,binding_scenarios:common===null?[]:prepared.filter(s=>s.threshold===common).map(s=>s.key),reason:common===null?'no_common_feasible_price':null}
 }
+
+export function validateJointCommercialPolicy(input){
+ check(own(input,['robust_policy','commission_points'])&&Array.isArray(input.commission_points)&&input.commission_points.length>=1&&input.commission_points.length<=8&&input.commission_points.every(v=>Number.isSafeInteger(v)&&v>=-10000&&v<=30000)&&new Set(input.commission_points).size===input.commission_points.length,'INVALID_JOINT_COMMERCIAL_POLICY')
+ const robust=validateRobustCommercialPolicy(input.robust_policy)
+ // Candidate price points are not part of this threshold-only grid.
+ check(robust.price_points.length===0,'INVALID_JOINT_COMMERCIAL_PRICE_POINTS')
+ return {robust_policy:robust,commission_points:[...input.commission_points].sort((a,b)=>a-b)}
+}
+export function analyzeJointCommercialPricing(source,input){
+ const policy=validateJointCommercialPolicy(input),p=policy.robust_policy,blockers=commercialCoverage(source)
+ const report={schema_version:1,source:'joint_robust_own_sales_and_commission_thresholds',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,coverage:source.coverage,policy,blockers,policies:{scope:'same_verified_dispatch_base_and_explicit_nonprice_scenarios',decision:'one_own_sales_price_multiplier_and_one_additional_commission_multiplier_common_to_all_scenarios',commission:'additional_multiplier_applied_after_each_scenario_commission_shock_and_volume; group_rounding_preserved; not_additive_basis_points',search:'minimum_common_integer_price_adjustment_at_each_explicit_commission_point; bounded_interval; no_continuous_optimum',frontier:'feasible_only; minimize_both_signed_adjustments_relative_to_their_respective_bases; no_automatic_contract_selection',risk:'all_selected_scenarios_must_pass; no_probabilities_or_demand_response',official_ledger_writes:0}}
+ if(blockers.length)return {...report,status:'blocked',baseline:null,rows:[],frontier:[]}
+ const {base,total}=commercialBase(source),minimum=exact(p.minimum_contribution),maximum=p.maximum_logistics_cost===null?null:exact(p.maximum_logistics_cost),lo=p.minimum_price_bps,hi=p.maximum_price_bps
+ // Prepare each nonprice scenario once; cache exact own-sales evaluations
+ // across commission points. Only the commission term changes by point.
+ const prepared=p.scenarios.map((s,i)=>{
+  const rows=base.map(b=>simulate(b,{...s,sales_price_bps:0},p.fixed_logistics_share_bps).next)
+  const t=sum(rows,keys),cost=t.goods_cost+t.loss_cost+t.logistics_cost,cache=new Map()
+  const revenueAt=bps=>{
+   if(!cache.has(bps))cache.set(bps,rows.reduce((n,r)=>n+change(r.direct_sales,bps),0n))
+   return cache.get(bps)
+  }
+  const commissionsAt=bps=>rows.reduce((n,r)=>n+change(r.commissions,bps),0n)
+  return {key:'scenario_'+(i+1),label:s.label,t,cost,revenueAt,commissionsAt,logisticsOK:maximum===null||t.logistics_cost<=maximum}
+ })
+ const rows=policy.commission_points.map(commission_bps=>{
+  const scenarios=prepared.map(s=>{
+   const commissions=s.commissionsAt(commission_bps),constant=commissions-s.cost
+   const at=price=>s.revenueAt(price)+constant
+   let threshold=null,reason=null
+   if(!s.logisticsOK)reason='logistics_limit'
+   else if(at(hi)<minimum)reason='target_unreachable'
+   else{
+    let l=lo,h=hi
+    while(l<h){const m=Math.floor((l+h)/2);if(at(m)>=minimum)h=m;else l=m+1}
+    threshold=l;check(at(l)>=minimum&&(l===lo||at(l-1)<minimum),'JOINT_PRICE_THRESHOLD_MISMATCH')
+   }
+   return {s,commissions,at,threshold,reason}
+  })
+  const feasible=scenarios.every(s=>s.threshold!==null),price=feasible?Math.max(...scenarios.map(s=>s.threshold)):null
+  const detail=scenarios.map(v=>{
+   const {s,commissions,at,threshold,reason}=v
+   const contribution=price===null?null:at(price),direct_sales=price===null?null:s.revenueAt(price)
+   return {key:s.key,label:s.label,minimum_price_bps:threshold,reason,contribution_at_upper_bound:fmt(at(hi)),logistics_cost:fmt(s.t.logistics_cost),commission_income:fmt(commissions),contribution_at_common_price:fmt(contribution),own_sales_at_common_price:fmt(direct_sales)}
+  })
+  const worst=price===null?null:scenarios.reduce((n,s)=>{const value=s.at(price);return n===null||value<n?value:n},null)
+  if(price!==null)check(worst>=minimum&&(price===lo||scenarios.some(s=>s.at(price-1)<minimum)),'JOINT_COMMON_THRESHOLD_MISMATCH')
+  return {commission_bps,minimum_common_price_bps:price,feasible,worst_contribution:fmt(worst),binding_scenarios:price===null?[]:scenarios.filter(s=>s.threshold===price).map(s=>s.s.key),scenarios:detail}
+ })
+ const feasible=rows.filter(r=>r.feasible),dominates=(a,b)=>a.commission_bps<=b.commission_bps&&a.minimum_common_price_bps<=b.minimum_common_price_bps&&(a.commission_bps<b.commission_bps||a.minimum_common_price_bps<b.minimum_common_price_bps)
+ return {...report,status:'calculated',baseline:describe(total),rows,frontier:feasible.filter(r=>!feasible.some(s=>s!==r&&dominates(s,r))).map(r=>r.commission_bps)}
+}
