@@ -22,7 +22,7 @@ test('field shell keeps every existing control and navigation clears on lock',()
 })
 test('offline cache adds only same-origin static presentation assets',()=>{
  const sw=read('public/field/sw.js'),html=read('public/field/index.html')
- assert.match(sw,/agro-field-shell-v11/)
+ assert.match(sw,/agro-field-shell-v12/)
  assert.match(sw,/'\/field\/field-ui.js'/)
  assert.match(sw,/credentials:'omit'/)
  assert.match(sw,/!allowed.has\(u.pathname\)/)

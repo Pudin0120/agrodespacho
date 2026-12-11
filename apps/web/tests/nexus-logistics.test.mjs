@@ -108,3 +108,11 @@ test('transformation quantities remain exact and bounded',()=>{
  assert.equal(transformationTotals([{quantity:'999999999',weight_kg:'999999999'},{quantity:'1',weight_kg:'1'}],'kg').withinLimit,false)
  assert.equal(transformationTotals([{quantity:'1.1',weight_kg:'2'}],'bag'),null)
 })
+
+test('allocation refuses unrecognized units and duplicated same-stop assignments',()=>{
+ const lots=[{id:'l',product_id:'p',presentation_id:'u',on_hand_qty:10,reserved_qty:0,on_hand_kg:10,reserved_kg:0}],sales=[{id:'s',customer_id:'c',product_id:'p',presentation_id:'u',pending_qty:10,unit:'kg'}],row={lot:'l',sale:'s',stop:'0',customer:'c',requiresSale:true,unit:'kg',qty:'1',kg:'1'}
+ assert.equal(allocationReview([{...row,unit:'unknown'}],lots,sales).validRows,0)
+ assert.equal(allocationReview([{...row,unit:'bag'}],lots,sales).validRows,0)
+ assert.ok(allocationReview([row,row],lots,sales).issues.some(s=>s.includes('repiten')))
+ assert.deepEqual(allocationReview([row,{...row,stop:'1'}],lots,sales).issues,[])
+})
