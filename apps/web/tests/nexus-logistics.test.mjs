@@ -28,7 +28,7 @@ test('calendar remains within allowed dates',()=>{
 test('visual changes preserve dispatch mutation and availability rules',()=>{
  const form=readFileSync(new URL('../features/operations/quick-dispatch.tsx',import.meta.url),'utf8')
  assert.match(form,/action="dispatch.quick"/)
- assert.match(form,/disabled=\{completed\|\|issues.size>0\|\|totalItems>100\}/)
+ assert.match(form,/disabled=\{completed\} submitDisabled=\{issues.size>0\|\|totalItems>100\}/)
  assert.match(form,/getAvailability\(org,date\)/)
  assert.match(form,/onConfirmed=\{id=>/)
  assert.match(form,/<DraftOverview/)
@@ -63,4 +63,12 @@ test('delivery quantities reconcile exactly without rounding fractional units',(
  assert.equal(deliveryBalance('10','','0','0','bag'),null)
  assert.equal(physicalDifference('0.3','0.1'),-0.2)
  assert.equal(physicalDifference('3',''),null)
+})
+
+test('interactive prerequisites disable submission, not draft fields',()=>{
+ const load=name=>readFileSync(new URL('../features/operations/'+name,import.meta.url),'utf8')
+ assert.match(load('weighing-forms.tsx'),/submitDisabled=\{!ok\}/)
+ assert.match(load('transform-forms.tsx'),/disabled=\{done\|\|!eligible\(lot\)\} submitDisabled=\{!ok\}/)
+ assert.match(load('transform-forms.tsx'),/submitDisabled=\{selected.length<2/)
+ assert.match(load('quality-forms.tsx'),/submitDisabled=\{!valid\}/)
 })

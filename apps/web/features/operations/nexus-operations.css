@@ -81,3 +81,5 @@ details[open]>.nx-op-summary .nx-op-chevron{transform:rotate(180deg)}
 @media(max-width:480px){.nx-trip-facts{grid-template-columns:minmax(0,1fr)}}
 
 .nx-quantity-feedback{padding:10px 12px;border:1px solid var(--line);border-radius:var(--nx-radius-card);font-size:var(--nx-size-sm);background:var(--nx-field)}.nx-quantity-feedback[data-state=valid]{border-inline-start:3px solid var(--ok)}.nx-quantity-feedback[data-state=invalid]{border-inline-start:3px solid var(--warning)}
+
+.nx-op-record-body>.nx-log-weighing{margin-block:12px}.nx-op-record-body>nav.op-buttons{margin-block:12px}
