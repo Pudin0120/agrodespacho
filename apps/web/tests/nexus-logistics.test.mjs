@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {capacityView,tripStages,planningDays,weighingView,deliveryBalance,physicalDifference,allocationReview,freeBalance} from '../features/operations/logistics-model.mjs'
+import {capacityView,tripStages,planningDays,weighingView,deliveryBalance,physicalDifference,allocationReview,freeBalance,countQuantityValid,countSnapshotState} from '../features/operations/logistics-model.mjs'
 test('capacity gauge never hides overload or represents unknown as zero',()=>{
  assert.equal(capacityView(null,100),null)
  assert.equal(capacityView(10,0),null)
@@ -85,4 +85,18 @@ test('allocations share exact balances across multiple stops',()=>{
  assert.equal(freeBalance('0.3','0.1'),200)
  assert.equal(freeBalance(null,0),null)
  assert.equal(allocationReview([{...row,customer:'other'}],lots,sales).validRows,0)
+})
+
+test('warehouse count validation respects presentation and stale snapshots',()=>{
+ assert.equal(countQuantityValid('1.5','2','bag'),false)
+ assert.equal(countQuantityValid('1.005','1005','tonne'),true)
+ assert.equal(countQuantityValid('1','1.001','kg'),false)
+ assert.equal(countQuantityValid('0','0','kg'),true)
+ assert.equal(countQuantityValid('0','1','unit'),false)
+ const snapshot={movement_count:3,branch_id:'a',expected_qty:'0.3',expected_kg:'0.3'},current={branch_id:'a',on_hand_qty:0.3,on_hand_kg:0.3}
+ assert.equal(countSnapshotState(snapshot,current,3),'current')
+ assert.equal(countSnapshotState(snapshot,current,4),'changed')
+ assert.equal(countSnapshotState(snapshot,{...current,branch_id:'b'},3),'changed')
+ assert.equal(countSnapshotState({...snapshot,movement_count:null},current,3),'unknown')
+ assert.equal(countSnapshotState(snapshot,current,null),'unknown')
 })

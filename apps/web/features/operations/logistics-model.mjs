@@ -84,3 +84,16 @@ export function allocationReview(rows,lots,sales){
  })
  return {issues:[...issues],weight,validRows,lotBalances,saleBalances}
 }
+
+export function countQuantityValid(quantity,weight,unit){
+ if(!['kg','tonne','bag','crate','unit'].includes(unit))return false
+ const q=quantityMilli(quantity,['bag','crate','unit'].includes(unit)),w=quantityMilli(weight)
+ return q!==null&&w!==null&&(q===0)===(w===0)&&(unit!=='kg'||q===w)&&(unit!=='tonne'||q*1000===w)
+}
+export function countSnapshotState(snapshot,current,movementCount){
+ if(!snapshot||!current||!Number.isSafeInteger(movementCount)||movementCount<0||snapshot.movement_count===null||snapshot.movement_count===undefined)return 'unknown'
+ const before=typeof snapshot.movement_count==='number'||typeof snapshot.movement_count==='string'&&/^\d+$/.test(snapshot.movement_count)?Number(snapshot.movement_count):NaN
+ const quantities=[snapshot.expected_qty,snapshot.expected_kg,current.on_hand_qty,current.on_hand_kg].map(v=>quantityMilli(v))
+ if(!Number.isSafeInteger(before)||before<0||quantities.some(v=>v===null)||!snapshot.branch_id||!current.branch_id)return 'unknown'
+ return before===movementCount&&snapshot.branch_id===current.branch_id&&quantities[0]===quantities[2]&&quantities[1]===quantities[3]?'current':'changed'
+}
