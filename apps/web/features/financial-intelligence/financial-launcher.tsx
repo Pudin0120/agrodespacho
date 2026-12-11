@@ -24,7 +24,8 @@ const groups: {label:string;description:string;tools:Tool[]}[]=[
  {path:'/finance/intelligence/brief',label:'Asistente financiero',description:'Evidencia y observaciones de cierre, escenario y presupuesto.',scope:'period',requirement:'Clasificación aprobada'},
  {path:'/finance/intelligence/reports',label:'Informes gerenciales',description:'Consolidar y exportar información financiera con fuentes.',scope:'period',requirement:'Clasificación aprobada'},
  {path:'/analytics/comparison',label:'Desempeño operativo comparado',description:'Variaciones de contribución real conocida por dimensión y período.',scope:'organization',requirement:'Despachos terminados'},
- {path:'/analytics/concentration',label:'Concentración comercial',description:'Distribución de actividad por cliente, productor y otras dimensiones.',scope:'organization',requirement:'Despachos terminados'}]}
+ {path:'/analytics/concentration',label:'Concentración comercial',description:'Distribución de actividad por cliente, productor y otras dimensiones.',scope:'organization',requirement:'Despachos terminados'},
+ {path:'/analytics/logistics-efficiency',label:'Economía logística unitaria',description:'Costos por kilogramo y presentación con partidas comparables.',scope:'organization',requirement:'Despachos terminados'}]}
 ]
 export function FinancialIntelligenceLauncher({org,period,month,version,projectionReady}:{org:string;period?:string;month?:string;version?:string;projectionReady:boolean}){
  function href(tool:Tool){
