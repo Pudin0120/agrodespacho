@@ -1,6 +1,6 @@
 import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {FinancialReadError} from './closed-ledger.mjs'
-import {analyzeHistoricalIndicators,analyzeProjectedIndicators} from './indicators.mjs'
+import {analyzeHistoricalIndicators,analyzeProjectedIndicators,indicatorDefinitions} from './indicators.mjs'
 import {analyzeProjectionLiquidity} from './liquidity-analysis.mjs'
 import {loadApprovedStatements} from './historical-statements.mjs'
 import {replayScenarioRevision} from './scenario-replay.mjs'
@@ -32,7 +32,7 @@ export function buildFinancialBrief(statement,{replay=null,budget=null,reserve='
  else actual('actual_opening_control','observed','Apertura disponible para escenarios','La base aprobada cumple los controles de apertura del motor. Esto no verifica supuestos futuros.','scenarios',[])
  for(const key of ['current_ratio','quick_ratio','net_margin','interest_coverage_proxy','cash_conversion_cycle_proxy','operating_cash_to_revenue']){
   const v=m[key]
-  if(v.value===null)actual('actual_unavailable_'+key,'unavailable','Indicador no calculable: '+key,'El motor no dispone de un denominador válido o de la fuente requerida. No se sustituye por cero.','statements',[evidence('Motivo',v.reason??'metric_unavailable','text')])
+  if(v.value===null)actual('actual_unavailable_'+key,'unavailable','Indicador no calculable: '+indicatorDefinitions[key][0],'El motor no dispone de un denominador válido o de la fuente requerida. No se sustituye por cero.','statements',[evidence('Motivo',v.reason??'metric_unavailable','text')])
  }
  let projected=null,budgeted=null
  if(replay!==null){
