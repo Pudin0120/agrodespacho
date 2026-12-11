@@ -37,6 +37,9 @@ export function validateCollectionActionPolicy(source,p){
 export function analyzeCollectionActions(source,input){
  check(source?.source==='current_financial_position_exposure'&&Array.isArray(source.positions)&&source.positions.length<=12000,'INVALID_COLLECTION_ACTION_SOURCE')
  const policy=validateCollectionActionPolicy(source,input),stress=analyzeCollectionStress(source,policy.stress_policy)
+ return evaluateActionsWithStress(source,policy,stress)
+}
+function evaluateActionsWithStress(source,policy,stress){
  const report={schema_version:1,source:'current_position_collection_acceleration',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,policy,blockers:stress.blockers,policies:{basis:'same_current_exposure_and_selected_collection_stress_case',action:'hypothetical_acceleration_of_already_realized_dated_receipts_only; no_new_cash_from_unrealized_or_undated_balances',allocation:'per_party_one_action; earliest_modeled_dates_first_then_stable_component_key; partial_amount_allowed',timing:'strictly_earlier_than_original_modeled_date; within_horizon; outflows_unchanged',unfulfilled:'requested_amount_above_eligible_realized_receipts_is_reported_not_created',interpretation:'not_a_collection_commitment_or_payment_plan; no_counterparty_contact_or_legal_enforcement',official_ledger_writes:0}}
  if(stress.status!=='calculated')return {...report,status:'blocked',baseline:null,summary:null,actions:[],daily:[],priorities:[]}
  const base=stress.cases.find(c=>c.key===policy.case_key)
@@ -158,10 +161,55 @@ export function analyzeCollectionStrategies(source,input){
   while(lo<hi){const mid=(lo+hi)/2n;if(evaluate(mid).gap<=goal)hi=mid;else lo=mid+1n}
   const answer=evaluate(lo,true)
   check(answer.gap<=goal&&(lo===0n||evaluate(lo-1n).gap>goal),'COLLECTION_STRATEGY_THRESHOLD_MISMATCH')
-  const verification=analyzeCollectionActions(source,{stress_policy:policy.stress_policy,case_key:policy.case_key,actions:answer.actions})
+  const verification=evaluateActionsWithStress(source,validateCollectionActionPolicy(source,{stress_policy:policy.stress_policy,case_key:policy.case_key,actions:answer.actions}),stress)
   check(verification.status==='calculated'&&verification.summary&&exact(verification.summary.accelerated)===lo&&exact(verification.summary.maximum_reserve_gap)===answer.gap&&verification.actions.every(a=>exact(a.unfulfilled)===0n),'COLLECTION_STRATEGY_REPLAY_MISMATCH')
   return {method,eligible_parties:ranked.length,eligible_amount:fmt(capacity),effective_cap:fmt(upper),target_met:answer.gap<=target,amount:fmt(lo),remaining_gap:fmt(answer.gap),best_gap_within_cap:fmt(best),gap_reduction:verification.summary.gap_reduction,minimum_cash:verification.summary.minimum_cash,closing_cash:verification.summary.closing_cash,party_count:answer.actions.length,actions:answer.actions,allocation:verification.actions,daily:verification.daily}
  })
  const dominates=(a,b)=>exact(a.amount)<=exact(b.amount)&&exact(a.remaining_gap)<=exact(b.remaining_gap)&&a.party_count<=b.party_count&&(exact(a.amount)<exact(b.amount)||exact(a.remaining_gap)<exact(b.remaining_gap)||a.party_count<b.party_count)
  return {...report,status:'calculated',baseline:{key:base.key,label:base.label,maximum_reserve_gap:base.maximum_reserve_gap,initial_reserve_gap:fmt(initialGap),minimum_cash:base.minimum_cash,closing_cash:base.closing_cash},eligible_parties:parties.size,candidates,frontier:candidates.filter(a=>!candidates.some(b=>b!==a&&dominates(b,a))).map(c=>c.method)}
+}
+
+export function validateRobustCollectionActionPolicy(source,input){
+ check(own(input,['stress_policy','case_keys','maximum_remaining_gap','minimum_fulfillment_bps','alternatives'])&&Array.isArray(input.case_keys)&&input.case_keys.length>=2&&input.case_keys.length<=7&&new Set(input.case_keys).size===input.case_keys.length,'INVALID_ROBUST_ACTION_POLICY')
+ const stress=validateCollectionStressPolicy(input.stress_policy),known=new Set(['reference',...stress.alternatives.map((_,i)=>'alternative_'+(i+1))])
+ check(input.case_keys.every(k=>known.has(k)),'INVALID_ROBUST_ACTION_CASES')
+ const gap=exact(input.maximum_remaining_gap)
+ check(gap>=0n&&Number.isSafeInteger(input.minimum_fulfillment_bps)&&input.minimum_fulfillment_bps>=0&&input.minimum_fulfillment_bps<=10000,'INVALID_ROBUST_ACTION_LIMITS')
+ check(Array.isArray(input.alternatives)&&input.alternatives.length>=1&&input.alternatives.length<=3,'INVALID_ROBUST_ACTION_ALTERNATIVES')
+ const seen=new Set()
+ const alternatives=input.alternatives.map(a=>{
+  check(own(a,['label','actions'])&&typeof a.label==='string'&&a.label.trim().length>=2&&a.label.trim().length<=80,'INVALID_ROBUST_ACTION_ALTERNATIVE')
+  const label=a.label.trim(),key=label.normalize('NFKC').toLocaleLowerCase('es-CO');check(!seen.has(key),'DUPLICATE_ROBUST_ACTION_LABEL');seen.add(key)
+  const p=validateCollectionActionPolicy(source,{stress_policy:stress,case_key:input.case_keys[0],actions:a.actions})
+  return {label,actions:p.actions}
+ })
+ return {stress_policy:stress,case_keys:[...input.case_keys],maximum_remaining_gap:fmt(gap),minimum_fulfillment_bps:input.minimum_fulfillment_bps,alternatives}
+}
+export function analyzeRobustCollectionActions(source,input){
+ check(source?.source==='current_financial_position_exposure'&&Array.isArray(source.positions)&&source.positions.length<=12000,'INVALID_ROBUST_ACTION_SOURCE')
+ const policy=validateRobustCollectionActionPolicy(source,input),stress=analyzeCollectionStress(source,policy.stress_policy),limit=exact(policy.maximum_remaining_gap)
+ const report={schema_version:1,source:'common_collection_actions_across_stress_cases',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,policy,blockers:stress.blockers,policies:{decision:'identical_requested_party_amounts_and_dates_in_every_selected_case; actual_eligible_allocation_varies_by_case',fulfillment:'minimum_fraction_per_requested_action_not_only_total; evaluated_exactly_before_display_rounding; empty_action_list_has_no_fulfillment_requirement',risk:'maximum_reserve_gap_across_selected_cases_including_preflow_opening; no_probabilities_or_guaranteed_collection',comparison:'frontier_among_feasible_explicit_alternatives_minimize_requested_amount_and_worst_reserve_gap_and_number_of_parties; no_global_search',scope:'only_already_modeled_realized_dated_receipts; no_new_cash_or_changes_to_registered_obligations',official_ledger_writes:0}}
+ if(stress.status!=='calculated')return {...report,status:'blocked',alternatives:[],frontier:[]}
+ const alternatives=policy.alternatives.map((a,i)=>{
+  const requested=a.actions.reduce((n,r)=>n+exact(r.amount),0n)
+  const cases=policy.case_keys.map(case_key=>{
+   const outcome=evaluateActionsWithStress(source,{stress_policy:policy.stress_policy,case_key,actions:a.actions},stress)
+   check(outcome.status==='calculated'&&outcome.summary&&outcome.baseline,'ROBUST_ACTION_REPLAY_MISMATCH')
+   const rows=outcome.actions.map(r=>{
+    const ask=exact(r.amount),got=exact(r.accelerated)
+    check(ask>0n&&got>=0n&&got<=ask&&ask===got+exact(r.unfulfilled),'ROBUST_ACTION_FULFILLMENT_MISMATCH')
+    return {...r,fulfillment_bps:Number(got*10000n/ask),fulfillment_met:got*10000n>=ask*BigInt(policy.minimum_fulfillment_bps)}
+   })
+   const gap=exact(outcome.summary.maximum_reserve_gap),got=exact(outcome.summary.accelerated)
+   check(rows.reduce((n,r)=>n+exact(r.amount),0n)===requested&&rows.reduce((n,r)=>n+exact(r.accelerated),0n)===got,'ROBUST_ACTION_TOTAL_MISMATCH')
+   const fulfillment_met=rows.every(r=>r.fulfillment_met),gap_met=gap<=limit
+   return {case_key,label:outcome.baseline.label,accelerated:fmt(got),unfulfilled:fmt(requested-got),minimum_action_fulfillment_bps:rows.length?Math.min(...rows.map(r=>r.fulfillment_bps)):null,remaining_gap:fmt(gap),gap_reduction:outcome.summary.gap_reduction,minimum_cash:outcome.summary.minimum_cash,closing_cash:outcome.summary.closing_cash,fulfillment_met,gap_met,feasible:fulfillment_met&&gap_met,actions:rows,daily:outcome.daily}
+  })
+  const worst=cases.reduce((n,c)=>max(n,exact(c.remaining_gap)),0n),unfulfilled=cases.reduce((n,c)=>max(n,exact(c.unfulfilled)),0n)
+  const rates=cases.map(c=>c.minimum_action_fulfillment_bps).filter(v=>v!==null)
+  return {key:'alternative_'+(i+1),label:a.label,requested:fmt(requested),party_count:a.actions.length,worst_remaining_gap:fmt(worst),maximum_unfulfilled:fmt(unfulfilled),minimum_action_fulfillment_bps:rates.length?Math.min(...rates):null,feasible:cases.every(c=>c.feasible),binding_case_keys:cases.filter(c=>exact(c.remaining_gap)===worst).map(c=>c.case_key),cases}
+ })
+ const feasible=alternatives.filter(a=>a.feasible)
+ const dominates=(a,b)=>exact(a.requested)<=exact(b.requested)&&exact(a.worst_remaining_gap)<=exact(b.worst_remaining_gap)&&a.party_count<=b.party_count&&(exact(a.requested)<exact(b.requested)||exact(a.worst_remaining_gap)<exact(b.worst_remaining_gap)||a.party_count<b.party_count)
+ return {...report,status:'calculated',alternatives,frontier:feasible.filter(a=>!feasible.some(b=>b!==a&&dominates(b,a))).map(a=>a.key)}
 }
