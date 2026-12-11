@@ -1,0 +1,4 @@
+import type {LogisticsEfficiency,EfficiencyGroup,EfficiencyScope} from './logistics-efficiency.mjs'
+export type LogisticsBridge={reference_cost:string;alternative_cost:string;total_change:string;weight_effect:string;unit_cost_residual:string;rate_change:string}
+export type LogisticsEfficiencyComparison={schema_version:1;source:'matched_logistics_period_comparison';organization_id:string;currency_code:string;as_of:string;reference_scope:EfficiencyScope;alternative_scope:EfficiencyScope;reference_coverage:LogisticsEfficiency['coverage'];alternative_coverage:LogisticsEfficiency['coverage'];summary:LogisticsBridge|null;groups:{key:string;reference:EfficiencyGroup|null;alternative:EfficiencyGroup|null;bridge:LogisticsBridge|null}[];policies:Record<string,string|number>}
+export function compareLogisticsEfficiency(a:LogisticsEfficiency,b:LogisticsEfficiency):LogisticsEfficiencyComparison
