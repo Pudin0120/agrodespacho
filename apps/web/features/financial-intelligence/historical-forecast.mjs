@@ -16,8 +16,10 @@ export const forecastModels=Object.freeze({
  naive:'Último mes observado',
  mean3:'Promedio móvil de 3 meses',
  mean6:'Promedio móvil de 6 meses',
+ median6:'Mediana de los últimos 6 meses',
  seasonal12:'Mismo mes del año anterior',
- drift:'Tendencia lineal entre extremos'
+ drift:'Tendencia lineal entre extremos',
+ linear:'Tendencia por mínimos cuadrados'
 })
 const modelKeys=Object.keys(forecastModels)
 const minTrain=12
@@ -39,7 +41,20 @@ function predict(model,train,steps){
   const n=model==='mean3'?3:6,value=rounded(train.slice(-n).reduce((a,b)=>a+b,0n),BigInt(n))
   return Array(steps).fill(value)
  }
+ if(model==='median6'){
+  const six=train.slice(-6).sort((a,b)=>a===b?0:a<b?-1:1)
+  return Array(steps).fill(rounded(six[2]+six[3],2n))
+ }
  if(model==='seasonal12')return Array.from({length:steps},(_,i)=>train[train.length-12+i%12])
+ if(model==='linear'){
+  // Exact least squares for t=0,...,n-1. Compute the intercept and slope
+  // in one common denominator, then round only the predicted cent value.
+  const n=BigInt(train.length),sx=n*(n-1n)/2n,sxx=n*(n-1n)*(2n*n-1n)/6n
+  const sy=train.reduce((a,b)=>a+b,0n),sxy=train.reduce((a,v,i)=>a+BigInt(i)*v,0n)
+  const d=n*sxx-sx*sx,slope=n*sxy-sx*sy,intercept=sy*sxx-sx*sxy
+  check(d>0n,'INVALID_FORECAST_MODEL')
+  return Array.from({length:steps},(_,i)=>rounded(intercept+slope*(n+BigInt(i)),d))
+ }
  return Array.from({length:steps},(_,i)=>last+rounded((last-first)*BigInt(i+1),BigInt(train.length-1)))
 }
 function score(errors,actuals){
@@ -74,7 +89,7 @@ export function buildHistoricalForecast(series,optionsInput){
  if(!series.comparability||!Array.isArray(series.comparability.changes)||!Array.isArray(series.comparability.blockers)||series.comparability.changes.length||series.comparability.blockers.some(b=>b!=='incomplete_months'))blockers.push('classification_or_continuity_changed')
  if(series.months.some(r=>r.status==='approved'&&(!uuid.test(r.period_id??'')||!uuid.test(r.classification_version_id??'')||!Number.isSafeInteger(r.revision)||r.revision<1)))blockers.push('unverified_source_revision')
  const sources=series.months.map(r=>({month_start:r.month_start,status:r.status,period_id:r.period_id,classification_version_id:r.classification_version_id,revision:r.revision,currency_code:r.currency_code,value:r.status==='approved'&&r.metrics?r.metrics[options.target]:null}))
- const scope={schema_version:1,source:'closed_ledger_temporal_forecast',organization_id:series.organization_id,currency_code:series.currency_code,options,start_month:window[0],end_month:series.end_month,source_months:sources,blockers,design:{minimum_training_months:minTrain,validation_leads:steps,development_origins:Math.max(0,developmentOrigins),holdout_months:steps,development_end_month:window[developmentEnd-1],holdout_start_month:window[developmentEnd]},policies:{model:'five_simple_deterministic_candidates_single_target_not_joint_financial_statements',selection:'expanding_origin_common_multistep_windows_minimum_exact_total_absolute_error_ties_in_declared_model_order',holdout:'last_validation_leads_excluded_from_candidate_selection_and_training_until_final_refit',validation:'historical_holdout_not_guarantee_of_future_accuracy; overlapping_development_windows_not_independent',extrapolation:'forecasts_beyond_six_months_not_validated_at_same_lead',uncertainty:'no_calibrated_prediction_interval_or_probability',rounding:'exact_minor_units_half_away_from_zero',missing:'no_imputation_or_silent_discontinuity',official_ledger_writes:0}}
+ const scope={schema_version:1,source:'closed_ledger_temporal_forecast',organization_id:series.organization_id,currency_code:series.currency_code,options,start_month:window[0],end_month:series.end_month,source_months:sources,blockers,design:{minimum_training_months:minTrain,validation_leads:steps,development_origins:Math.max(0,developmentOrigins),holdout_months:steps,development_end_month:window[developmentEnd-1],holdout_start_month:window[developmentEnd]},policies:{model:'seven_deterministic_candidates_single_target_not_joint_financial_statements',selection:'expanding_origin_common_multistep_windows_minimum_exact_total_absolute_error_ties_in_declared_model_order',holdout:'last_validation_leads_excluded_from_candidate_selection_and_training_until_final_refit',validation:'historical_holdout_not_guarantee_of_future_accuracy; overlapping_development_windows_not_independent',extrapolation:'forecasts_beyond_six_months_not_validated_at_same_lead',uncertainty:'candidate_disagreement_range_only_not_calibrated_prediction_interval_or_probability',rounding:'exact_minor_units_half_away_from_zero',missing:'no_imputation_or_silent_discontinuity',official_ledger_writes:0}}
  if(blockers.length)return {...scope,status:'blocked',analysis:null}
  const values=sources.map(r=>money(r.value))
  const candidates=modelKeys.map(model=>evaluateCandidate(model,values,window,developmentEnd,steps))
@@ -84,10 +99,11 @@ export function buildHistoricalForecast(series,optionsInput){
  const holdout=holdoutForecast.map((v,i)=>({month_start:window[developmentEnd+i],lead:i+1,actual:fmt(holdoutActual[i]),forecast:fmt(v),naive:fmt(naiveHoldout[i]),signed_error:fmt(v-holdoutActual[i])}))
  const selectedScore=score(holdoutForecast.map((v,i)=>v-holdoutActual[i]),holdoutActual),naiveScore=score(naiveHoldout.map((v,i)=>v-holdoutActual[i]),holdoutActual)
  const future=predict(chosen.model,values,options.horizon),naive=predict('naive',values,options.horizon)
+ const futureCandidates=modelKeys.map(model=>({model,values:predict(model,values,options.horizon)}))
  let cursor=series.end_month
- const forecast=future.map((v,i)=>{cursor=nextMonth(cursor);return {month_start:cursor,lead:i+1,forecast:fmt(v),naive:fmt(naive[i]),delta_naive:fmt(v-naive[i]),validated_lead:i<steps}})
+ const forecast=future.map((v,i)=>{cursor=nextMonth(cursor);const estimates=futureCandidates.map(c=>c.values[i]),low=estimates.reduce((a,b)=>a<b?a:b),high=estimates.reduce((a,b)=>a>b?a:b);return {month_start:cursor,lead:i+1,forecast:fmt(v),naive:fmt(naive[i]),delta_naive:fmt(v-naive[i]),candidate_min:fmt(low),candidate_max:fmt(high),candidate_spread:fmt(high-low),validated_lead:i<steps}})
  const input_sha256=createHash('sha256').update(JSON.stringify({version:1,organization_id:series.organization_id,currency_code:series.currency_code,options,sources}),'utf8').digest('hex')
- return {...scope,status:'calculated',analysis:{input_sha256,selected_model:chosen.model,candidates:ordered.map((r,i)=>({rank:i+1,model:r.model,score:publicScore(r.score),by_lead:r.by_lead,origins:r.origins})),holdout:{rows:holdout,selected_score:publicScore(selectedScore),naive_score:publicScore(naiveScore),comparison:selectedScore.ranking_error<naiveScore.ranking_error?'lower_absolute_error':selectedScore.ranking_error>naiveScore.ranking_error?'higher_absolute_error':'equal_absolute_error'},forecast,forecast_total:fmt(future.reduce((a,b)=>a+b,0n)),naive_total:fmt(naive.reduce((a,b)=>a+b,0n))}}
+ return {...scope,status:'calculated',analysis:{input_sha256,selected_model:chosen.model,candidates:ordered.map((r,i)=>({rank:i+1,model:r.model,score:publicScore(r.score),by_lead:r.by_lead,origins:r.origins})),holdout:{rows:holdout,selected_score:publicScore(selectedScore),naive_score:publicScore(naiveScore),comparison:selectedScore.ranking_error<naiveScore.ranking_error?'lower_absolute_error':selectedScore.ranking_error>naiveScore.ranking_error?'higher_absolute_error':'equal_absolute_error'},forecast,forecast_total:fmt(future.reduce((a,b)=>a+b,0n)),naive_total:fmt(naive.reduce((a,b)=>a+b,0n)),candidate_forecasts:futureCandidates.map(c=>({model:c.model,values:c.values.map(fmt),total:fmt(c.values.reduce((a,b)=>a+b,0n))}))}}
 }
 export async function loadHistoricalForecast(client,org,end,optionsInput,version=null){
  const options=validateForecastOptions(optionsInput)
