@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../../../lib/supabase'
+import {SeasonalGridPanel} from '../../../../features/financial-intelligence/seasonal-grid-panel'
 import {SeasonalOfferForm} from '../../../../features/financial-intelligence/seasonal-offer-form'
 import {evaluateSeasonalFinancing,parseSeasonalParams,encodeSeasonalParams,type SeasonalPolicy,type SeasonalFinancing,type DebtCoverage} from '../../../../features/financial-intelligence/seasonal-financing.mjs'
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
@@ -61,5 +62,6 @@ export default async function SeasonalFinancingPage({searchParams}:{searchParams
  <section className="panel"><h2>Escenario de origen</h2>{choices.length?<form method="get"><input type="hidden" name="org" value={org}/><label>Revisión fija<select name="ref" defaultValue={replay?replay.revision.scenario_id+':'+replay.revision.revision_id:''} required><option value="">Seleccionar</option>{choices.map(h=><option key={h.revision_id} value={h.scenario_id+':'+h.revision_id}>{h.title} · v{h.revision} · {h.months} meses</option>)}</select></label><button>Consultar financiación</button></form>:<p>No hay revisiones disponibles.</p>}{failed&&<p role="alert">No se pudo conciliar la revisión o evaluar la política. Revisa los datos de entrada y las restricciones.</p>}</section>
  {replay&&<SeasonalOfferForm key={replay.revision.revision_id+':'+(result?.fingerprint??'input')} org={org} scenario={replay.revision.scenario_id} revision={replay.revision.revision_id} months={replay.projection.months.map(m=>m.month_start)} currency={replay.projection.currency_code} policy={policy}/>}
  {result&&<Results result={result}/>}
+ {replay&&<SeasonalGridPanel replay={replay} params={q}/>}
  </main></div>
 }
