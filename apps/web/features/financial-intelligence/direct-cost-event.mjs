@@ -7,7 +7,7 @@ const cap=10n**24n-1n
 export function buildDirectCostEvent(input,opening,end,existing,id){
  check(input&&typeof input.label==='string'&&input.label.trim().length>=3&&input.label.trim().length<=120&&day(input.date)&&day(opening)&&day(end)&&input.date>=opening&&input.date<end,'INVALID_DIRECT_COST_SCOPE')
  check(['direct_logistics_cost','other_direct_cost','inventory_loss_cost'].includes(input.bucket),'INVALID_DIRECT_COST_BUCKET')
- check(Array.isArray(existing)&&existing.length<2000&&!existing.some(e=>e.id===id),'DIRECT_COST_EVENT_LIMIT')
+ check(Array.isArray(existing)&&existing.length<2000&&typeof id==='string'&&!existing.some(e=>typeof e?.id==='string'&&e.id.toLowerCase()===id.toLowerCase()),'DIRECT_COST_EVENT_LIMIT')
  const net=amount(input.net),tax=amount(input.tax)
  check(net>0n&&net+tax<=cap,'INVALID_DIRECT_COST_AMOUNT')
  const loss=input.bucket==='inventory_loss_cost'
