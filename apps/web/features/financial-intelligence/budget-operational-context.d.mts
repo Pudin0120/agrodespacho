@@ -1,0 +1,11 @@
+import type {BudgetRecord,FormalBudgetComparison} from './budget-governance.mjs'
+export type OperationalTargetMetric='dispatches'|'items'|'shipped_kg'|'complete_inputs_percent'|'known_contribution'|'approved_logistics_cost'
+export type OperationalTarget={month_start:string;metric:OperationalTargetMetric;target:string}
+export type OperationalTargetResult=OperationalTarget&{actual:string|null;delta:string|null;status:'unrated'|'on_target'|'observed'|'above_target'|'below_target';reason:string|null}
+export type BudgetOperatingRow={month_start:string;month_end:string;report_to:string|null;status:'future'|'elapsed'|'partial'|'unavailable';operation:({items:number;dispatches:number;incomplete_items:number;unvalued_items:number;other_currency_items:number;shipped_kg:string|null;complete_inputs_percent:string|null}&Record<'direct_sales'|'commissions'|'third_party_sales'|'approved_logistics_cost'|'known_contribution'|'complete_inputs_contribution',string|null>)|null;accounting:{status:string;period_id:string|null;classification_version_id:string|null;metrics:Record<string,{budget:string;actual:string|null;variance:string|null}>}}
+export type BudgetOperationalContext={schema_version:1;source:'formal_budget_with_operational_context';organization_id:string;budget_id:string;budget_title:string;budget_status:string;scenario_revision_id:string;input_sha256:string;currency_code:string;as_of:string;start_month:string;rows:BudgetOperatingRow[];policies:Record<string,string|number>}
+export const operationalTargets:Readonly<Record<OperationalTargetMetric,{label:string;unit:'count'|'kg'|'money'|'percent';direction:'higher'|'neutral'}>>
+export function budgetOperationalWindow(budget:BudgetRecord,today:string,start:string,count:number):{month_start:string;month_end:string;report_to:string|null;status:'future'|'elapsed'|'partial'}[]
+export function buildBudgetOperationalContext(formal:FormalBudgetComparison,today:string,start:string,count:number,observations:unknown[]):BudgetOperationalContext
+export function evaluateOperationalTargets(context:BudgetOperationalContext,targets:OperationalTarget[]):OperationalTargetResult[]
+export function loadBudgetOperationalContext(client:unknown,formal:FormalBudgetComparison,today:string,start:string,count:number):Promise<BudgetOperationalContext>
