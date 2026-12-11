@@ -1,0 +1,10 @@
+import type {LinePolicy,LineTotals,LineProfitability} from './line-profitability.mjs'
+import type {SourceEconomics} from './source-economics.mjs'
+import type {ScenarioComparison} from './scenario-comparison.mjs'
+export type LineComparisonPolicy={groups:LinePolicy['groups'];revisions:({revision_id:string}&Pick<LinePolicy,'sales'|'expenses'>)[]}
+export type LineDelta=Omit<LineTotals,'sales_count'|'margin_percent'>
+export type LineComparison={schema_version:1;source:'pinned_management_line_comparison';organization_id:string;classification_version_id:string;period_id:string;currency_code:string;start_month:string;end_month_exclusive:string;reference_revision_id:string;policy:LineComparisonPolicy;groups:{group_id:string;label:string}[];variants:{revision_id:string;scenario_id:string;input_sha256:string;title:string;revision:number;groups:{group_id:string;reference:LineProfitability['groups'][number];alternative:LineProfitability['groups'][number];delta:LineDelta;margin_change_pp:string|null}[];months:{month_start:string;groups:{group_id:string;delta:LineDelta;reference:LineProfitability['months'][number]['groups'][number]|null;alternative:LineProfitability['months'][number]['groups'][number]}[];manual_delta:string;projected_delta:string}[];summary:{reference:LineProfitability['summary'];alternative:LineProfitability['summary'];delta:LineDelta;manual_delta:string;projected_delta:string};expense_allocations:LineProfitability['expense_allocations']}[];policies:Record<string,string|number>}
+export function defaultLineComparisonPolicy(sources:SourceEconomics[]):LineComparisonPolicy
+export function validateLineComparisonPolicy(sources:SourceEconomics[],p:unknown):LineComparisonPolicy
+export function compareLineProfitability(comparison:ScenarioComparison,sources:SourceEconomics[],p:LineComparisonPolicy):LineComparison
+export function copyMatchingLineAssignments(sources:SourceEconomics[],p:LineComparisonPolicy,from:string,to:string):{policy:LineComparisonPolicy;sales:number;expenses:number}
