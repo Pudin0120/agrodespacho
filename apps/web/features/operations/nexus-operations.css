@@ -56,3 +56,17 @@ details[open]>.nx-op-summary .nx-op-chevron{transform:rotate(180deg)}
 @media(max-width:500px){details.nx-op-record>summary.nx-op-summary{grid-template-columns:36px minmax(0,1fr) 18px;gap:8px;padding:12px}.nx-op-record-icon{width:36px;height:36px}.nx-op-record-status{grid-column:2;grid-row:2;justify-self:start}.nx-op-chevron{grid-column:3;grid-row:1}.nx-op-record-body{padding:12px}.nx-order-section{padding:12px}}
 @media(prefers-reduced-motion:reduce){details.nx-op-record,.nx-op-chevron{transition:none!important}}
 @media print{.nx-op-hero{background:var(--panel);color:var(--text);box-shadow:none}.nx-op-hero .nx-kicker,.nx-op-hero p,.nx-op-stats span,.nx-op-stats strong,.nx-op-stats small{color:var(--text)}.nx-op-art,.nx-op-steps,.nx-record-controls{display:none}}
+
+/* Bounded operational record navigation; keep mounted forms while filtering. */
+.nx-record-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.nx-record-meta p,.nx-op-pagination p{margin:0;color:var(--muted);font-size:var(--nx-size-sm)}
+.nx-record-meta label{display:flex;align-items:center;gap:8px;font-size:var(--nx-size-sm)}
+.nx-record-meta select{width:auto;min-width:70px}
+.nx-op-pagination{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-block:12px;border-top:1px solid var(--line)}
+.nx-op-pagination span{color:var(--muted);font-size:var(--nx-size-sm);font-variant-numeric:tabular-nums}
+.nx-op-pagination a,.nx-op-filter-reset{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border:1px solid var(--nx-control-edge);border-radius:var(--nx-radius-input);color:var(--link);text-decoration:none}
+.nx-op-pagination a:hover,.nx-op-filter-reset:hover{background:var(--accent-soft);color:var(--accent)}
+.nx-op-page-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nx-op-filter-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media(max-width:500px){.nx-op-pagination{justify-content:center}.nx-op-pagination>span{order:-1;flex-basis:100%;text-align:center}.nx-op-pagination>button{flex:1}.nx-op-page-links{justify-content:center}.nx-op-filter-actions>*{flex:1}}
+@media print{.nx-record-meta label,.nx-op-pagination,.nx-op-filter-actions{display:none!important}}
