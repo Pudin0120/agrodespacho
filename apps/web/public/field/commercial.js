@@ -1,5 +1,5 @@
 import {isUuid,validateDispatchContext,validateDispatchAgainstQueue,recordFieldReceipt} from './vault.js';
-import {badge,createLoadIndicator,attachFieldFilter} from './field-ui.js';
+import {badge,createLoadIndicator,attachFieldFilter,networkAction} from './field-ui.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const short=id=>id.slice(0,8);
 const select=(rows,label,placeholder='Seleccionar')=>{
@@ -31,7 +31,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
  };
  host.append(el('h3','Preparar despachos sin conexión'));
  host.append(el('p','Los borradores no reservan existencias ni crean ventas hasta que el servidor los confirma. El catálogo cifrado incluye nombres operativos, placas, destinos frecuentes y saldos, pero no números de identificación, teléfonos ni direcciones de contacto.'));
- if(s)host.append(btn('Descargar catálogo comercial',async()=>{
+ if(s)host.append(networkAction(btn('Descargar catálogo comercial',async()=>{
   if(!navigator.onLine)throw Error('Necesitas conexión para actualizar el catálogo.');
   const current=getVault(),snapshot=current.state.snapshot;
   const r=await api('/api/field?context=dispatch&org='+encodeURIComponent(snapshot.organization_id));
@@ -40,7 +40,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
   if(current!==getVault()||next.actor_id!==snapshot.actor_id||next.organization_id!==snapshot.organization_id)throw Error('La cuenta o empresa cambió. No se guardó el catálogo.');
   await persist({...current.state,dispatch_context:next});
   say('Catálogo comercial descargado y cifrado. Los borradores previos se conservan.');
- }));else host.append(el('p','Descarga primero la lista de campo con tu empresa y cuenta.'));
+ })));else host.append(el('p','Descarga primero la lista de campo con tu empresa y cuenta.'));
  if(c){
   host.append(el('p','Catálogo descargado: '+new Date(c.captured_at).toLocaleString('es-CO')+' · '+c.lots.length+' lotes · '+c.sales.length+' partidas de pedido.'));if(Date.now()-Date.parse(c.captured_at)>86400000)host.append(el('p','Catálogo con más de 24 horas. Los saldos pueden haber cambiado; actualízalo cuando tengas conexión.'));
   if(queue.some(d=>d.status!=='draft'))host.append(el('p','Concilia los envíos inciertos y conflictos antes de preparar otra carga.'));else if(queue.length<10){
@@ -102,19 +102,20 @@ export function renderCommercial({getVault,persist,api,run,say}){
   const article=el('article'),p=d.payload;article.className='field-dispatch-record';
   article.append(badge(d.status),el('h3','Solicitud '+short(d.req)+' · '+p.scheduled_date),el('p',p.mode==='existing'?'Pedido existente':p.pricing==='fixed'?'Pedido nuevo con precio fijo':'Pedido nuevo por liquidar'),el('p','Destino '+short(p.destination_id)+' · conductor '+short(p.driver_id)+' · vehículo '+short(p.vehicle_id)),el('p',p.items.length+' cargas · '+p.items.reduce((n,x)=>n+Number(x.weight_kg),0).toLocaleString('es-CO')+' kg'),el('p',d.status==='draft'?'Pendiente de envío':d.status==='attempted'?'Envío anterior sin confirmación':'Conflicto: revisar los datos en el ERP.'));
   for(const line of p.items)article.append(el('p','Lote '+short(line.lot_id)+' · '+line.quantity+' · '+line.weight_kg+' kg'+(line.unit_price?' · precio unitario '+line.unit_price:'')));
-  article.append(btn('Consultar confirmación',async()=>{const r=await call(d,'dispatch_receipt');if(await confirm(d,r))return;say(r.ok&&r.status==='unknown'?'El servidor aún no confirma la solicitud.':r.message??'No se pudo verificar.');}));
-  if(d.status!=='conflict')article.append(btn(d.status==='draft'?'Confirmar reserva en servidor':'Reintentar misma solicitud',async()=>{
+  article.append(networkAction(btn('Consultar confirmación',async()=>{const r=await call(d,'dispatch_receipt');if(await confirm(d,r))return;say(r.ok&&r.status==='unknown'?'El servidor aún no confirma la solicitud.':r.message??'No se pudo verificar.');})));
+  if(d.status!=='conflict')article.append(networkAction(btn(d.status==='draft'?'Confirmar reserva en servidor':'Reintentar misma solicitud',async()=>{
    if(!navigator.onLine)throw Error('Necesitas conexión.');
    if(!window.confirm('¿Confirmar esta reserva y, si corresponde, crear el pedido? El servidor verificará existencias, agenda y permisos actuales.'))return;
    if(d.status==='attempted'){const prior=await call(d,'dispatch_receipt');if(await confirm(d,prior))return;if(!prior.ok||prior.status!=='unknown')throw Error(prior.message??'No se confirmó el estado previo.');}
    await persist(update(d.req,{...d,status:'attempted'}));
+   if(getVault()!==vault)throw Error('Espacio local bloqueado.');
    const r=await call(d,'dispatch_submit');
    if(await confirm(d,r))return;
    if(r.code==='conflict')await persist(update(d.req,{...d,status:'conflict'}));
    say(r.message??'Resultado no confirmado. Conserva el borrador.');
-  }));
+  })));
   if(d.status==='draft')article.append(btn('Descartar borrador',async()=>{if(window.confirm('¿Eliminar el borrador que todavía no se ha enviado?')){await persist(update(d.req,null));say('Borrador descartado.');}}));
-  if(d.status==='conflict')article.append(btn('Descartar conflicto revisado',async()=>{const r=await call(d,'dispatch_receipt');if(await confirm(d,r))return;if(!r.ok||r.status!=='unknown')throw Error(r.message??'No se pudo verificar la solicitud.');if(window.confirm('Confirma que revisaste el ERP y no existe el despacho. Solo se descarta el borrador local. Actualiza el catálogo y prepara uno nuevo si corresponde.')){await persist(update(d.req,null));say('Conflicto descartado localmente.');}}));
+  if(d.status==='conflict')article.append(networkAction(btn('Descartar conflicto revisado',async()=>{const r=await call(d,'dispatch_receipt');if(await confirm(d,r))return;if(!r.ok||r.status!=='unknown')throw Error(r.message??'No se pudo verificar la solicitud.');if(window.confirm('Confirma que revisaste el ERP y no existe el despacho. Solo se descarta el borrador local. Actualiza el catálogo y prepara uno nuevo si corresponde.')){await persist(update(d.req,null));say('Conflicto descartado localmente.');}})));
   queueHost.append(article);records.push({node:article,status:d.status,search:[d.req,p.scheduled_date,p.destination_id,p.driver_id,p.vehicle_id,...p.items.map(item=>item.lot_id)].join(' ')});
  }
  attachFieldFilter(queueHost,records,'despachos pendientes',true);

@@ -1,20 +1,35 @@
 import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid,recordFieldReceipt} from './vault.js';
 import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
 import {renderCommercial} from './commercial.js';
-import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation,photoQuota,attachFieldFilter} from './field-ui.js';
+import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation,photoQuota,attachFieldFilter,networkAction,refreshNetworkActions,receiptKind} from './field-ui.js';
 const $=id=>document.getElementById(id),status=$('status');
 let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false,unlockGeneration=0;
 const unitLabels={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
 const say=text=>{status.textContent=text;};
 function el(tag,text,klass){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(klass)node.className=klass;return node;}
 function button(text,fn,klass){const node=el('button',text,klass);node.type='button';node.addEventListener('click',()=>run(fn));return node;}
-async function run(fn){if(busy)return;busy=true;const previous=status.textContent;document.body.dataset.busy='true';say('Comprobando la operación…');try{await fn();}catch(e){say(e instanceof Error?e.message:'Operación no confirmada.');}finally{if(status.textContent==='Comprobando la operación…')say(previous);busy=false;delete document.body.dataset.busy;lastActivity=Date.now();}}
+async function run(fn){
+ if(busy)return;
+ busy=true;const previous=status.textContent,current=vault;
+ document.body.dataset.busy='true';$('workspace').inert=true;$('unlockForm').inert=true;
+ say('Comprobando la operación…');
+ try{await fn();}catch(e){if(current?vault===current:!document.hidden&&status.textContent==='Comprobando la operación…')say(e instanceof Error?e.message:'Operación no confirmada.');}
+ finally{
+  if(status.textContent==='Comprobando la operación…')say(previous);
+  busy=false;delete document.body.dataset.busy;$('workspace').inert=false;$('unlockForm').inert=false;lastActivity=Date.now();
+  refreshNetworkActions();
+  if(!current&&vault)$('lock').focus();
+ }
+}
 async function api(path,body){
+ const current=vault,generation=unlockGeneration;
+ if(!current||!navigator.onLine)throw Error('Necesitas conexión y un espacio local abierto.');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
  try{
   const options={credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal};
   if(body){options.method='POST';options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body);}
   const response=await fetch(path,options),data=await response.json();
+  if(vault!==current||generation!==unlockGeneration)throw Error('Espacio local bloqueado.');
   return data;
  }catch{throw Error('No se confirmó la conexión con el servidor. Conserva los borradores.');}
  finally{clearTimeout(timer);}
@@ -32,22 +47,25 @@ function renderSyncCenter(){
  for(const [label,value,tone] of [['Entregas pendientes',summary.deliveries,'neutral'],['Despachos pendientes',summary.dispatches,'neutral'],['Fotografías pendientes',summary.photos,'neutral'],['Requieren revisión',summary.attention,'warning']]){
   const metric=el('div',null,'sync-metric');metric.dataset.tone=tone;metric.append(el('span',label),el('strong',value===null?'—':String(value)));metrics.append(metric);
  }
+ if(state.snapshot)host.append(el('p','Empresa vinculada: '+state.snapshot.organization_id,'field-context'));
  host.append(metrics,el('p',summary.receipts+' confirmaciones conservadas. '+(summary.total===null?'No se conoce el total de pendientes: fotografías inaccesibles.':summary.total+' registros pendientes.'),'muted'));
  if(state.snapshot&&Date.now()-Date.parse(state.snapshot.captured_at)>86400000)host.append(el('p','La lista de entregas tiene más de 24 horas. Verifica los datos al recuperar conexión.'));
  if(photoProblem)host.append(el('p','No se pudieron abrir las fotografías. La consulta no eliminará archivos inaccesibles.'));
- if(pending){const reconcile=button('Conciliar pendientes con el servidor',reconcilePending,'secondary');reconcile.dataset.requiresNetwork='true';reconcile.disabled=!navigator.onLine;host.append(reconcile);}
+ if(pending){const reconcile=networkAction(button('Conciliar pendientes con el servidor',reconcilePending,'secondary'));host.append(reconcile);}
  if(!navigator.onLine)host.append(el('p','Sin conexión: puedes guardar borradores. Las confirmaciones requieren conexión y la cuenta original.','muted'));
  host.append(button('Solicitar almacenamiento persistente',async()=>{
   if(!navigator.storage?.persist)throw Error('Este navegador no ofrece esta opción.');
   const granted=await navigator.storage.persist();
   say(granted?'El navegador concedió almacenamiento persistente. No sustituye una copia de seguridad.':'El navegador no concedió persistencia; evita limpiar sus datos y sincroniza cuanto antes.');
  },'secondary'));
- const history=el('details'),historyTitle=el('summary','Historial local de confirmaciones (últimas 100)');history.append(historyTitle);
+ const history=el('details'),historyTitle=el('summary','Historial local de confirmaciones (últimas 100)'),historyHost=el('div',null,'field-records'),records=[];history.append(historyTitle,historyHost);
  for(const r of state.receipts??[]){
-  const kind={delivery:'Entrega',dispatch:'Despacho',photo:'Fotografía'}[r.kind];
-  history.append(el('p',kind+' · '+r.id+' · '+new Date(r.confirmed_at).toLocaleString('es-CO')));
+  const kind=receiptKind(r.kind),article=el('article');article.append(el('h3',kind+' · '+new Date(r.confirmed_at).toLocaleString('es-CO')),el('p','Registro confirmado: '+r.id),el('p','Solicitud: '+r.req));
+  if(r.kind==='dispatch'&&state.snapshot){const link=el('a','Consultar expediente en ERP');link.href='/operations?'+new URLSearchParams({org:state.snapshot.organization_id,tab:'dispatch',id:r.id})+'#trip-detail';article.append(link);}
+  historyHost.append(article);records.push({node:article,search:[kind,r.id,r.req,r.confirmed_at].join(' ')});
  }
- if(!(state.receipts??[]).length)history.append(el('p','Sin confirmaciones registradas.'));
+ attachFieldFilter(historyHost,records,'confirmaciones');
+ if(!(state.receipts??[]).length)historyHost.append(el('p','Sin confirmaciones registradas.'));
  host.append(history);
 }
 async function reconcilePending(){
@@ -58,7 +76,7 @@ async function reconcilePending(){
   ...(current.state.dispatch_drafts??[]).map(d=>({kind:'dispatch',req:d.req,payload:d.payload})),
   ...photoList.map(m=>({kind:'photo',req:m.req,dispatch_id:m.dispatch_id,category:m.category,sha256:m.sha256,size:m.size,captured_on:m.captured_on}))
  ];
- let confirmed=0,unresolved=0,checked=0;
+ let confirmed=0,unresolved=0,checked=0;const outcomes=new Map();
  for(let i=0;i<requests.length;i+=10){
   const batch=requests.slice(i,i+10);
   if(vault!==current||!navigator.onLine)break;
@@ -70,13 +88,14 @@ async function reconcilePending(){
   }
   for(const r of result.results){
    if(vault!==current)throw Error('Espacio bloqueado.');
-   checked++;if(r.status!=='committed'){unresolved++;continue;}
+   checked++;outcomes.set(r.status,(outcomes.get(r.status)??0)+1);if(r.status!=='committed'){unresolved++;continue;}
    await persist(recordFieldReceipt(current.state,r.kind,r.req,r.id));
    if(r.kind==='photo'){await removePhoto(current,r.req,true);await refreshPhotos(current);}
    confirmed++;
   }
  }
- say('Conciliación: '+confirmed+' confirmados, '+unresolved+' sin confirmación, '+(requests.length-checked)+' sin consultar. No se hizo ningún envío nuevo.');
+ const labels={unknown:'Sin registro confirmado',reserved:'Reserva sin confirmar',expired:'Reserva vencida',invalid:'Consulta inválida',conflict:'Conflicto',uncertain:'Resultado incierto'};
+ say('Conciliación: '+confirmed+' confirmados, '+unresolved+' sin confirmación, '+(requests.length-checked)+' sin consultar. '+[...outcomes].filter(([key])=>key!=='committed').map(([key,n])=>labels[key]+': '+n).join(' · ')+'. No se hizo ningún envío nuevo.');
 }
 function quantityInput(form,label,value,unit){
  const l=el('label',label),input=el('input');input.type='text';input.inputMode=['bag','crate','unit'].includes(unit)?'numeric':'decimal';input.value=value;input.required=true;input.maxLength=13;input.pattern='[0-9]{1,9}(\\.[0-9]{1,3})?';l.append(input);form.append(l);return input;
@@ -85,7 +104,7 @@ function textInput(form,label,max,required){
  const l=el('label',label),input=el('input');input.type='text';input.maxLength=max;input.required=required;input.autocomplete='off';l.append(input);form.append(l);return input;
 }
 const short=id=>id.slice(0,8);
-async function persist(next){const current=vault;await saveVault(current,next,state=>guardPhotoScopeUnderLock(current.state.snapshot,state.snapshot));if(vault===current)render();}
+async function persist(next){const current=vault;if(!current)throw Error('Espacio local bloqueado.');await saveVault(current,next,async state=>{if(vault!==current)throw Error('Espacio local bloqueado.');await guardPhotoScopeUnderLock(current.state.snapshot,state.snapshot);if(vault!==current)throw Error('Espacio local bloqueado.');});if(vault!==current)throw Error('Espacio local bloqueado.');render();}
 function replaceDraft(req,replacement){
  const state=vault.state;
  return {...state,drafts:state.drafts.flatMap(d=>d.req===req?(replacement?[replacement]:[]):[d])};
@@ -104,9 +123,10 @@ function render(){
   const quantities=el('div',null,'field-quantity-grid');form.append(quantities);
   const accepted=quantityInput(quantities,'Aceptado',item.quantity,item.unit),rejected=quantityInput(quantities,'Rechazado','0',item.unit),missing=quantityInput(quantities,'Faltante','0',item.unit);
   const check=el('p',null,'field-quantity-check');check.setAttribute('role','status');form.append(check);
-  const review=()=>{try{validateParts(item,[accepted.value.trim(),rejected.value.trim(),missing.value.trim()]);check.dataset.state='valid';check.textContent='Las cantidades coinciden con la partida descargada. Falta confirmación del servidor.';}catch{check.dataset.state='invalid';check.textContent='Revisa las cantidades y su unidad; deben coincidir con la partida descargada.';}};
-  for(const input of [accepted,rejected,missing])input.addEventListener('input',review);review();
+  const review=()=>{try{validateParts(item,[accepted.value.trim(),rejected.value.trim(),missing.value.trim()]);submit.disabled=false;check.dataset.state='valid';check.textContent='Las cantidades coinciden con la partida descargada. Falta confirmación del servidor.';}catch{submit.disabled=true;check.dataset.state='invalid';check.textContent='Revisa las cantidades y su unidad; deben coincidir con la partida descargada.';}};
   const submit=el('button','Guardar borrador sin conexión');form.append(submit);
+  for(const input of [accepted,rejected,missing])input.addEventListener('input',review);review();
+  const reset=el('button','Aceptar toda la partida');reset.type='button';reset.className='secondary';reset.addEventListener('click',()=>{accepted.value=item.quantity;rejected.value='0';missing.value='0';review();});form.insertBefore(reset,submit);
   form.addEventListener('submit',e=>{e.preventDefault();run(async()=>{
    const values=[accepted.value.trim(),rejected.value.trim(),missing.value.trim()];validateParts(item,values);
    if(vault.state.drafts.some(d=>d.item_id===item.item_id))throw Error('Ya existe un borrador de esta partida.');
@@ -140,10 +160,10 @@ function render(){
    const form=el('form');
    const receiver=textInput(form,'Receptor (solo para envío en línea)',150,true),notes=textInput(form,'Observaciones (obligatorias si hay diferencias)',1000,false);
    if(d.rejected_qty.replace(/[.0]/g,'')||d.missing_qty.replace(/[.0]/g,''))notes.required=true;
-   const consent=el('label','Confirmo que revisé las cantidades y el receptor. '),check=el('input');check.type='checkbox';check.required=true;consent.prepend(check);form.append(consent,el('button',d.status==='attempted'?'Reintentar con la misma solicitud':'Enviar entrega al servidor'));
+   const consent=el('label','Confirmo que revisé las cantidades y el receptor. '),check=el('input');check.type='checkbox';check.required=true;consent.prepend(check);form.append(consent,networkAction(el('button',d.status==='attempted'?'Reintentar con la misma solicitud':'Enviar entrega al servidor')));
    form.addEventListener('submit',e=>{e.preventDefault();run(async()=>{
     if(!navigator.onLine)throw Error('Necesitas conexión para confirmar la entrega.');
-    const s=vault.state.snapshot,receiverName=receiver.value.trim(),note=notes.value.trim();
+    const current=vault,s=current.state.snapshot,receiverName=receiver.value.trim(),note=notes.value.trim();
     if(!receiverName||(notes.required&&!note))throw Error('Completa el receptor y las observaciones.');
     if(d.status==='attempted'){
      const prior=await api('/api/field',{action:'receipt',org:s.organization_id,actor:s.actor_id,req:d.req,item_id:d.item_id});
@@ -152,6 +172,7 @@ function render(){
     }
     // Persist the same request ID before making any write; never persist name or observations.
     await persist(replaceDraft(d.req,{...d,status:'attempted'}));
+    if(vault!==current)throw Error('Espacio local bloqueado.');
     const result=await api('/api/field',{action:'submit',org:s.organization_id,actor:s.actor_id,req:d.req,item_id:d.item_id,dispatch_id:d.dispatch_id,quantity:d.quantity,accepted_qty:d.accepted_qty,rejected_qty:d.rejected_qty,missing_qty:d.missing_qty,receiver_name:receiverName,notes:note});
     if(result.ok&&result.status==='committed'){await confirmCommitted(d,result.id);say('Entrega registrada y confirmada.');}
     else if(result.code==='conflict'){await persist(replaceDraft(d.req,{...d,status:'conflict'}));say(result.message);}
@@ -244,7 +265,7 @@ function renderPhotos(){
  for(const m of photoList){
   const article=el('article');article.append(el('h3',(m.category==='delivery_proof'?'Entrega':'Carga')+' · despacho '+short(m.dispatch_id)),el('p',m.captured_on+' · '+Math.ceil(m.size/1024)+' KB'),el('p',m.status==='draft'?'Pendiente de envío':'Envío previo sin confirmación. Conserva el mismo archivo y solicitud.'));
   article.prepend(badge(m.status));
-  const actions=el('div',null,'actions');actions.append(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>sendPhoto(m.req)));
+  const actions=el('div',null,'actions');actions.append(networkAction(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>sendPhoto(m.req))));
   if(m.status==='attempted')actions.append(button('Consultar confirmación',async()=>{const current=vault;if(!navigator.onLine)throw Error('Necesitas conexión para consultar la recepción.');const state=await confirmPhotoReceipt(current,m);if(state!=='committed')say(state==='reserved'?'Existe una reserva sin carga verificada. Reintenta la misma fotografía.':'El servidor todavía no registra esta solicitud.');},'secondary'));
   if(m.status==='draft')actions.append(button('Descartar fotografía',async()=>{if(window.confirm('¿Eliminar esta fotografía que aún no se envió?')){await removePhoto(vault,m.req);await refreshPhotos();say('Fotografía descartada.');}},'secondary'));
   article.append(actions);queue.append(article);records.push({node:article,status:m.status,search:[m.dispatch_id,m.captured_on,m.category==='delivery_proof'?'Entrega':'Carga'].join(' ')});
@@ -260,9 +281,10 @@ $('unlockForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  $('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');$('lock').focus();
 });});
 $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
- const org=$('org').value.trim();if(!isUuid(org))throw Error('Identificador de empresa inválido.');
+ const current=vault,org=$('org').value.trim();if(!isUuid(org))throw Error('Identificador de empresa inválido.');
  const result=await api('/api/field?org='+encodeURIComponent(org));
  if(!result.ok)throw Error(result.message??'No se pudo descargar la lista.');
+ if(vault!==current)throw Error('Espacio local bloqueado.');
  const next=validateSnapshot(result.snapshot),previous=vault.state.snapshot;
  if(previous&&(vault.state.drafts.length||(vault.state.dispatch_drafts??[]).length)&&(previous.actor_id!==next.actor_id||previous.organization_id!==next.organization_id))throw Error('Los borradores pertenecen a otra cuenta o empresa. Confírmalos con su cuenta original antes de cambiar.');
  await persist({...vault.state,snapshot:next,receipts:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.receipts??[]:[],dispatch_context:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.dispatch_context??null:null});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
@@ -272,14 +294,14 @@ $('forget').addEventListener('click',()=>run(async()=>{
  if(!window.confirm('Se eliminarán todos los borradores y fotografías locales, incluso los de envío incierto. Esto NO anula operaciones del servidor. ¿Continuar?'))return;
  await eraseVault(vault,erasePhotosUnderLock);lock();say('Espacio local eliminado de este navegador.');
 }));
-const updateNetwork=()=>{const node=$('network');node.dataset.state=navigator.onLine?'online':'offline';node.textContent=navigator.onLine?'Red detectada · servidor sin verificar':'Sin conexión';for(const control of document.querySelectorAll('[data-requires-network=true]'))control.disabled=!navigator.onLine;};
+const updateNetwork=()=>{const node=$('network');node.dataset.state=navigator.onLine?'online':'offline';node.textContent=navigator.onLine?'Red detectada · servidor sin verificar':'Sin conexión';refreshNetworkActions();};
 addEventListener('online',updateNetwork);addEventListener('offline',updateNetwork);updateNetwork();
 for(const event of ['pointerdown','keydown'])addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
 setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>5*60*1000)lock();},15000);
 addEventListener('pagehide',()=>{if(vault||busy)lock();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!vault&&busy)unlockGeneration++;});
 addEventListener('pageshow',e=>{if(e.persisted)lock();});
-addEventListener('storage',e=>{if(e.key==='agro-field-vault-v1'&&vault&&!busy)lock();});
+addEventListener('storage',e=>{if(e.key==='agro-field-vault-v1'&&vault)lock();});
 const offlineReady=$('offlineReady');
 if('serviceWorker' in navigator){
  offlineReady.textContent='Preparando recursos sin conexión…';

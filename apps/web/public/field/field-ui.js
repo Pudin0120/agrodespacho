@@ -82,3 +82,11 @@ export function attachFieldFilter(host,records,label,withStatus=false){
  reset.addEventListener('click',()=>{search.value='';if(status)status.value='all';update();search.focus();});
  controls.append(info);host.prepend(controls);update();
 }
+
+export function networkAction(node){
+ node.dataset.requiresNetwork='true';node.disabled=!navigator.onLine;return node;
+}
+export function refreshNetworkActions(){
+ for(const node of document.querySelectorAll('[data-requires-network=true]'))node.disabled=!navigator.onLine;
+}
+export function receiptKind(kind){return {delivery:'Entrega',dispatch:'Despacho',photo:'Fotografía'}[kind]??'Operación';}

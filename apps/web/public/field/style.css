@@ -118,3 +118,5 @@ footer{font-size:.82rem;color:var(--muted)}
 .field-list-filter>button{flex:0 1 auto}
 .field-list-filter input,.field-list-filter select{min-height:48px}
 @media(max-width:600px){.field-list-filter>button{width:100%}.field-list-filter>label{flex-basis:100%}}
+
+#syncCenter .field-records article{margin-block:8px;overflow-wrap:anywhere}#syncCenter .field-records h3{font-size:1rem}button[data-requires-network=true]:disabled{opacity:.6;cursor:not-allowed}body[data-busy=true] #workspace{cursor:progress}
