@@ -1,3 +1,4 @@
+import {OperationalPagination} from '../../../features/operations/operational-pagination'
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../../lib/supabase'
@@ -52,5 +53,5 @@ export default async function OCRPage({searchParams}:{searchParams:Promise<{org?
  {selected.status==='review'&&<><ReviewExtraction org={org} id={selected.id} category={selected.category} proposals={result.proposals as Proposals} disabled={selected.created_by===userId||selected.worker_id===userId||(attempts.data??[]).some(a=>a.worker_id===userId)}/><RejectExtraction org={org} id={selected.id} disabled={selected.created_by===userId||selected.worker_id===userId||(attempts.data??[]).some(a=>a.worker_id===userId)}/></>}
  {review&&<><h3>Revisión conservada</h3><p>{review.decision} · {review.reason}</p><dl>{Object.entries(review.corrected_fields as Record<string,string>).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></>}</>}
  </section>}
- <section className="panel"><div className="op-buttons">{page>1&&<Link href={href(tab,page-1)}>Anterior</Link>}<span>Página {page} · {total??0} registros</span>{page*size<(total??0)&&<Link href={href(tab,page+1)}>Siguiente</Link>}</div></section></>}</main></div>
+ <section className="panel"><OperationalPagination page={page} size={size} count={total} loaded={(tab==='jobs'?jobsQ.data:sourcesQ.data)?.length??0} href={p=>href(tab,p)}/></section></>}</main></div>
 }

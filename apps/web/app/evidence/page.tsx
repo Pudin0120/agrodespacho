@@ -1,3 +1,4 @@
+import {OperationalPagination} from '../../features/operations/operational-pagination'
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../lib/supabase'
@@ -57,5 +58,5 @@ export default async function EvidencePage({searchParams}:{searchParams:Promise<
  {admin&&r.status==='approved'&&['dispatch_photo','delivery_proof','invoice_original','payment_proof','unloading_proof','lot_receipt'].includes(r.category)&&<p><Link href={'/evidence/attestations?'+new URLSearchParams({org,id:r.id})}>Solicitar aceptación electrónica</Link></p>}
  {r.status==='reserved'&&(admin||r.created_by===user.id)&&<FinanceTransition org={org} id={r.id} action="evidence.abandon" label="Abandonar reserva"/>}
  {r.status==='submitted'&&<div className="op-grid"><FinanceTransition org={org} id={r.id} action="evidence.approve" label="Aprobar evidencia" disabled={r.created_by===user.id}/><FinanceTransition org={org} id={r.id} action="evidence.reject" label="Rechazar evidencia" reason disabled={r.created_by===user.id}/></div>}</details>)}
- </section><section className="panel"><div className="op-buttons">{page>1&&<Link href={href(category,tab,page-1)}>Anterior</Link>}<span>Página {page} · {rowsQ.count??0} registros</span>{page*size<(rowsQ.count??0)&&<Link href={href(category,tab,page+1)}>Siguiente</Link>}</div><small>Los selectores de expedientes muestran hasta 500 registros. El acceso efectivo se valida en la base de datos.</small></section></>}</main></div>
+ </section><section className="panel"><OperationalPagination page={page} size={size} count={rowsQ.count} loaded={rows.length} href={p=>href(category,tab,p)}/><small>Los selectores de expedientes muestran hasta 500 registros. El acceso efectivo se valida en la base de datos.</small></section></>}</main></div>
 }
