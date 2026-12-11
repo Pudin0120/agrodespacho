@@ -93,3 +93,38 @@ button.nx-bi-row:hover,button.nx-bi-row[aria-pressed=true]{background:var(--acce
 @media(max-width:1200px){.nx-home-pulse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-home-pulse-grid>.nx-bi-chart,.nx-home-pulse-quality{grid-column:1/-1}}
 @media(max-width:640px){.nx-home-pulse-grid,.nx-home-pulse-links{grid-template-columns:minmax(0,1fr)}.nx-home-pulse-grid>.nx-bi-chart,.nx-home-pulse-quality{grid-column:auto}}
 @media print{.nx-home-pulse-grid{display:block}.nx-home-pulse-links{display:none}}
+
+.nx-worklist{display:grid;gap:12px;min-width:0}
+.nx-worklist-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.nx-worklist-item{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(40px,auto);gap:12px;align-items:center;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--panel);padding:12px;color:var(--text);text-decoration:none;min-width:0}
+.nx-worklist-item:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}
+.nx-worklist-item[data-state=attention]{border-inline-start:3px solid var(--warning)}
+.nx-worklist-text{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.nx-worklist-text small,.nx-worklist-text>span{font-size:var(--nx-size-xs);color:var(--muted)}
+.nx-worklist-value{display:grid;gap:4px;text-align:right;font:700 clamp(1.2rem,2.6vw,2.1rem)/1.2 var(--nx-font-display);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.nx-worklist-value>span{font-size:var(--nx-size-sm);color:var(--accent)}
+.nx-worklist-item[data-state=attention] .nx-worklist-value{color:var(--warning)}
+.nx-worklist-item[data-state=unknown] .nx-worklist-value{color:var(--muted)}
+.nx-metric-comparison{display:grid;gap:12px;margin-block:16px}
+.nx-metric-comparison h3,.nx-metric-comparison p{margin:0}
+.nx-comparison-controls{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:10px}
+.nx-comparison-series button.nx-bi-row{grid-template-columns:minmax(90px,1.1fr) minmax(0,1.4fr) minmax(80px,auto)}
+.nx-comparison-label{display:grid;gap:3px;overflow-wrap:anywhere;font-weight:650}
+.nx-comparison-label small{color:var(--muted);font-weight:400}
+.nx-market-trend{display:grid;gap:12px;min-width:0}
+.nx-market-trend svg{max-height:360px;overflow:visible}
+.nx-market-legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:var(--nx-size-xs)}
+.nx-market-legend>span{display:flex;align-items:center;gap:6px}
+.nx-market-legend i{display:block;width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.nx-market-legend i.mean{background:var(--nx-info)}.nx-market-legend i.anomaly{background:var(--warning)}
+.nx-market-mean-line{stroke:var(--nx-info);stroke-width:1.5;stroke-dasharray:4 3}
+.nx-market-mean-point{fill:var(--nx-info)}
+.nx-market-selected-line{stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4}
+.nx-market-selected-point{fill:var(--panel);stroke:var(--accent);stroke-width:3}
+.nx-market-inspection{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.nx-market-inspection>div{display:grid;align-content:start;gap:6px;background:var(--nx-field);border:1px solid var(--line);border-radius:var(--nx-radius-card);padding:10px;overflow-wrap:anywhere}
+.nx-market-inspection small{font-size:var(--nx-size-xs);color:var(--muted)}
+.nx-market-inspection .nx-status{justify-self:start}
+@media(max-width:760px){.nx-worklist-grid{grid-template-columns:minmax(0,1fr)}.nx-market-inspection{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.nx-comparison-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.nx-comparison-controls>label:first-child{grid-column:1/-1}.nx-comparison-series button.nx-bi-row{grid-template-columns:minmax(0,1fr) auto}.nx-comparison-series .nx-bi-track{grid-column:1/-1;grid-row:2}.nx-comparison-series .nx-bi-row-value{grid-column:2;grid-row:1}.nx-worklist-item{grid-template-columns:36px minmax(0,1fr) minmax(30px,auto);gap:8px}.nx-worklist-item .nx-op-record-icon{width:36px;height:36px}}
+@media print{.nx-comparison-controls,.nx-market-trend select{display:none}.nx-worklist-item{break-inside:avoid}.nx-metric-comparison{break-inside:auto}}

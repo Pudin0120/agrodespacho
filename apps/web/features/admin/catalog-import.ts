@@ -44,3 +44,11 @@ export function mappedRows(kind:CatalogKind,rows:string[][],mapping:Record<strin
  if(fields.some(([k,,required])=>required&&!(mapping[k]>=0)))throw Error('Asigna todas las columnas obligatorias.')
  return rows.slice(1).map(row=>Object.fromEntries(fields.filter(([k])=>mapping[k]>=0).map(([k])=>[k,row[mapping[k]]?.trim()??''])))
 }
+
+export function decimalTotal(values:readonly string[],precision:number,digits:number):number|null{
+ if(!Number.isInteger(precision)||precision<0||precision>4||!Number.isInteger(digits)||digits<1||digits>12||!values.length)return null
+ const pattern=new RegExp('^\\d{1,'+digits+'}'+(precision?'(\\.\\d{1,'+precision+'})?':'')+'$')
+ let sum=0
+ for(const value of values){const s=value.trim();if(!pattern.test(s))return null;const [integer,fraction='']=s.split('.'),units=Number(integer)*10**precision+Number(fraction.padEnd(precision,'0')||'0');if(!Number.isSafeInteger(units)||!Number.isSafeInteger(sum+units))return null;sum+=units}
+ return sum
+}

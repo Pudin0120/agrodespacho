@@ -64,7 +64,7 @@ export function validateDispatchAgainstContext(raw,c){
  if(!c.branches.some(x=>x.id===p.branch_id)||!d||!v||!dest||d.revision!==p.driver_revision||d.party_revision!==p.party_revision||v.revision!==p.vehicle_revision||dest.revision!==p.destination_revision)throw Error('Actualiza los catálogos del despacho.');
  if(p.scheduled_date<c.today||Date.parse(p.scheduled_date+'T00:00:00Z')>Date.parse(c.today+'T00:00:00Z')+90*86400000||d.license_expires_on<p.scheduled_date)throw Error('Fecha o vigencia del conductor no válida.');
  if(p.mode==='new'&&!c.can_trade)throw Error('La cuenta solo puede utilizar pedidos existentes.');
- const totals=new Map(),sales=new Map();let kg=0;
+ const totals=new Map(),sales=new Map(),assignments=new Set();let kg=0;
  for(const x of p.items){
   const l=c.lots.find(l=>l.id===x.lot_id),q=milli(x.quantity),w=milli(x.weight_kg);
   if(!l||l.branch_id!==p.branch_id||l.review_due_on&&l.review_due_on<p.scheduled_date)throw Error('Lote no disponible para la fecha y sucursal.');
@@ -74,6 +74,7 @@ export function validateDispatchAgainstContext(raw,c){
   if(p.mode==='existing'){
    const s=c.sales.find(s=>s.id===x.sale_line_id);
    if(!s||s.customer_id!==dest.customer_id||s.product_id!==l.product_id||s.presentation_id!==l.presentation_id)throw Error('Pedido incompatible con el destino o lote.');
+   const key=JSON.stringify([s.id,l.id]);if(assignments.has(key))throw Error('La misma partida y lote se repiten. Consolida las cargas antes de guardar.');assignments.add(key);
    const total=(sales.get(s.id)??0)+q;sales.set(s.id,total);
    if(total>milli(s.available_qty))throw Error('La cantidad supera el saldo del pedido.');
   }

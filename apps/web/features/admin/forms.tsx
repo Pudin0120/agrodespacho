@@ -2,30 +2,21 @@
 import {useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {useRouter} from 'next/navigation'
 import {adminOperation,acceptInvitation} from './actions'
+import {MutationForm} from '../../lib/mutation-form'
 const read=(f:FormData,k:string)=>String(f.get(k)??'').trim()
-import {roles} from './roles'
+import {roles,roleLabel} from './roles'
+import {modulesForRole} from '../navigation/modules.mjs'
 type Payload=Record<string,unknown>
-function AdminForm({org,action,label,build,children,disabled=false}:{org:string;action:string;label:string;build:(f:FormData)=>Payload;children:ReactNode;disabled?:boolean}){
- const router=useRouter(),pending=useRef<{req:string;p:Payload}|null>(null),inFlight=useRef(false)
- const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[notice,setNotice]=useState('')
- async function send(){
-  if(inFlight.current||!pending.current)return
-  inFlight.current=true;setBusy(true);setNotice('')
-  try{const r=await adminOperation(org,pending.current.req,action,pending.current.p)
-   if(r.ok){pending.current=null;setUncertain(false);setNotice('Operación confirmada.');router.refresh()}
-   else{setUncertain(r.retryable);if(!r.retryable)pending.current=null;setNotice(r.message)}
-  }catch{setUncertain(true);setNotice('No se confirmó el resultado. Reintenta.')}
-  finally{inFlight.current=false;setBusy(false)}
- }
- return <form onSubmit={e=>{e.preventDefault();if(disabled||uncertain||inFlight.current)return;pending.current={req:crypto.randomUUID(),p:build(new FormData(e.currentTarget))};void send()}} className="operation-form"><fieldset disabled={busy||uncertain||disabled}>{children}<button>{busy?'Procesando…':label}</button></fieldset>{uncertain&&<button type="button" disabled={busy} onClick={()=>void send()}>Reintentar misma solicitud</button>}{notice&&<p role="status">{notice}</p>}</form>
+function AdminForm({org,action,label,build,children,disabled=false,submitDisabled=false,onConfirmed}:{org:string;action:string;label:string;build:(f:FormData)=>Payload;children:ReactNode;disabled?:boolean;submitDisabled?:boolean;onConfirmed?:(id:string)=>void}){
+ return <MutationForm org={org} action={action} label={label} build={build} disabled={disabled} submitDisabled={submitDisabled} onConfirmed={onConfirmed} execute={adminOperation}>{children}</MutationForm>
 }
-export function InviteForm({org,owner}:{org:string;owner:boolean}){
+export function InviteForm({org,owner,capacity=25}:{org:string;owner:boolean;capacity?:number}){
  const router=useRouter(),pending=useRef<{req:string;p:Payload;token:string}|null>(null),inFlight=useRef(false)
  const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[notice,setNotice]=useState(''),[token,setToken]=useState('')
  const hex=(bytes:Uint8Array)=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
  async function submit(e?:FormEvent<HTMLFormElement>){
   e?.preventDefault();if(inFlight.current)return
-  if(token)return
+  if(token||!pending.current&&capacity<=0)return
   const data=e?new FormData(e.currentTarget):null
   inFlight.current=true;setBusy(true);setNotice('')
   try{
@@ -37,11 +28,15 @@ export function InviteForm({org,owner}:{org:string;owner:boolean}){
   }catch{setNotice('No se confirmó la operación. Reintenta sin cerrar esta pantalla.');setUncertain(Boolean(pending.current))}
   finally{inFlight.current=false;setBusy(false)}
  }
- return <div><form onSubmit={submit} className="operation-form"><fieldset disabled={busy||uncertain||Boolean(token)}><div className="op-grid"><label>Correo de la cuenta invitada<input name="email" type="email" required maxLength={254}/></label><label>Rol<select name="role" required defaultValue="logistics">{roles.filter(([r])=>r!=='owner'&&(owner||r!=='admin')).map(([r,l])=><option key={r} value={r}>{l}</option>)}</select></label></div><button>Generar invitación</button></fieldset></form>{uncertain&&<button type="button" disabled={busy} onClick={()=>void submit()}>Reintentar misma solicitud</button>}{notice&&<p role="status">{notice}</p>}{token&&<div className="panel"><p>Vigencia de 48 horas. El destinatario debe iniciar sesión con el correo confirmado y abrir /join. No se envía un correo automático. El código no podrá volver a consultarse desde el historial.</p><label>Código privado<input readOnly value={token} onFocus={e=>e.currentTarget.select()}/></label><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(token);setNotice('Código copiado.')}catch{setNotice('Selecciona y copia el código manualmente.')}}}>Copiar código</button> <button type="button" className="secondary" onClick={()=>{setToken('');setNotice('')}}>Cerrar código</button></div>}</div>
+ return <div><form onSubmit={submit} className="operation-form"><fieldset disabled={busy||uncertain||Boolean(token)||capacity<=0}><div className="op-grid"><label>Correo de la cuenta invitada<input name="email" type="email" required maxLength={254}/></label><label>Rol<select name="role" required defaultValue="logistics">{roles.filter(([r])=>r!=='owner'&&(owner||r!=='admin')).map(([r,l])=><option key={r} value={r}>{l}</option>)}</select></label></div><label className="confirm"><input type="checkbox" required/>Confirmo el correo y el rol asignado. Compartiré el código por un canal privado.</label><button>Generar invitación</button></fieldset></form>{capacity<=0&&<p role="status">No hay cupos de invitaciones vigentes disponibles. Revisa las invitaciones pendientes.</p>}{uncertain&&<button type="button" disabled={busy} onClick={()=>void submit()}>Reintentar misma solicitud</button>}{notice&&<p role="status">{notice}</p>}{token&&<div className="panel"><p>Vigencia de 48 horas. El destinatario debe iniciar sesión con el correo confirmado y abrir /join. No se envía un correo automático. El código no podrá volver a consultarse desde el historial.</p><label>Código privado<input readOnly value={token} onFocus={e=>e.currentTarget.select()}/></label><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(token);setNotice('Código copiado.')}catch{setNotice('Selecciona y copia el código manualmente.')}}}>Copiar código</button> <button type="button" className="secondary" onClick={()=>{setToken('');setNotice('')}}>Cerrar código</button></div>}</div>
 }
 export type Member={user_id:string;email:string|null;role:string;active:boolean}
-export function MemberForm({org,member,owner}:{org:string;member:Member;owner:boolean}){
- return <AdminForm org={org} action="member.change" label="Guardar vinculación" build={f=>({user_id:member.user_id,role:read(f,'role'),active:read(f,'active')==='yes'})}><div className="op-grid"><label>Rol<select name="role" defaultValue={member.role}>{roles.filter(([r])=>owner||!['owner','admin'].includes(r)).map(([r,l])=><option key={r} value={r}>{l}</option>)}</select></label><label>Estado<select name="active" defaultValue={member.active?'yes':'no'}><option value="yes">Activo</option><option value="no">Suspendido</option></select></label></div><label className="confirm"><input type="checkbox" required/>Confirmo el cambio de permisos. La suspensión afecta esta empresa, no elimina la cuenta de autenticación.</label></AdminForm>
+export function MemberForm({org,member,owner,lastOwner=false,capacity=25}:{org:string;member:Member;owner:boolean;lastOwner?:boolean;capacity?:number}){
+ const [role,setRole]=useState(member.role),[active,setActive]=useState(member.active?'yes':'no'),[confirmed,setConfirmed]=useState(false)
+ const changed=role!==member.role||(active==='yes')!==member.active,blocked=lastOwner&&(role!=='owner'||active!=='yes')||!member.active&&active==='yes'&&capacity<=0
+ const before=new Map(modulesForRole(member.role).flatMap(g=>g.entries).map(e=>[e.path,e.label])),after=new Map(modulesForRole(role).flatMap(g=>g.entries).map(e=>[e.path,e.label]))
+ const added=[...after].filter(([path])=>!before.has(path)),removed=[...before].filter(([path])=>!after.has(path))
+ return <AdminForm org={org} action="member.change" label="Guardar vinculación" disabled={confirmed} submitDisabled={!changed||blocked} onConfirmed={()=>setConfirmed(true)} build={f=>({user_id:member.user_id,role:read(f,'role'),active:read(f,'active')==='yes'})}><div className="op-grid"><label>Rol<select name="role" value={role} onChange={e=>setRole(e.target.value)}>{roles.filter(([r])=>owner||!['owner','admin'].includes(r)).map(([r,l])=><option key={r} value={r}>{l}</option>)}</select></label><label>Estado<select name="active" value={active} onChange={e=>setActive(e.target.value)}><option value="yes">Activo</option><option value="no">Suspendido</option></select></label></div><p role="status">{roleLabel(member.role)} → {roleLabel(role)} · {member.active?'Activo':'Suspendido'} → {active==='yes'?'Activo':'Suspendido'}</p>{blocked&&<p role="alert">{lastOwner?'Debe conservarse al menos un propietario activo.':'No hay cupos de miembros activos disponibles.'}</p>}{changed&&<details><summary>Cambios orientativos del directorio ({added.length} incorporados, {removed.length} retirados)</summary>{added.map(([p,l])=><p key={p}>+ {l}</p>)}{removed.map(([p,l])=><p key={p}>− {l}</p>)}{active==='no'&&<p>La suspensión impide el acceso a esta empresa.</p>}</details>}<label className="confirm"><input type="checkbox" required/>Confirmo el cambio de permisos. La suspensión afecta esta empresa, no elimina la cuenta de autenticación. El servidor valida la autorización y los límites definitivos.</label></AdminForm>
 }
 export type Branch={id:string;name:string;municipality:string|null;address:string|null;active:boolean}
 export function BranchForm({org,branch}:{org:string;branch?:Branch}){

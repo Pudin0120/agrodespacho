@@ -111,3 +111,13 @@ footer{font-size:.82rem;color:var(--muted)}
 .field-records article>.record-badge{margin-bottom:10px}
 .field-file-info{padding:12px;background:var(--accent-soft);border-radius:10px}
 @media(min-width:760px){#photoCapture form{grid-template-columns:repeat(2,minmax(0,1fr))}#photoCapture form>:is(p,button,label:has(input[type=checkbox])){grid-column:1/-1}}
+
+.field-list-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.field-list-filter>label{flex:1 1 160px}
+.field-list-filter>p{flex:1 0 100%;font-size:.84rem;margin:0}
+.field-list-filter>button{flex:0 1 auto}
+.field-list-filter input,.field-list-filter select{min-height:48px}
+@media(max-width:600px){.field-list-filter>button{width:100%}.field-list-filter>label{flex-basis:100%}}
+
+#syncCenter .field-records article{margin-block:8px;overflow-wrap:anywhere}#syncCenter .field-records h3{font-size:1rem}button[data-requires-network=true]:disabled{opacity:.6;cursor:not-allowed}body[data-busy=true] #workspace{cursor:progress}
+#field-commercial-editor{scroll-margin-top:18px}#syncCenter details .field-records{max-height:32rem;overflow:auto;overscroll-behavior:contain}#syncCenter details .field-records article{padding:12px}#syncCenter details .field-records article p{margin:4px 0}.field-nav a[aria-current=location]{background:#305642;box-shadow:inset 0 -2px var(--lime)}
