@@ -64,17 +64,32 @@ function aggregate(rows){
 }
 export function analyzeTariffAlternatives(source,input){
  const policy=validateTariffPolicy(source,input),blockers=coverage(source)
- const report={schema_version:1,source:'historical_logistics_tariff_counterfactual',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,coverage:source.coverage,policy,blockers,policies:{basis:'fixed_historical_weight_and_nonlogistics_economics; no_volume_response_or_route_change',scope:'all_active_currency_rows_reviewed_positive_weight_known_cost_and_contribution; signed_cost_adjustments_block_repricing',tariff:'uniform_or_group_specific_rate_per_shipped_kg_or_relative_change_to_approved_cost; retain_explicitly_supported',arithmetic:'eight_decimal_fixed_point; proposed_group_cost_rounded_to_eight_places_then_summed; exact_contribution_bridge',threshold:'minimum_total_contribution_and_optional_maximum_cost_and_group_contribution_deterioration; exact_comparisons',interpretation:'counterfactual_known_operating_contribution_not_net_profit_quote_or_contract; no_cost_savings_guarantee',official_ledger_writes:0}}
- if(blockers.length)return {...report,status:'blocked',baseline:null,maximum_uniform_rate:null,cases:[],frontier:[]}
+ const report={schema_version:1,source:'historical_logistics_tariff_counterfactual',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,coverage:source.coverage,policy,blockers,policies:{basis:'fixed_historical_weight_and_nonlogistics_economics; no_volume_response_or_route_change',scope:'all_active_currency_rows_reviewed_positive_weight_known_cost_and_contribution; signed_cost_adjustments_block_repricing',tariff:'uniform_or_group_specific_rate_per_shipped_kg_or_relative_change_to_approved_cost; retain_explicitly_supported',arithmetic:'eight_decimal_fixed_point; proposed_group_cost_rounded_to_eight_places_then_summed; exact_contribution_bridge',threshold:'minimum_total_contribution_and_optional_maximum_cost_and_group_contribution_deterioration; exact_comparisons',uniform_ceiling:'largest_admissible_nonnegative_uniform_rate_on_eight_decimal_lattice_up_to_1000000000; monotone_rounded_group_costs; all_declared_constraints',interpretation:'counterfactual_known_operating_contribution_not_net_profit_quote_or_contract; no_cost_savings_guarantee',official_ledger_writes:0}}
+ if(blockers.length)return {...report,status:'blocked',baseline:null,maximum_uniform_rate:null,uniform_at_rate_cap:false,cases:[],frontier:[]}
  const base=source.groups.map(baseline),total=aggregate(base),s=source.summary
  check(total.items===s.items&&total.weight===exact(s.reviewed_weight_kg)&&total.weight===exact(s.contribution_weight_kg)&&total.cost===exact(s.reviewed_cost)&&total.contribution===exact(s.known_contribution),'TARIFF_BASE_RECONCILIATION_FAILED')
  const min=exact(policy.minimum_contribution),max=policy.maximum_total_cost===null?null:exact(policy.maximum_total_cost),groupMax=policy.maximum_group_deterioration===null?null:exact(policy.maximum_group_deterioration)
  const available=total.contribution+total.cost-min
- // Floor the continuous ceiling; per-group rounding can still exceed it.
- // Reduce the budget by half a minor 1e-8 unit per group, rounded upward.
  const budget=max===null?available:available<max?available:max
- const safeBudget=budget-BigInt(Math.ceil(base.length/2))
- const uniform=safeBudget<0n?null:fmt(safeBudget*S/total.weight)
+ // For a uniform rate, every group cost and the total are monotone.
+ // Search the exact eight-decimal rate lattice including group rounding.
+ const ceiling=1000000000n*S
+ const admissible=rate=>{
+  let amount=0n
+  for(const b of base){
+   const cost=round(b.weight*rate,S)
+   if(groupMax!==null&&cost-b.cost>groupMax)return false
+   amount+=cost
+   if(amount>budget)return false
+  }
+  return amount<=budget
+ }
+ let uniform=null,uniform_at_rate_cap=false
+ if(budget>=0n&&admissible(0n)){
+  let lo=0n,hi=ceiling
+  while(lo<hi){const mid=(lo+hi+1n)/2n;if(admissible(mid))lo=mid;else hi=mid-1n}
+  uniform=fmt(lo);uniform_at_rate_cap=lo===ceiling
+ }
  const evaluate=(a,i)=>{
   const map=new Map(a.overrides.map(o=>[o.group_key,o.rule]))
   let proposed=0n,contribution=0n,worst=0n
@@ -93,5 +108,5 @@ export function analyzeTariffAlternatives(source,input){
  }
  const cases=policy.alternatives.map(evaluate),feasible=cases.filter(c=>c.feasible)
  const dominates=(a,b)=>exact(a.proposed_cost)<=exact(b.proposed_cost)&&exact(a.maximum_group_deterioration)<=exact(b.maximum_group_deterioration)&&(exact(a.proposed_cost)<exact(b.proposed_cost)||exact(a.maximum_group_deterioration)<exact(b.maximum_group_deterioration))
- return {...report,status:'calculated',baseline:{items:total.items,weight_kg:fmt(total.weight),cost:fmt(total.cost),contribution:fmt(total.contribution),cost_per_kg:ratio(total.cost,total.weight),contribution_per_kg:ratio(total.contribution,total.weight)},maximum_uniform_rate:uniform,cases,frontier:feasible.filter(a=>!feasible.some(b=>b.key!==a.key&&dominates(b,a))).map(c=>c.key)}
+ return {...report,status:'calculated',baseline:{items:total.items,weight_kg:fmt(total.weight),cost:fmt(total.cost),contribution:fmt(total.contribution),cost_per_kg:ratio(total.cost,total.weight),contribution_per_kg:ratio(total.contribution,total.weight)},maximum_uniform_rate:uniform,uniform_at_rate_cap,cases,frontier:feasible.filter(a=>!feasible.some(b=>b.key!==a.key&&dominates(b,a))).map(c=>c.key)}
 }
