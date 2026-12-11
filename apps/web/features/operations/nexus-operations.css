@@ -93,3 +93,5 @@ details[open]>.nx-op-summary .nx-op-chevron{transform:rotate(180deg)}
 .nx-commercial-trace,.nx-order-receipts{display:grid;gap:10px;min-width:0;margin-block:16px;padding-block-start:12px;border-top:1px solid var(--line)}.nx-commercial-trace h3,.nx-order-receipts h3,.nx-commercial-trace p{margin:0}.nx-commercial-trace nav.op-buttons{max-height:220px;overflow:auto;align-content:start}.nx-commercial-trace[id]{scroll-margin-top:20px}
 
 #lot-movements,#warehouse-lot{scroll-margin-top:20px}.nx-commercial-trace code{overflow-wrap:anywhere;white-space:normal}
+
+#transformation-history{scroll-margin-top:20px}.nx-genealogy-flow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center}.nx-genealogy-flow>div{display:grid;gap:8px;min-width:0}.nx-genealogy-flow article{display:grid;gap:4px;padding:10px;border:1px solid var(--line);border-radius:var(--nx-radius-card);overflow-wrap:anywhere}.nx-genealogy-flow h4{margin:0}.nx-genealogy-flow small{color:var(--muted)}@media(max-width:600px){.nx-genealogy-flow{grid-template-columns:1fr}.nx-genealogy-flow>span{text-align:center;transform:rotate(90deg)}}

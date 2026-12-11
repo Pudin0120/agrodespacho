@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {capacityView,tripStages,planningDays,weighingView,deliveryBalance,physicalDifference,allocationReview,freeBalance,countQuantityValid,countSnapshotState} from '../features/operations/logistics-model.mjs'
+import {capacityView,tripStages,planningDays,weighingView,deliveryBalance,physicalDifference,allocationReview,freeBalance,countQuantityValid,countSnapshotState,transformationTotals,splitPreview} from '../features/operations/logistics-model.mjs'
 test('capacity gauge never hides overload or represents unknown as zero',()=>{
  assert.equal(capacityView(null,100),null)
  assert.equal(capacityView(10,0),null)
@@ -99,4 +99,12 @@ test('warehouse count validation respects presentation and stale snapshots',()=>
  assert.equal(countSnapshotState(snapshot,{...current,branch_id:'b'},3),'changed')
  assert.equal(countSnapshotState({...snapshot,movement_count:null},current,3),'unknown')
  assert.equal(countSnapshotState(snapshot,current,null),'unknown')
+})
+
+test('transformation quantities remain exact and bounded',()=>{
+ assert.deepEqual(splitPreview('0.3','0.3','0.1','0.1','kg'),{quantity:100,weight:100,remainingQty:200,remainingKg:200})
+ assert.equal(splitPreview('2','2','2','1','bag'),null)
+ assert.deepEqual(transformationTotals([{quantity:'0.1',weight_kg:'0.1'},{quantity:'0.2',weight_kg:'0.2'}],'kg'),{quantity:300,weight:300,withinLimit:true})
+ assert.equal(transformationTotals([{quantity:'999999999',weight_kg:'999999999'},{quantity:'1',weight_kg:'1'}],'kg').withinLimit,false)
+ assert.equal(transformationTotals([{quantity:'1.1',weight_kg:'2'}],'bag'),null)
 })

@@ -97,3 +97,20 @@ export function countSnapshotState(snapshot,current,movementCount){
  if(!Number.isSafeInteger(before)||before<0||quantities.some(v=>v===null)||!snapshot.branch_id||!current.branch_id)return 'unknown'
  return before===movementCount&&snapshot.branch_id===current.branch_id&&quantities[0]===quantities[2]&&quantities[1]===quantities[3]?'current':'changed'
 }
+
+/** Exact physical quantities; no valuation or movement mutation. */
+export function transformationTotals(rows,unit){
+ let quantity=0,weight=0
+ for(const row of rows){
+  const q=quantityMilli(row.quantity),w=quantityMilli(row.weight_kg)
+  if(q===null||w===null||q<=0||w<=0||!countQuantityValid(row.quantity,row.weight_kg,unit))return null
+  quantity+=q;weight+=w
+  if(!Number.isSafeInteger(quantity)||!Number.isSafeInteger(weight))return null
+ }
+ return rows.length?{quantity,weight,withinLimit:quantity<1e12&&weight<1e12}:null
+}
+export function splitPreview(sourceQty,sourceKg,qty,kg,unit){
+ const beforeQty=quantityMilli(sourceQty),beforeKg=quantityMilli(sourceKg),q=quantityMilli(qty),w=quantityMilli(kg)
+ if(beforeQty===null||beforeKg===null||q===null||w===null||q<=0||w<=0||q>=beforeQty||w>=beforeKg||!countQuantityValid(qty,kg,unit))return null
+ return {quantity:q,weight:w,remainingQty:beforeQty-q,remainingKg:beforeKg-w}
+}

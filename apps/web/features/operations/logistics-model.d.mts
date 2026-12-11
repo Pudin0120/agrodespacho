@@ -14,3 +14,6 @@ export function allocationReview(rows:readonly AllocationRow[],lots:readonly {id
 
 export function countQuantityValid(quantity:unknown,weight:unknown,unit:string):boolean
 export function countSnapshotState(snapshot:{movement_count:unknown;branch_id:string;expected_qty:unknown;expected_kg:unknown}|null,current:{branch_id:string;on_hand_qty:unknown;on_hand_kg:unknown}|null,movementCount:unknown):'unknown'|'current'|'changed'
+
+export function transformationTotals(rows:readonly {quantity:unknown;weight_kg:unknown}[],unit:string):{quantity:number;weight:number;withinLimit:boolean}|null
+export function splitPreview(sourceQty:unknown,sourceKg:unknown,qty:unknown,kg:unknown,unit:string):{quantity:number;weight:number;remainingQty:number;remainingKg:number}|null
