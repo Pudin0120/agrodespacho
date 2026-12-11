@@ -9,3 +9,8 @@ export type CommercialStressResult={schema_version:1;source:'historical_commerci
 export const commercialStressFields:Readonly<Record<CommercialStressField,string>>
 export function validateCommercialStress(input:unknown):CommercialStressPolicy
 export function analyzeCommercialStress(source:LogisticsEfficiency,input:CommercialStressPolicy):CommercialStressResult
+
+export type CommercialPriceGridPolicy=Omit<CommercialStressPolicy,'alternatives'>&{assumptions:Omit<CommercialStressAlternative,'label'|'volume_bps'|'sales_price_bps'>;volume_points:number[];minimum_price_bps:number;maximum_price_bps:number}
+export type CommercialPriceGrid={schema_version:1;source:'bounded_commercial_price_threshold_grid';organization_id:string;currency_code:string;as_of:string;scope:EfficiencyScope;coverage:LogisticsEfficiency['coverage'];policy:CommercialPriceGridPolicy;blockers:string[];policies:Record<string,string|number>;status:'blocked'|'calculated';baseline:CommercialStressTotals|null;rows:{volume_bps:number;price_sensitive:boolean;logistics_cost:string;weight_kg:string;contribution_at_lower_bound:string;contribution_at_upper_bound:string;status:'feasible'|'logistics_limit'|'target_unreachable';minimum_feasible_price_bps:number|null;totals:CommercialStressTotals|null;previous_price_contribution:string|null}[]}
+export function validateCommercialPriceGrid(input:unknown):CommercialPriceGridPolicy
+export function analyzeCommercialPriceGrid(source:LogisticsEfficiency,input:CommercialPriceGridPolicy):CommercialPriceGrid
