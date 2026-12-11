@@ -1,5 +1,6 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
+import {DispatchPlanTemplate} from './dispatch-plan-template'
 import {MarketReferenceInput} from './market-reference-input'
 import type {MarketReference} from './market-reference-plan.mjs'
 import {NexusButton} from '../design/primitives'
@@ -81,6 +82,7 @@ export function OperatingPlanBuilder({org,period,version,openingMonth,months,can
  return <section className="panel" aria-label="Generador de hipótesis operativas">
  <h3>Generar movimientos desde cantidades, precios y vencimientos</h3><p>Define las hipótesis comerciales antes de construir el diario prospectivo. Los impuestos son tasas introducidas por ti. Las compras y ventas se valoran con costos unitarios explícitos, no con un inventario FIFO simulado.</p>
  {marketReference&&<MarketReferenceInput reference={marketReference} currency={currency??''} opening={openingMonth} end={end} disabled={busy||drafts.length>=240} onAdd={draft=>{if(drafts.length>=240)return;if(!namespace)setNamespace(crypto.randomUUID());setDrafts(old=>[...old,draft]);setSelected(draft.id);setNotice(null)}}/>}
+ <DispatchPlanTemplate opening={openingMonth} end={end} currency={currency??'COP'} disabled={busy} remaining={240-drafts.length} onAdd={rows=>{if(drafts.length+rows.length>240)return;if(!namespace)setNamespace(crypto.randomUUID());setDrafts(old=>[...old,...rows]);setSelected(rows[0]?.id??null);setNotice(null)}}/>
  <div className="op-grid"><label>Tipo de hipótesis<select value={kind} onChange={e=>setKind(e.target.value as DriverKind)}>{Object.entries(driverCatalog).map(([k,v])=><option value={k} key={k}>{v.label}</option>)}</select></label><NexusButton type="button" variant="secondary" disabled={busy||drafts.length>=240} onClick={add}>Agregar hipótesis</NexusButton></div>
  {drafts.length>0&&<label>Hipótesis ({drafts.length}/240)<select value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Seleccionar para editar</option>{drafts.map(d=><option key={d.id} value={d.id}>{d.date} · {driverCatalog[d.kind].label} · {d.label||'Sin nombre'}</option>)}</select></label>}
  {current&&<div className="op-grid"><label>Concepto<input maxLength={100} value={current.label} onChange={e=>update({label:e.target.value})}/></label><label>Fecha prevista<input type="date" value={current.date} onChange={e=>update({date:e.target.value})}/></label>
