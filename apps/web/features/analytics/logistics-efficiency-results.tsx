@@ -1,4 +1,5 @@
 'use client'
+import {LogisticsTariffWorkspace} from './logistics-tariff-workspace'
 import {LogisticsGroupMovementPanel} from './logistics-group-movement-panel'
 import {LogisticsMonthlyPanel} from './logistics-monthly-panel'
 import {LogisticsPagedTable} from './logistics-paged-table'
@@ -32,6 +33,7 @@ export function LogisticsEfficiencyResults({r,comparison,names,presentationNames
  {comparison&&<LogisticsGroupMovementPanel r={comparison} names={names}/>}
  {s&&<LogisticsMonthlyPanel r={r} names={names}/>}
  {s&&<LogisticsTargetPanel key={r.scope.from+':'+r.scope.to+':'+r.scope.dimension} r={r} names={names}/>}
+ {s&&<LogisticsTariffWorkspace key={JSON.stringify([r.organization_id,r.scope,r.as_of,s])} r={r} names={names}/>}
  <section className="panel"><button type="button" onClick={save}>Exportar datos y cálculos visibles JSON</button><p>La exportación no modifica despachos, liquidaciones ni asientos contables.</p></section>
  </>
 }
