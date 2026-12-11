@@ -90,3 +90,78 @@ export function analyzeCollectionActions(source,input){
  check(exact(summary.gap_reduction)>=0n,'COLLECTION_ACTION_RESERVE_REGRESSION')
  return {...report,status:'calculated',baseline:{key:base.key,label:base.label,received:base.received,minimum_cash:base.minimum_cash,closing_cash:base.closing_cash,maximum_reserve_gap:base.maximum_reserve_gap,first_reserve_breach:critical},summary,actions,daily,priorities}
 }
+
+const strategyOrders=['largest_balance','longest_duration','earliest_original']
+export function validateCollectionStrategyPolicy(source,p){
+ check(own(p,['stress_policy','case_key','target_date','maximum_amount','maximum_remaining_gap','maximum_parties','party_ids','orders']),'INVALID_COLLECTION_STRATEGY')
+ const base=validateCollectionActionPolicy(source,{stress_policy:p.stress_policy,case_key:p.case_key,actions:[]})
+ check(date(p.target_date)&&p.target_date>=source.as_of&&p.target_date<source.end_exclusive&&Number.isSafeInteger(p.maximum_parties)&&p.maximum_parties>=1&&p.maximum_parties<=24,'INVALID_COLLECTION_STRATEGY_SCOPE')
+ const cap=exact(p.maximum_amount),gap=exact(p.maximum_remaining_gap)
+ check(cap>=0n&&gap>=0n,'INVALID_COLLECTION_STRATEGY_LIMIT')
+ const known=new Set(source.parties.filter(x=>x.direction==='in').map(x=>x.party_id))
+ check(Array.isArray(p.party_ids)&&p.party_ids.length<=24&&new Set(p.party_ids).size===p.party_ids.length&&p.party_ids.every(id=>typeof id==='string'&&known.has(id)),'INVALID_COLLECTION_STRATEGY_PARTIES')
+ check(Array.isArray(p.orders)&&p.orders.length>=1&&p.orders.length<=strategyOrders.length&&new Set(p.orders).size===p.orders.length&&p.orders.every(x=>strategyOrders.includes(x)),'INVALID_COLLECTION_STRATEGY_ORDERS')
+ return {stress_policy:base.stress_policy,case_key:base.case_key,target_date:p.target_date,maximum_amount:fmt(cap),maximum_remaining_gap:fmt(gap),maximum_parties:p.maximum_parties,party_ids:[...p.party_ids],orders:[...p.orders]}
+}
+export function analyzeCollectionStrategies(source,input){
+ check(source?.source==='current_financial_position_exposure'&&Array.isArray(source.positions)&&source.positions.length<=12000,'INVALID_COLLECTION_STRATEGY_SOURCE')
+ const policy=validateCollectionStrategyPolicy(source,input),stress=analyzeCollectionStress(source,policy.stress_policy)
+ const report={schema_version:1,source:'bounded_collection_strategy_comparison',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,policy,blockers:stress.blockers,policies:{basis:'same_selected_current_position_collection_stress_case',universe:'explicit_party_subset_or_all_incoming_parties; each_order_limited_to_first_maximum_parties',action:'one_common_target_date; only_modeled_realized_dated_incoming_components_strictly_after_target_date; earliest_components_first_within_party',search:'minimum_minor_unit_amount_within_each_fixed_party_prefix_order_that_meets_maximum_remaining_gap; if_unreachable_use_smallest_amount_attaining_best_gap_within_cap',orders:'largest_eligible_balance; longest_amount_weighted_days_of_advance; earliest_original_receipt_date; deterministic_uuid_ties',limits:'amount_cap_and_party_count; no_global_optimum_or_probability_of_collection; initial_pre_flow_shortfall_cannot_be_changed',official_ledger_writes:0}}
+ if(stress.status!=='calculated')return {...report,status:'blocked',baseline:null,candidates:[],frontier:[],eligible_parties:0}
+ const base=stress.cases.find(c=>c.key===policy.case_key)
+ check(base,'COLLECTION_STRATEGY_CASE_MISSING')
+ const scenario=policy.case_key==='reference'?{buckets:Object.fromEntries(Object.keys(policy.stress_policy.alternatives[0].buckets).map(k=>[k,{realization_bps:10000,delay_days:0}]))}:policy.stress_policy.alternatives[Number(policy.case_key.split('_')[1])-1]
+ const opening=exact(policy.stress_policy.opening_cash),reserve=exact(policy.stress_policy.reserve),maxAmount=exact(policy.maximum_amount),target=exact(policy.maximum_remaining_gap)
+ const allowed=new Set(policy.party_ids),parties=new Map(),calendar=base.daily.map(d=>d.date),dateIndex=new Map(calendar.map((d,i)=>[d,i])),targetIndex=dateIndex.get(policy.target_date)
+ check(Number.isSafeInteger(targetIndex),'COLLECTION_STRATEGY_TARGET_MISMATCH')
+ for(const p of prepare(source,scenario)){
+  if(p.effective<=policy.target_date||allowed.size&&!allowed.has(p.party_id))continue
+  if(!parties.has(p.party_id))parties.set(p.party_id,{party_id:p.party_id,parts:[],amount:0n,duration:0n})
+  const row=parties.get(p.party_id),until=dateIndex.get(p.effective)??calendar.length
+  check(until>targetIndex,'COLLECTION_STRATEGY_DATE_MISMATCH')
+  row.parts.push({...p,until});row.amount+=p.realized;row.duration+=p.realized*BigInt(until-targetIndex)
+ }
+ for(const row of parties.values())row.parts.sort((a,b)=>a.effective.localeCompare(b.effective)||a.key.localeCompare(b.key))
+ const order=(a,b,method)=>{
+  if(method==='largest_balance'&&a.amount!==b.amount)return a.amount>b.amount?-1:1
+  if(method==='longest_duration'){const x=a.duration*b.amount,y=b.duration*a.amount;if(x!==y)return x>y?-1:1}
+  if(method==='earliest_original'&&a.parts[0].effective!==b.parts[0].effective)return a.parts[0].effective.localeCompare(b.parts[0].effective)
+  return a.party_id.localeCompare(b.party_id)
+ }
+ const baselineBalances=base.daily.map(d=>exact(d.balance)),initialGap=max(0n,reserve-opening)
+ const candidates=policy.orders.map(method=>{
+  const ranked=[...parties.values()].sort((a,b)=>order(a,b,method)).slice(0,policy.maximum_parties)
+  const capacity=ranked.reduce((n,r)=>n+r.amount,0n),upper=min(capacity,maxAmount)
+  // Every additional cent in a prefix adds a nonnegative balance increment
+  // on a consecutive date interval. The maximum reserve gap is monotone.
+  function evaluate(amount,returnActions=false){
+   let remaining=amount
+   const delta=Array(calendar.length+1).fill(0n),actions=[]
+   for(const row of ranked){
+    if(!remaining)break
+    const take=min(remaining,row.amount);let left=take
+    for(const p of row.parts){
+     if(!left)break
+     const v=min(left,p.realized);delta[targetIndex]+=v;delta[p.until]-=v;left-=v
+    }
+    check(left===0n,'COLLECTION_STRATEGY_ALLOCATION_MISMATCH')
+    if(returnActions&&take>0n)actions.push({party_id:row.party_id,collection_date:policy.target_date,amount:fmt(take)})
+    remaining-=take
+   }
+   check(remaining===0n,'COLLECTION_STRATEGY_CAP_MISMATCH')
+   let change=0n,gap=initialGap
+   for(let i=0;i<calendar.length;i++){change+=delta[i];check(change>=0n,'COLLECTION_STRATEGY_NEGATIVE_IMPROVEMENT');gap=max(gap,max(0n,reserve-baselineBalances[i]-change))}
+   return {gap,actions}
+  }
+  const best=evaluate(upper).gap,goal=max(target,best)
+  let lo=0n,hi=upper
+  while(lo<hi){const mid=(lo+hi)/2n;if(evaluate(mid).gap<=goal)hi=mid;else lo=mid+1n}
+  const answer=evaluate(lo,true)
+  check(answer.gap<=goal&&(lo===0n||evaluate(lo-1n).gap>goal),'COLLECTION_STRATEGY_THRESHOLD_MISMATCH')
+  const verification=analyzeCollectionActions(source,{stress_policy:policy.stress_policy,case_key:policy.case_key,actions:answer.actions})
+  check(verification.status==='calculated'&&verification.summary&&exact(verification.summary.accelerated)===lo&&exact(verification.summary.maximum_reserve_gap)===answer.gap&&verification.actions.every(a=>exact(a.unfulfilled)===0n),'COLLECTION_STRATEGY_REPLAY_MISMATCH')
+  return {method,eligible_parties:ranked.length,eligible_amount:fmt(capacity),effective_cap:fmt(upper),target_met:answer.gap<=target,amount:fmt(lo),remaining_gap:fmt(answer.gap),best_gap_within_cap:fmt(best),gap_reduction:verification.summary.gap_reduction,minimum_cash:verification.summary.minimum_cash,closing_cash:verification.summary.closing_cash,party_count:answer.actions.length,actions:answer.actions,allocation:verification.actions,daily:verification.daily}
+ })
+ const dominates=(a,b)=>exact(a.amount)<=exact(b.amount)&&exact(a.remaining_gap)<=exact(b.remaining_gap)&&a.party_count<=b.party_count&&(exact(a.amount)<exact(b.amount)||exact(a.remaining_gap)<exact(b.remaining_gap)||a.party_count<b.party_count)
+ return {...report,status:'calculated',baseline:{key:base.key,label:base.label,maximum_reserve_gap:base.maximum_reserve_gap,initial_reserve_gap:fmt(initialGap),minimum_cash:base.minimum_cash,closing_cash:base.closing_cash},eligible_parties:parties.size,candidates,frontier:candidates.filter(a=>!candidates.some(b=>b!==a&&dominates(b,a))).map(c=>c.method)}
+}
