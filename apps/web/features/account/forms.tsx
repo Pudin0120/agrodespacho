@@ -11,16 +11,20 @@ async function submitAccount(p:Record<string,string>):Promise<Result>{
 const read=(f:FormData,k:string)=>String(f.get(k)??'')
 function validate(p:string,repeat:string){if(p!==repeat)return 'Las contraseñas no coinciden.';if(Array.from(p).length<12||new TextEncoder().encode(p).length>72||p.includes('\u0000'))return 'Utiliza al menos 12 caracteres y hasta 72 bytes.';return ''}
 function Notice({notice}:{notice:Result|null}){return notice?<div role={notice.ok?'status':'alert'} className={'nx-auth-notice nx-auth-notice--'+(notice.ok?'success':'danger')}>{notice.message}</div>:null}
-type RecoveryLink={access_token:string;refresh_token:string}
+type RecoveryLink={access_token:string;refresh_token:string}|{token_hash:string}
 export function RecoveryForm(){
  const [email,setEmail]=useState(''),[stage,setStage]=useState<'request'|'code'|'link'|'done'>('request'),[busy,setBusy]=useState(false),[notice,setNotice]=useState<Result|null>(null),lock=useRef(false),link=useRef<RecoveryLink|null>(null)
  useEffect(()=>{
-  const hash=new URLSearchParams(window.location.hash.slice(1))
-  if(hash.get('type')==='recovery'||hash.has('error_code')){
+  const hash=new URLSearchParams(window.location.hash.slice(1)),query=new URLSearchParams(window.location.search)
+  const params=hash.get('type')==='recovery'||hash.has('error_code')?hash:query
+  const type=params.get('type'),token=params.get('token_hash')
+  if(type==='recovery'||params.has('error_code')){
    const access=hash.get('access_token'),refresh=hash.get('refresh_token')
    // Keep credentials only in component memory; remove them from the visible URL and history.
-   window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search)
-   if(hash.get('type')==='recovery'&&access&&refresh){link.current={access_token:access,refresh_token:refresh};setStage('link')}
+   for(const key of ['type','token_hash','access_token','refresh_token','error','error_code','error_description','code'])query.delete(key)
+   window.history.replaceState(window.history.state,'',window.location.pathname+(query.size?'?'+query.toString():''))
+   if(type==='recovery'&&token&&/^[A-Za-z0-9_-]{16,1024}$/.test(token)){link.current={token_hash:token};setStage('link')}
+   else if(hash.get('type')==='recovery'&&access&&refresh){link.current={access_token:access,refresh_token:refresh};setStage('link')}
    else setNotice({ok:false,message:'El enlace no es válido o ha vencido. Solicita otro.'})
   }
  },[])
@@ -31,7 +35,7 @@ export function RecoveryForm(){
    else{const password=read(data,'password'),error=validate(password,read(data,'repeat'));if(error){setNotice({ok:false,message:error});return}
     const credentials=link.current
     if(stage==='link'&&!credentials){setNotice({ok:false,message:'El enlace ya no está disponible. Solicita otro.'});return}
-    const r=stage==='link'&&credentials?await submitAccount({action:'recover_link',...credentials,password}):await submitAccount({action:'recover',email:email.trim(),code:read(data,'code').trim(),password});setNotice(r);if(r.ok){link.current=null;setStage('done')}}
+    const r=stage==='link'&&credentials?await submitAccount({action:'token_hash' in credentials?'recover_token':'recover_link',...credentials,password}):await submitAccount({action:'recover',email:email.trim(),code:read(data,'code').trim(),password});setNotice(r);if(r.ok){link.current=null;setStage('done')}}
   }finally{lock.current=false;setBusy(false)}
  }
  const index=stage==='request'?0:stage==='done'?2:1

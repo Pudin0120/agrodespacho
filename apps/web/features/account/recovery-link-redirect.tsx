@@ -8,9 +8,18 @@ export function RecoveryLinkRedirect(){
  useEffect(()=>{
   function inspect(){
    if(window.location.pathname!=='/')return
-   const hash=new URLSearchParams(window.location.hash.slice(1))
+   const hash=new URLSearchParams(window.location.hash.slice(1)),query=new URLSearchParams(window.location.search)
    if(hash.get('type')==='recovery'||(hash.has('error_code')&&hash.has('error'))){
-    window.location.replace('/recover'+window.location.hash)
+    window.location.replace('/recover'+window.location.hash);return
+   }
+   if(query.get('type')==='recovery'&&query.has('token_hash')){
+    const fragment=new URLSearchParams({type:'recovery',token_hash:query.get('token_hash')!})
+    window.history.replaceState(window.history.state,'','/')
+    window.location.replace('/recover#'+fragment.toString());return
+   }
+   if(query.has('error_code')&&query.has('error')){
+    window.history.replaceState(window.history.state,'','/')
+    window.location.replace('/recover#error=access_denied&error_code=invalid_link')
    }
   }
   inspect()
