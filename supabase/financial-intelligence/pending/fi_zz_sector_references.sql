@@ -12,7 +12,7 @@ create table public.fi_sector_references(
  cohort_definition text not null check(length(trim(cohort_definition)) between 10 and 1000),
  publisher text not null check(length(trim(publisher)) between 2 and 180),
  publication_title text not null check(length(trim(publication_title)) between 3 and 240),
- source_url text not null check(length(source_url)<=1000 and source_url~'^https://[A-Za-z0-9.-]+([/:?#]|$)' and source_url!~'[[:space:]]'),
+ source_url text not null check(length(source_url)<=1000 and source_url~'^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?([/?#]|$)' and source_url!~'[[:space:]]'),
  source_locator text not null check(length(trim(source_locator)) between 2 and 200),
  publication_date date not null,
  methodology text not null check(length(trim(methodology)) between 10 and 2000),
