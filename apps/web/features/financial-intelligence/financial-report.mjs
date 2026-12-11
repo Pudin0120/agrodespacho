@@ -1,0 +1,94 @@
+import {createHash} from 'node:crypto'
+import {moneyToMinor,minorToMoney} from './foundation.mjs'
+import {FinancialReadError} from './closed-ledger.mjs'
+import {parseBriefScope,buildFinancialBrief} from './financial-brief.mjs'
+import {loadApprovedStatements} from './historical-statements.mjs'
+import {loadHistoricalSeries,monthWindow} from './historical-series.mjs'
+import {replayScenarioRevision} from './scenario-replay.mjs'
+import {loadFormalBudgetComparison} from './budget-governance.mjs'
+import {parseActualPins,budgetMetrics} from './budget-comparison.mjs'
+import {analyzeHistoricalIndicators,indicatorDefinitions} from './indicators.mjs'
+const check=(ok,code)=>{if(!ok)throw new FinancialReadError(code)}
+const fmt=minorToMoney,money=moneyToMinor
+const flowLabels=Object.freeze({operating_revenue:'Ingresos operacionales',direct_costs:'Costos directos',direct_contribution:'Contribución directa',operating_expenses:'Gastos operativos',operating_profit:'Resultado operativo',operating_profit_before_depreciation_amortization:'Resultado antes de depreciación y amortización',finance_net:'Resultado financiero',other_income:'Otros ingresos',profit_before_income_tax:'Resultado antes de impuesto',income_tax:'Impuesto a la renta',net_profit:'Resultado neto',total_income:'Ingresos totales',total_costs:'Costos totales',total_expenses:'Gastos totales'})
+const balanceLabels=Object.freeze({current_assets:'Activos corrientes',noncurrent_assets:'Activos no corrientes',total_assets:'Activos totales',current_liabilities:'Pasivos corrientes',noncurrent_liabilities:'Pasivos no corrientes',total_liabilities:'Pasivos totales',book_equity:'Patrimonio registrado',cumulative_result:'Resultado acumulado',total_equity:'Patrimonio total',working_capital:'Capital de trabajo',equation_difference:'Diferencia de ecuación contable'})
+const historicalLabels=Object.freeze({...flowLabels,...balanceLabels,cash:'Efectivo',trade_receivables:'Cartera comercial',inventory:'Inventario',trade_payables:'Obligaciones comerciales',producer_payables:'Obligaciones con productores'})
+const section=(id,title,description,columns,rows)=>({id,title,description,columns,rows})
+const col=(key,label,unit='text')=>({key,label,unit})
+const row=(id,values)=>({id,values})
+const moneyColumn=col('value','Importe','money')
+const statusLabels={approved:'Aprobado',no_close_snapshot:'Sin cierre',no_approved_classification:'Sin aprobación',not_comparable:'No comparable',comparable:'Comparable',attention:'Requiere atención',unavailable:'No disponible',observed:'Observación',favorable:'Favorable',unfavorable:'Desfavorable',on_target:'En presupuesto',not_rated:'Sin calificación'}
+const label=v=>statusLabels[v]??v
+const ordered=(o,defs)=>Object.keys(defs).map(k=>row(k,{metric:defs[k],value:o[k]}))
+const allMoney=o=>Object.values(o).every(v=>{try{return typeof v==='string'&&fmt(money(v))===v}catch{return false}})
+export function parseReportScope(q){
+ const base=parseBriefScope(q),h=q.getAll('history')
+ check(h.length<=1&&['0','3','6','12','24','36'].includes(h[0]??'12'),'INVALID_REPORT_HISTORY')
+ const budget_pins=parseActualPins(q.getAll('actual_pin'))
+ check(base.budget!==null||Object.keys(budget_pins).length===0,'INVALID_REPORT_BUDGET_PINS')
+ return {...base,history_months:Number(h[0]??'12'),budget_pins}
+}
+export function buildFinancialReport(statement,{history=null,replay=null,budget=null,reserve='0.00'}={}){
+ const brief=buildFinancialBrief(statement,{replay,budget,reserve}),a=brief.actual,org=brief.organization_id,currency=brief.currency_code,sections=[]
+ const balance=statement.balance_sheet,income=statement.income_statement
+ const historicalIndicators=analyzeHistoricalIndicators(statement).periods[0].metrics
+ const columns=[col('metric','Indicador'),moneyColumn]
+ sections.push(section('balance','Estado de situación financiera','Saldos a la fecha del cierre aprobado; no se acumulan entre meses.',columns,ordered(balance,balanceLabels)))
+ sections.push(section('income','Estado de resultados','Ingresos, costos y gastos exclusivos del mes cerrado.',columns,ordered(income,flowLabels)))
+ sections.push(section('balances_detail','Composición de saldos','Clasificación financiera aprobada. Los códigos corresponden a la taxonomía del motor.',[col('metric','Clasificación'),moneyColumn],Object.entries(balance.buckets).map(([k,v])=>row(k,{metric:k,value:v}))))
+ sections.push(section('income_detail','Composición del resultado','Movimientos mensuales clasificados por naturaleza.',[col('metric','Clasificación'),moneyColumn],Object.entries(income.buckets).map(([k,v])=>row(k,{metric:k,value:v}))))
+ sections.push(section('indicators','Indicadores del cierre','Los indicadores que requieren información no disponible conservan su valor nulo.',[col('metric','Indicador'),col('value','Valor'),col('unit','Unidad'),col('definition','Definición'),col('reason','Motivo de indisponibilidad')],Object.entries(historicalIndicators).map(([k,v])=>row(k,{metric:indicatorDefinitions[k][0],value:v.value,unit:v.unit,definition:indicatorDefinitions[k][1],reason:v.reason}))))
+ let historySource=null
+ if(history!==null){
+  check(history.schema_version===1&&history.organization_id===org&&history.end_month===a.month_start&&Array.isArray(history.months)&&history.months.length===history.month_count&&history.months.at(-1)?.classification_version_id===a.classification_version_id,'REPORT_HISTORY_SCOPE_MISMATCH')
+  const window=monthWindow(history.end_month,history.month_count)
+  check(history.months.every((m,i)=>m.month_start===window[i]),'REPORT_HISTORY_SCOPE_MISMATCH')
+  const keys=['operating_revenue','direct_costs','operating_profit','net_profit','total_assets','total_liabilities','total_equity','working_capital','cash']
+  sections.push(section('history','Historia mensual','Importes en la moneda de cada mes; no se suman saldos de cierre. Las discontinuidades impiden publicar totales comparables.',[col('month','Mes'),col('status','Estado'),col('currency','Moneda'),...keys.map(k=>col(k,historicalLabels[k],'money')),col('version','Versión aprobada')],history.months.map(m=>row(m.month_start,{month:m.month_start,status:label(m.status),currency:m.currency_code,version:m.classification_version_id,...Object.fromEntries(keys.map(k=>[k,m.metrics?.[k]??null]))}))))
+  if(history.period_income_totals!==null){
+   check(history.currency_code===currency&&history.comparability.blockers.length===0&&allMoney(history.period_income_totals),'REPORT_HISTORY_TOTALS_MISMATCH')
+   sections.push(section('history_totals','Flujos acumulados del intervalo','Solo se publican cuando toda la ventana es comparable y tiene una moneda homogénea.',columns,Object.entries(history.period_income_totals).map(([k,v])=>row(k,{metric:historicalLabels[k]??k,value:v}))))
+  }
+  historySource={start_month:history.start_month,end_month:history.end_month,month_count:history.month_count,approved_months:history.approved_months,currency_code:history.currency_code,blockers:history.comparability.blockers,changes:history.comparability.changes,months:history.months.map(m=>({month_start:m.month_start,period_id:m.period_id,classification_version_id:m.classification_version_id,revision:m.revision,currency_code:m.currency_code,status:m.status}))}
+ }
+ if(replay!==null){
+  const p=replay.projection,s=brief.projected
+  const keys=['operating_revenue','direct_contribution','operating_profit','net_profit','operating','investing','financing','opening_cash','closing_cash','minimum_cash','funding_gap','working_capital']
+  const defs={...historicalLabels,operating:'Flujo operativo',investing:'Flujo de inversión',financing:'Flujo de financiación',opening_cash:'Caja inicial',closing_cash:'Caja final',minimum_cash:'Caja mínima',funding_gap:'Déficit máximo'}
+  sections.push(section('scenario','Estados prospectivos resumidos','Simulación de partida doble separada del libro oficial; no son resultados reales ni comprometidos.',[col('month','Mes'),...keys.map(k=>col(k,defs[k],'money'))],p.months.map(m=>row(m.month_start,{month:m.month_start,...Object.fromEntries(keys.map(k=>[k,m.income_statement[k]??m.cash_flow[k]??m.balance_sheet[k]]))}))))
+  sections.push(section('scenario_reserve','Control prospectivo de reserva','La reserva declarada se compara con la trayectoria simulada; no constituye financiación autorizada.',[col('month','Mes'),col('minimum_cash','Caja mínima','money'),col('closing_cash','Caja final','money'),col('funding_gap','Brecha frente a cero','money'),col('reserve_gap','Brecha frente a reserva','money')],s.months.map(m=>row(m.month_start,{month:m.month_start,minimum_cash:m.minimum_cash,closing_cash:m.closing_cash,funding_gap:m.funding_gap,reserve_gap:m.reserve_gap}))))
+ }
+ if(budget!==null){
+  const c=budget.comparison,defs=budgetMetrics
+  const cols=[col('month','Mes'),col('status','Estado'),col('metric','Indicador'),col('budget','Presupuesto','money'),col('actual','Ejecución','money'),col('variance','Variación','money'),col('variance_percent','Variación (%)','percent'),col('effect','Efecto')]
+  sections.push(section('budget','Ejecución presupuestaria por mes','El presupuesto conserva su horizonte. La ejecución solo se presenta cuando la fuente y su comparación están disponibles.',cols,c.months.flatMap(m=>defs.map(d=>{const v=m.metrics[d.key];return row(m.month_start+':'+d.key,{month:m.month_start,status:label(m.status),metric:historicalLabels[d.key]??d.key,budget:v?.budget??null,actual:m.status==='comparable'?v?.actual??null:null,variance:m.status==='comparable'?v?.variance??null:null,variance_percent:m.status==='comparable'?v?.variance_percent??null:null,effect:label(m.status==='comparable'?v?.effect??'unavailable':'unavailable')})}))))
+  const prefix=c.cumulative_comparable_prefix
+  if(prefix)sections.push(section('budget_prefix','Ejecución acumulada comparable','Prefijo continuo verificado hasta '+prefix.through_month+'. Los saldos representan exclusivamente el último cierre comparable.',cols,defs.map(d=>{const v=(d.type==='income'?prefix.metrics:prefix.closing_balances)[d.key];return row(d.key,{month:prefix.through_month,status:'Comparable',metric:historicalLabels[d.key]??d.key,budget:v?.budget??null,actual:v?.actual??null,variance:v?.variance??null,variance_percent:v?.variance_percent??null,effect:label(v?.effect??'unavailable')})})))
+ }
+ sections.push(section('findings','Observaciones y evidencias','Reglas deterministas; no constituyen una auditoría ni recomendaciones autónomas.',[col('scope','Origen'),col('status','Estado'),col('title','Observación'),col('detail','Explicación'),col('fact','Evidencia'),col('value','Valor'),col('unit','Unidad')],brief.findings.flatMap(f=>(f.facts.length?f.facts:[{label:'',value:null,unit:'text'}]).map((v,i)=>row(f.key+':'+i,{scope:f.scope,status:label(f.status),title:f.title,detail:f.detail,fact:v.label,value:v.value,unit:v.unit})))))
+ const sources={actual:a,history:historySource,scenario:brief.projected,budget:brief.budgeted}
+ const controls={reconciliation:statement.control.reconciliation,account_count:statement.control.account_count,voucher_count:statement.control.voucher_count,clearing:statement.control.clearing,warnings:statement.control.warnings,projection_ready:statement.projection.ready,projection_blockers:statement.projection.blockers}
+ const report={schema_version:1,source:'reconciled_financial_management_report',organization_id:org,currency_code:currency,sources,controls,sections,brief_fingerprint:brief.fingerprint,policies:{scope:'internal_management_report_not_statutory_financial_statement_or_audit',history:'monthly_sources_pinned_in_export; aggregates_blocked_for_discontinuous_sources',budget:'separate_horizon; unavailable_actuals_not_zero',simulation:'separate_prospective_scenario; no_ledger_writes',official_ledger_writes:0}}
+ for(const s of sections){
+  check(new Set(s.rows.map(r=>r.id)).size===s.rows.length,'REPORT_DUPLICATE_ROW')
+  for(const r of s.rows)for(const c of s.columns){
+   const v=r.values[c.key]
+   check(v===null||typeof v==='string','REPORT_INVALID_CELL')
+   if(v!==null&&['money','percent'].includes(c.unit))check(/^-?\d{1,38}(?:\.\d{1,2})?$/.test(v),'REPORT_INVALID_DECIMAL')
+  }
+ }
+ const fingerprint=createHash('sha256').update(JSON.stringify(report),'utf8').digest('hex')
+ return {...report,fingerprint}
+}
+export async function loadFinancialReport(client,scope){
+ const statement=await loadApprovedStatements(client,scope.org,scope.period,scope.version)
+ if(!statement)return null
+ const [history,replay,budget]=await Promise.all([
+  scope.history_months?loadHistoricalSeries(client,scope.org,statement.month_start,scope.history_months,statement.classification.id):null,
+  scope.scenario?replayScenarioRevision(client,scope.org,scope.scenario,scope.revision):null,
+  scope.budget?loadFormalBudgetComparison(client,scope.org,scope.budget,scope.budget_pins):null
+ ])
+ check(!scope.scenario||replay,'BRIEF_SCENARIO_NOT_FOUND')
+ check(!scope.budget||budget,'BRIEF_BUDGET_NOT_FOUND')
+ return buildFinancialReport(statement,{history,replay,budget,reserve:scope.reserve})
+}
