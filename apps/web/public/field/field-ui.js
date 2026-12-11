@@ -56,3 +56,29 @@ export function createLoadIndicator(){
   info.textContent=nf.format(result.weight)+' de '+nf.format(result.capacity)+' kg · '+pf.format(result.percent)+'% · '+(result.excess>0?nf.format(result.excess)+' kg de exceso':nf.format(result.remaining)+' kg libres')+'. Estimación local; la reserva requiere validación del servidor.';
  }};
 }
+
+// Local filtering never serializes labels, changes drafts, or removes mounted forms.
+export function fieldMatches(record,query,status='all'){
+ const normalize=value=>String(value??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLocaleLowerCase('es-CO');
+ const terms=normalize(query).trim().split(/\s+/).filter(Boolean).slice(0,12);
+ return (status==='all'||record.status===status)&&terms.every(term=>normalize(record.search).includes(term));
+}
+export function attachFieldFilter(host,records,label,withStatus=false){
+ if(records.length<2)return;
+ const controls=document.createElement('div');controls.className='field-list-filter';
+ const searchLabel=document.createElement('label');searchLabel.textContent='Buscar '+label;
+ const search=document.createElement('input');search.type='search';search.maxLength=100;search.autocomplete='off';search.placeholder='Referencia, fecha o estado';searchLabel.append(search);controls.append(searchLabel);
+ let status=null;
+ if(withStatus){
+  const statusLabel=document.createElement('label');statusLabel.textContent='Estado';
+  status=document.createElement('select');
+  for(const value of ['all',...new Set(records.map(r=>r.status))]){const option=document.createElement('option');option.value=value;option.textContent=value==='all'?'Todos':recordState(value);status.append(option);}
+  statusLabel.append(status);controls.append(statusLabel);
+ }
+ const reset=document.createElement('button');reset.type='button';reset.className='secondary';reset.textContent='Limpiar filtros';controls.append(reset);
+ const info=document.createElement('p');info.className='muted';info.setAttribute('role','status');
+ const update=()=>{let count=0;for(const record of records){const visible=fieldMatches(record,search.value,status?.value??'all');record.node.hidden=!visible;if(visible)count++;}info.textContent=count+' de '+records.length+' registros locales'+(count===0?' · Sin coincidencias':'');reset.disabled=!search.value&&(!status||status.value==='all');};
+ search.addEventListener('input',update);status?.addEventListener('change',update);
+ reset.addEventListener('click',()=>{search.value='';if(status)status.value='all';update();search.focus();});
+ controls.append(info);host.prepend(controls);update();
+}

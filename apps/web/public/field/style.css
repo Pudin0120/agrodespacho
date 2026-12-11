@@ -111,3 +111,10 @@ footer{font-size:.82rem;color:var(--muted)}
 .field-records article>.record-badge{margin-bottom:10px}
 .field-file-info{padding:12px;background:var(--accent-soft);border-radius:10px}
 @media(min-width:760px){#photoCapture form{grid-template-columns:repeat(2,minmax(0,1fr))}#photoCapture form>:is(p,button,label:has(input[type=checkbox])){grid-column:1/-1}}
+
+.field-list-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.field-list-filter>label{flex:1 1 160px}
+.field-list-filter>p{flex:1 0 100%;font-size:.84rem;margin:0}
+.field-list-filter>button{flex:0 1 auto}
+.field-list-filter input,.field-list-filter select{min-height:48px}
+@media(max-width:600px){.field-list-filter>button{width:100%}.field-list-filter>label{flex-basis:100%}}

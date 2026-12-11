@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
-const {pendingSummary,recordState,loadSummary,photoQuota}=await import('data:text/javascript;base64,'+Buffer.from(read('public/field/field-ui.js')).toString('base64'))
+const {pendingSummary,recordState,loadSummary,photoQuota,fieldMatches}=await import('data:text/javascript;base64,'+Buffer.from(read('public/field/field-ui.js')).toString('base64'))
 test('pending counts distinguish missing photographs from zero',()=>{
  const state={drafts:[{status:'draft'},{status:'attempted'}],dispatch_drafts:[{status:'conflict'}],receipts:[{}]}
  assert.deepEqual(pendingSummary(state,[{status:'draft'}]),{deliveries:2,dispatches:1,photos:1,total:4,receipts:1,attention:2})
@@ -22,7 +22,7 @@ test('field shell keeps every existing control and navigation clears on lock',()
 })
 test('offline cache adds only same-origin static presentation assets',()=>{
  const sw=read('public/field/sw.js'),html=read('public/field/index.html')
- assert.match(sw,/agro-field-shell-v7/)
+ assert.match(sw,/agro-field-shell-v8/)
  assert.match(sw,/'\/field\/field-ui.js'/)
  assert.match(sw,/credentials:'omit'/)
  assert.match(sw,/!allowed.has\(u.pathname\)/)
@@ -53,4 +53,11 @@ test('dispatch validation and local identity are preserved',()=>{
  assert.match(a,/if\(vault!==opened\|\|generation!==unlockGeneration\)return/)
  assert.match(a,/await addPhoto\(current,dispatch.value,category.value,day.value,bytes\)/)
  assert.match(a,/bytes.fill\(0\)/)
+})
+
+test('local list filters match accents and combine terms with exact statuses',()=>{
+ assert.equal(fieldMatches({search:'Camión 123 · Boyacá',status:'draft'},'boyaca CAMION','draft'),true)
+ assert.equal(fieldMatches({search:'Camión 123',status:'attempted'},'camion','draft'),false)
+ assert.equal(fieldMatches({search:'Camión 123',status:'draft'},'camion 456'),false)
+ assert.equal(fieldMatches({search:'',status:'draft'},'   '),true)
 })

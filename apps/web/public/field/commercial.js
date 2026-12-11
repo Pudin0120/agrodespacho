@@ -1,5 +1,5 @@
 import {isUuid,validateDispatchContext,validateDispatchAgainstQueue,recordFieldReceipt} from './vault.js';
-import {badge,createLoadIndicator} from './field-ui.js';
+import {badge,createLoadIndicator,attachFieldFilter} from './field-ui.js';
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
 const short=id=>id.slice(0,8);
 const select=(rows,label,placeholder='Seleccionar')=>{
@@ -52,6 +52,8 @@ export function renderCommercial({getVault,persist,api,run,say}){
    const loads=el('div');loads.className='field-records';
    const indicator=createLoadIndicator();form.append(indicator.box,loads);
    const rows=[];
+   let addButton,remove;
+   const updateButtons=()=>{if(addButton)addButton.disabled=rows.length>=10;if(remove)remove.disabled=rows.length<=1;};
    const updateCapacity=()=>indicator.update(rows.map(r=>r.kg.value),c.vehicles.find(v=>v.id===vehicle.value)?.capacity_kg);
    function choices(row){
     const old=row.lot.value,options=select(c.lots.filter(l=>l.branch_id===branch.value&&(!l.review_due_on||l.review_due_on>=day.value)),l=>l.product_name+' · '+l.presentation_name+' · '+l.lot_code+' · '+l.available_qty+' '+units[l.unit]);
@@ -73,11 +75,11 @@ export function renderCommercial({getVault,persist,api,run,say}){
     lot.addEventListener('change',()=>{sale.value='';qty.value='';kg.value='';price.value='';choices(row);});
     qty.addEventListener('input',()=>{const l=c.lots.find(x=>x.id===lot.value);if(l?.unit==='kg')kg.value=qty.value;else if(l?.unit==='tonne'&&/^\d{1,9}(\.\d{1,3})?$/.test(qty.value))kg.value=String(Math.round(Number(qty.value)*1000));updateCapacity();});
     kg.addEventListener('input',updateCapacity);
-    choices(row);
+    choices(row);updateButtons();
    }
    add();vehicle.addEventListener('change',updateCapacity);const actions=el('div');actions.className='actions';
-   const addButton=el('button','Agregar carga');addButton.type='button';addButton.addEventListener('click',add);
-   const remove=el('button','Quitar última carga');remove.type='button';remove.className='secondary';remove.addEventListener('click',()=>{if(rows.length>1){rows.pop().article.remove();updateCapacity();}});actions.append(addButton,remove);form.append(actions);
+   addButton=el('button','Agregar carga');addButton.type='button';addButton.addEventListener('click',add);
+   remove=el('button','Quitar última carga');remove.type='button';remove.className='secondary';remove.addEventListener('click',()=>{if(rows.length>1){const last=rows[rows.length-1];if([last.lot,last.sale,last.qty,last.kg,last.price].some(control=>control.value)&&!window.confirm('¿Quitar la última carga y sus datos sin guardar?'))return;rows.pop().article.remove();updateCapacity();updateButtons();}});actions.append(addButton,remove);form.append(actions);updateButtons();
    for(const control of [branch,dest,day,mode,pricing])control.addEventListener('change',()=>{pricing.disabled=mode.value!=='new';pricing.parentNode.hidden=pricing.disabled;for(const row of rows)choices(row);});
    pricing.disabled=true;pricing.parentNode.hidden=true;
    const check=el('input');check.type='checkbox';check.required=true;const attest=el('label','Confirmo las cargas y los precios pactados, si aplica.');attest.prepend(check);form.append(attest,el('button','Guardar borrador cifrado'));
@@ -95,6 +97,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
   }else host.append(el('p','Límite de diez despachos pendientes alcanzado.'));
  }
  host.append(el('h3','Despachos pendientes'));
+ const queueHost=el('div');queueHost.className='field-records';host.append(queueHost);const records=[];
  for(const d of queue){
   const article=el('article'),p=d.payload;article.className='field-dispatch-record';
   article.append(badge(d.status),el('h3','Solicitud '+short(d.req)+' · '+p.scheduled_date),el('p',p.mode==='existing'?'Pedido existente':p.pricing==='fixed'?'Pedido nuevo con precio fijo':'Pedido nuevo por liquidar'),el('p','Destino '+short(p.destination_id)+' · conductor '+short(p.driver_id)+' · vehículo '+short(p.vehicle_id)),el('p',p.items.length+' cargas · '+p.items.reduce((n,x)=>n+Number(x.weight_kg),0).toLocaleString('es-CO')+' kg'),el('p',d.status==='draft'?'Pendiente de envío':d.status==='attempted'?'Envío anterior sin confirmación':'Conflicto: revisar los datos en el ERP.'));
@@ -112,7 +115,8 @@ export function renderCommercial({getVault,persist,api,run,say}){
   }));
   if(d.status==='draft')article.append(btn('Descartar borrador',async()=>{if(window.confirm('¿Eliminar el borrador que todavía no se ha enviado?')){await persist(update(d.req,null));say('Borrador descartado.');}}));
   if(d.status==='conflict')article.append(btn('Descartar conflicto revisado',async()=>{const r=await call(d,'dispatch_receipt');if(await confirm(d,r))return;if(!r.ok||r.status!=='unknown')throw Error(r.message??'No se pudo verificar la solicitud.');if(window.confirm('Confirma que revisaste el ERP y no existe el despacho. Solo se descarta el borrador local. Actualiza el catálogo y prepara uno nuevo si corresponde.')){await persist(update(d.req,null));say('Conflicto descartado localmente.');}}));
-  host.append(article);
+  queueHost.append(article);records.push({node:article,status:d.status,search:[d.req,p.scheduled_date,p.destination_id,p.driver_id,p.vehicle_id,...p.items.map(item=>item.lot_id)].join(' ')});
  }
- if(!queue.length)host.append(el('p','No hay despachos pendientes.'));
+ attachFieldFilter(queueHost,records,'despachos pendientes',true);
+ if(!queue.length)queueHost.append(el('p','No hay despachos pendientes.'));
 }

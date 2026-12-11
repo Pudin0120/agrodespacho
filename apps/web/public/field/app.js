@@ -1,7 +1,7 @@
 import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid,recordFieldReceipt} from './vault.js';
 import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
 import {renderCommercial} from './commercial.js';
-import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation,photoQuota} from './field-ui.js';
+import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation,photoQuota,attachFieldFilter} from './field-ui.js';
 const $=id=>document.getElementById(id),status=$('status');
 let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false,unlockGeneration=0;
 const unitLabels={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
@@ -35,7 +35,8 @@ function renderSyncCenter(){
  host.append(metrics,el('p',summary.receipts+' confirmaciones conservadas. '+(summary.total===null?'No se conoce el total de pendientes: fotografías inaccesibles.':summary.total+' registros pendientes.'),'muted'));
  if(state.snapshot&&Date.now()-Date.parse(state.snapshot.captured_at)>86400000)host.append(el('p','La lista de entregas tiene más de 24 horas. Verifica los datos al recuperar conexión.'));
  if(photoProblem)host.append(el('p','No se pudieron abrir las fotografías. La consulta no eliminará archivos inaccesibles.'));
- if(pending)host.append(button('Conciliar pendientes con el servidor',reconcilePending,'secondary'));
+ if(pending){const reconcile=button('Conciliar pendientes con el servidor',reconcilePending,'secondary');reconcile.dataset.requiresNetwork='true';reconcile.disabled=!navigator.onLine;host.append(reconcile);}
+ if(!navigator.onLine)host.append(el('p','Sin conexión: puedes guardar borradores. Las confirmaciones requieren conexión y la cuenta original.','muted'));
  host.append(button('Solicitar almacenamiento persistente',async()=>{
   if(!navigator.storage?.persist)throw Error('Este navegador no ofrece esta opción.');
   const granted=await navigator.storage.persist();
@@ -57,7 +58,7 @@ async function reconcilePending(){
   ...(current.state.dispatch_drafts??[]).map(d=>({kind:'dispatch',req:d.req,payload:d.payload})),
   ...photoList.map(m=>({kind:'photo',req:m.req,dispatch_id:m.dispatch_id,category:m.category,sha256:m.sha256,size:m.size,captured_on:m.captured_on}))
  ];
- let confirmed=0,unresolved=0;
+ let confirmed=0,unresolved=0,checked=0;
  for(let i=0;i<requests.length;i+=10){
   const batch=requests.slice(i,i+10);
   if(vault!==current||!navigator.onLine)break;
@@ -69,13 +70,13 @@ async function reconcilePending(){
   }
   for(const r of result.results){
    if(vault!==current)throw Error('Espacio bloqueado.');
-   if(r.status!=='committed'){unresolved++;continue;}
+   checked++;if(r.status!=='committed'){unresolved++;continue;}
    await persist(recordFieldReceipt(current.state,r.kind,r.req,r.id));
    if(r.kind==='photo'){await removePhoto(current,r.req,true);await refreshPhotos(current);}
    confirmed++;
   }
  }
- say('Conciliación: '+confirmed+' confirmados, '+unresolved+' sin confirmación. No se hizo ningún envío nuevo.');
+ say('Conciliación: '+confirmed+' confirmados, '+unresolved+' sin confirmación, '+(requests.length-checked)+' sin consultar. No se hizo ningún envío nuevo.');
 }
 function quantityInput(form,label,value,unit){
  const l=el('label',label),input=el('input');input.type='text';input.inputMode=['bag','crate','unit'].includes(unit)?'numeric':'decimal';input.value=value;input.required=true;input.maxLength=13;input.pattern='[0-9]{1,9}(\\.[0-9]{1,3})?';l.append(input);form.append(l);return input;
@@ -95,6 +96,7 @@ function render(){
  $('snapshotInfo').textContent=snapshot?'Lista descargada: '+new Date(snapshot.captured_at).toLocaleString('es-CO')+' · '+snapshot.items.length+' partidas.':'Todavía no hay una lista descargada.';
  if(snapshot)$('org').value=snapshot.organization_id;else {const initial=new URL(location.href).searchParams.get('org');if(isUuid(initial))$('org').value=initial;}
  $('items').replaceChildren();$('drafts').replaceChildren();
+ const itemRecords=[],draftRecords=[];
  for(const item of snapshot?.items??[]){
   if(drafts.some(d=>d.item_id===item.item_id))continue;
   const article=el('article'),form=el('form');
@@ -111,7 +113,7 @@ function render(){
    const draft={req:crypto.randomUUID(),item_id:item.item_id,dispatch_id:item.dispatch_id,quantity:item.quantity,unit:item.unit,accepted_qty:values[0],rejected_qty:values[1],missing_qty:values[2],status:'draft'};
    await persist({...vault.state,drafts:[...vault.state.drafts,draft]});say('Borrador cifrado guardado. Todavía no se registró la entrega en el ERP.');
   });});
-  article.append(form);$('items').append(article);
+  article.append(form);$('items').append(article);itemRecords.push({node:article,search:[item.dispatch_id,item.item_id,item.stop_number,item.scheduled_date,item.quantity,unitLabels[item.unit]].join(' ')});
  }
  if(!$('items').children.length)$('items').append(el('p','No hay partidas disponibles para preparar.','muted'));
  for(const d of drafts){
@@ -157,8 +159,9 @@ function render(){
    });});
    article.append(form);
   }else article.append(el('p','El borrador se conserva cifrado. No se sobrescribe la entrega existente. Puedes consultar su confirmación o resolver la diferencia desde el ERP.'));
-  $('drafts').append(article);
+  $('drafts').append(article);draftRecords.push({node:article,status:d.status,search:[d.item_id,d.dispatch_id,d.quantity,unitLabels[d.unit]].join(' ')});
  }
+ attachFieldFilter($('items'),itemRecords,'partidas');attachFieldFilter($('drafts'),draftRecords,'entregas pendientes',true);
  if(!drafts.length)$('drafts').append(el('p','No hay borradores pendientes.','muted'));
  renderSyncCenter();renderPhotos();renderCommercial({getVault:()=>vault,persist,api,run,say});
 }
@@ -208,7 +211,7 @@ async function sendPhoto(id){
 }
 function renderPhotos(){
  if(!vault)return;
- const capture=$('photoCapture'),queue=$('photos');capture.replaceChildren();queue.replaceChildren();
+ const capture=$('photoCapture'),queue=$('photos');capture.replaceChildren();queue.replaceChildren();const records=[];
  const quota=photoQuota(photoList.length,photoProblem);if(quota){const indicator=el('section',null,'field-photo-quota'),meter=el('progress');meter.max=10;meter.value=quota.count;meter.setAttribute('aria-label','Fotografías pendientes de diez permitidas');indicator.append(el('h3','Capacidad local de evidencias'),meter,el('p',quota.count+' de 10 fotografías pendientes · '+quota.remaining+' espacios disponibles. La recepción del archivo no equivale a aprobación documental.'));capture.append(indicator);}
  if(photoProblem){queue.append(el('p','No se pudieron abrir las fotografías cifradas. No se modificaron los archivos. Bloquea y vuelve a abrir o, si necesitas eliminar el espacio, usa el control de borrado.'));return;}
  const s=vault.state.snapshot,dispatches=[...new Set([...(s?.items??[]),...vault.state.drafts].map(i=>i.dispatch_id))];
@@ -244,8 +247,9 @@ function renderPhotos(){
   const actions=el('div',null,'actions');actions.append(button(m.status==='draft'?'Enviar fotografía':'Reintentar misma fotografía',async()=>sendPhoto(m.req)));
   if(m.status==='attempted')actions.append(button('Consultar confirmación',async()=>{const current=vault;if(!navigator.onLine)throw Error('Necesitas conexión para consultar la recepción.');const state=await confirmPhotoReceipt(current,m);if(state!=='committed')say(state==='reserved'?'Existe una reserva sin carga verificada. Reintenta la misma fotografía.':'El servidor todavía no registra esta solicitud.');},'secondary'));
   if(m.status==='draft')actions.append(button('Descartar fotografía',async()=>{if(window.confirm('¿Eliminar esta fotografía que aún no se envió?')){await removePhoto(vault,m.req);await refreshPhotos();say('Fotografía descartada.');}},'secondary'));
-  article.append(actions);queue.append(article);
+  article.append(actions);queue.append(article);records.push({node:article,status:m.status,search:[m.dispatch_id,m.captured_on,m.category==='delivery_proof'?'Entrega':'Carga'].join(' ')});
  }
+ attachFieldFilter(queue,records,'fotografías',true);
  if(!photoList.length)queue.append(el('p','No hay fotografías pendientes.','muted'));
 }
 async function confirmCommitted(d,id){await persist(recordFieldReceipt(vault.state,'delivery',d.req,id));}
@@ -268,7 +272,7 @@ $('forget').addEventListener('click',()=>run(async()=>{
  if(!window.confirm('Se eliminarán todos los borradores y fotografías locales, incluso los de envío incierto. Esto NO anula operaciones del servidor. ¿Continuar?'))return;
  await eraseVault(vault,erasePhotosUnderLock);lock();say('Espacio local eliminado de este navegador.');
 }));
-const updateNetwork=()=>{const node=$('network');node.dataset.state=navigator.onLine?'online':'offline';node.textContent=navigator.onLine?'Red disponible':'Sin conexión';};
+const updateNetwork=()=>{const node=$('network');node.dataset.state=navigator.onLine?'online':'offline';node.textContent=navigator.onLine?'Red detectada · servidor sin verificar':'Sin conexión';for(const control of document.querySelectorAll('[data-requires-network=true]'))control.disabled=!navigator.onLine;};
 addEventListener('online',updateNetwork);addEventListener('offline',updateNetwork);updateNetwork();
 for(const event of ['pointerdown','keydown'])addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
 setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>5*60*1000)lock();},15000);
