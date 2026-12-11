@@ -20,7 +20,7 @@ export function ScaleDeviceForm({org,branches,device}:{org:string;branches:{id:s
  <p role="status">{valid?'Capacidad y división válidas para preparar la solicitud.':'La capacidad y la división deben ser positivas. La capacidad debe ser múltiplo exacto de la división.'}</p><label className="confirm"><input name="active" type="checkbox" defaultChecked={device?.active??true}/>Dispositivo habilitado internamente</label><p>Configura solo formatos confirmados por el fabricante o adaptador. La referencia y vigencia son controles internos, no una certificación automática.</p>
  </CommandForm>
 }
-export function ElectronicWeighing({org,source,previous,devices,evidence}:{org:string;source:WeighingSource;previous:Ticket|null;devices:ScaleDevice[];evidence:{id:string;original_name:string;captured_on:string}[]}){
+export function ElectronicWeighing({org,source,previous,devices,evidence,timezone}:{org:string;timezone:string;source:WeighingSource;previous:Ticket|null;devices:ScaleDevice[];evidence:{id:string;original_name:string;captured_on:string}[]}){
  const [id,setId]=useState(''),[state,setState]=useState<'idle'|'connecting'|'connected'|'closing'>('idle'),[message,setMessage]=useState(''),[live,setLive]=useState<Window>(blank),[gross,setGross]=useState<Window|null>(null),[tare,setTare]=useState<Window|null>(null),[session,setSession]=useState(''),[sessionRevision,setSessionRevision]=useState<number|null>(null),[now,setNow]=useState(0)
  const conn=useRef<Connection|null>(null),liveRef=useRef<Window>(blank()),mounted=useRef(false)
  const device=devices.find(d=>d.id===id)
@@ -65,27 +65,31 @@ export function ElectronicWeighing({org,source,previous,devices,evidence}:{org:s
   })()
   await c.done
  }
- const fresh=live.stable&&now-(live.frames.at(-1)?.at_ms??0)<=2000
+ const localDay=(ms:number)=>{try{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(ms));return ['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value).join('-')}catch{return ''}}
+ const businessDay=now?localDay(now):'',lastLive=live.frames.at(-1)?.at_ms??0
+ const fresh=!!businessDay&&live.stable&&lastLive>0&&now-lastLive<=2000&&lastLive<=now+5000&&localDay(lastLive)===businessDay
  function capture(which:'gross'|'tare'){
   const w=liveRef.current,last=w.frames.at(-1)?.at_ms??0
-  if(!w.stable||Date.now()-last>2000||state!=='connected')return
+  const capturedAt=Date.now(),day=localDay(capturedAt)
+  if(!device||device.revision!==sessionRevision||!day||device.verification_valid_until<day||!w.stable||capturedAt-last>2000||last>capturedAt+5000||localDay(last)!==day||state!=='connected'){setMessage('La lectura, la fecha empresarial o la revisión del dispositivo ya no es válida.');return}
   const other=which==='gross'?tare:gross
   if(other&&w.frames[0].at_ms<=(other.frames.at(-1)?.at_ms??0)){setMessage('Espera una ventana nueva de muestras para el siguiente peso.');return}
   if(which==='gross')setGross(w);else setTare(w)
   resetLive()
   setMessage(which==='gross'?'Peso bruto conservado.':'Tara conservada.')
  }
- const captureFresh=(w:Window|null)=>!!w&&w.frames.length>=3&&w.frames.every(f=>now-f.at_ms<=43200000&&f.at_ms<=now+5000)
- const valid=!!device&&device.revision===sessionRevision&&!!session&&gross?.weight!=null&&tare?.weight!=null&&gross.weight>0&&tare.weight<=gross.weight&&captureFresh(gross)&&captureFresh(tare)
+ const captureFresh=(w:Window|null)=>!!businessDay&&!!w&&w.frames.length>=3&&w.frames.every(f=>now-f.at_ms<=43200000&&f.at_ms<=now+5000)&&localDay(w.frames.at(-1)!.at_ms)===businessDay
+ const valid=!!device&&device.active&&!!businessDay&&device.verification_valid_until>=businessDay&&device.revision===sessionRevision&&!!session&&gross?.weight!=null&&tare?.weight!=null&&gross.weight>0&&tare.weight<=gross.weight&&captureFresh(gross)&&captureFresh(tare)
  return <section className="op-record"><h3>Captura electrónica</h3><p>Selecciona una báscula registrada y confirma físicamente su identidad. Se requieren tres o más lecturas brutas estables en kg. Captura el peso del vehículo/carga y la tara por separado; no uses el modo neto ni la tara electrónica del indicador.</p>
+ <CommandForm org={org} action="scale.capture" label="Registrar comprobante electrónico" disabled={previous?.review_status==='pending'} submitDisabled={!valid} build={f=>({device_id:id,device_revision:sessionRevision,session_id:session,source_kind:source.source_kind,source_id:source.source_id,previous_id:previous?.id??null,ticket_reference:v(f,'reference'),gross_frames:gross?.frames,tare_frames:tare?.frames,evidence_id:v(f,'evidence')||null,note:v(f,'note')})} onConfirmed={()=>{setGross(null);setTare(null);setSession('');void disconnect()}}>
  <label>Dispositivo<select value={id} disabled={state!=='idle'} onChange={e=>{setId(e.target.value);setGross(null);setTare(null);setSession('');resetLive()}}><option value="">Seleccionar</option>{devices.map(d=><option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>
  {device&&sessionRevision!==null&&device.revision!==sessionRevision&&<p role="alert">La configuración cambió. Desconecta y abre una nueva sesión antes de registrar.</p>}{device&&<p>Serie registrada: {device.serial_number} · Capacidad {device.capacity_kg} kg · División {device.division_kg} kg · Revisión {device.revision}</p>}
  <div className="op-buttons"><button type="button" disabled={!device||state!=='idle'} onClick={()=>void connect()}>Conectar puerto</button><button type="button" className="secondary" disabled={state==='idle'||state==='closing'} onClick={()=>void disconnect()}>Desconectar</button></div>
  <p role="status">{state==='connected'?'Conectada':state==='connecting'?'Conectando…':state==='closing'?'Cerrando…':'Desconectada'} · {fresh?'Lectura estable':'Sin ventana estable vigente'}</p>{message&&<p role="status">{message}</p>}
  <div className="op-record"><strong>{live.weight===null?'—':kg(live.weight)}</strong><p>{live.frames.length} muestras consecutivas válidas.</p></div>
  <div className="op-buttons"><button type="button" disabled={!fresh||state!=='connected'||live.weight===0} onClick={()=>capture('gross')}>Capturar bruto</button><button type="button" disabled={!fresh||state!=='connected'} onClick={()=>capture('tare')}>Capturar tara</button><button type="button" className="secondary" onClick={()=>{setGross(null);setTare(null);resetLive()}}>Borrar capturas</button></div>
- {(gross||tare)&&(!captureFresh(gross)&&gross||!captureFresh(tare)&&tare)&&<p role="alert">Una captura ha superado la ventana de vigencia de doce horas. Realiza nuevas capturas.</p>}<p>Bruto: {gross?.weight==null?'—':kg(gross.weight)} · Tara: {tare?.weight==null?'—':kg(tare.weight)} · Neto: {valid?kg(gross!.weight!-tare!.weight!):'—'}</p>
- <CommandForm org={org} action="scale.capture" label="Registrar comprobante electrónico" disabled={previous?.review_status==='pending'} submitDisabled={!valid} build={f=>({device_id:id,device_revision:sessionRevision,session_id:session,source_kind:source.source_kind,source_id:source.source_id,previous_id:previous?.id??null,ticket_reference:v(f,'reference'),gross_frames:gross?.frames,tare_frames:tare?.frames,evidence_id:v(f,'evidence')||null,note:v(f,'note')})} onConfirmed={()=>{setGross(null);setTare(null);setSession('');void disconnect()}}>
+ {(gross||tare)&&(!captureFresh(gross)&&gross||!captureFresh(tare)&&tare)&&<p role="alert">Una captura ya no corresponde a la fecha empresarial actual o excede las doce horas de vigencia. Realiza nuevas capturas.</p>}{businessDay&&<p>Fecha empresarial de registro: {businessDay} · {timezone}</p>}{device&&businessDay&&device.verification_valid_until<businessDay&&<p role="alert">La vigencia metrológica registrada venció. Selecciona un dispositivo vigente.</p>}<p>Bruto: {gross?.weight==null?'—':kg(gross.weight)} · Tara: {tare?.weight==null?'—':kg(tare.weight)} · Neto: {valid?kg(gross!.weight!-tare!.weight!):'—'}</p>
+
  <label>Número de comprobante<input name="reference" required maxLength={120}/></label><CatalogSelect name="evidence" label="Archivo aprobado (opcional)" required={false} options={evidence.map(e=>({value:e.id,label:e.original_name+' · '+e.captured_on}))}/><label>Observaciones<textarea name="note" required minLength={5} maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Confirmo la identidad física de la báscula y que ambas capturas corresponden a la misma operación.</label><p>El servidor recalcula las lecturas y conserva las tramas. No cambia existencias ni pagos. La captura desde el navegador no demuestra por sí sola la autenticidad física de la báscula.</p>
  </CommandForm></section>
 }

@@ -99,3 +99,5 @@ details[open]>.nx-op-summary .nx-op-chevron{transform:rotate(180deg)}
 #quality-history{scroll-margin-top:20px}
 
 #fleet-history,#fleet-detail{scroll-margin-top:20px}
+
+.nx-record-pinned-note{font-size:var(--nx-size-sm);color:var(--muted);padding:10px 12px;border-inline-start:3px solid var(--accent);background:var(--nx-field)}.nx-record-list>div[data-featured=true]{border-inline-start:3px solid var(--accent);padding-inline-start:8px}.nx-record-list>div[hidden]{display:none!important}@media(max-width:600px){.nx-op-pagination>button{flex:1 1 100px}.nx-op-pagination>span{flex:1 0 100%;order:-1}}
