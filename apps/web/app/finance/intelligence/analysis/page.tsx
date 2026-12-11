@@ -169,6 +169,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {selected&&<WeightedGridPanel replay={selected} result={weightedGrid} failed={weightedGridError} params={p}/>}
  {selected&&<StressGridPanel replay={selected} grid={grid} failed={gridError}/>}
  {selected&&<BreakEvenPanel replay={selected} params={p} price={price} priceError={priceError}/>}
+ {selected&&<section className="panel"><h2>Financiación estacional y cobertura de deuda</h2><p>Compara ofertas de crédito con desembolso en distintos meses, restricciones de reserva y servicio explícito de deuda.</p><Link href={'/finance/intelligence/seasonal-financing?'+new URLSearchParams({org,scenario:selected.revision.scenario_id,revision:selected.revision.revision_id})}>Abrir comparador de financiación →</Link></section>}
  {selected&&<TermLoanPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
  {selected&&<RiskPolicyPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
  {selected&&<FacilityPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
