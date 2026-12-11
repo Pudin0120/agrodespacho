@@ -2,6 +2,7 @@
 import {useState,useRef,type FormEvent,type ChangeEvent} from 'react'
 import {commercialStressFields,analyzeCommercialStress,validateCommercialStress,type CommercialStressAlternative,type CommercialStressField,type CommercialStressPolicy,type CommercialStressResult,type CommercialStressBridge} from './commercial-volume-stress.mjs'
 import type {LogisticsEfficiency} from './logistics-efficiency.mjs'
+import {RobustCommercialPricingPanel} from './robust-commercial-pricing-panel'
 import {CommercialPriceGridPanel} from './commercial-price-grid-panel'
 import {LogisticsPagedTable} from './logistics-paged-table'
 import {NexusDataTable} from '../design/nexus-data-table'
@@ -63,7 +64,7 @@ export function CommercialStressWorkspace({r,names}:{r:LogisticsEfficiency;names
  <NexusDataTable label="Puente exacto de contribución" columns={[{label:'Componente'},{label:'Efecto',numeric:true}]} rows={Object.entries(detail.bridge).map(([k,v])=>({id:k,search:bridgeLabels[k as keyof CommercialStressBridge],cells:[bridgeLabels[k as keyof CommercialStressBridge],fmt(v)]}))}/>
  <p>La suma de los efectos coincide con el cambio total de contribución. El orden de aplicación es explícito y la descomposición no identifica causalidad.</p>
  <LogisticsPagedTable key={detail.key} label="Impacto comercial por grupo" columns={[{label:'Grupo'},{label:'Peso alternativo',numeric:true},{label:'Venta propia',numeric:true},{label:'Comisiones',numeric:true},{label:'Costo mercancía',numeric:true},{label:'Pérdidas',numeric:true},{label:'Costo logístico',numeric:true},{label:'Contribución inicial',numeric:true},{label:'Contribución alternativa',numeric:true},{label:'Variación',numeric:true}]} rows={detail.groups.map(g=>({id:g.key,search:name(g.key)+' '+g.key,cells:[name(g.key),fmt(g.alternative.weight_kg,' kg'),fmt(g.alternative.direct_sales),fmt(g.alternative.commissions),fmt(g.alternative.goods_cost),fmt(g.alternative.loss_cost),fmt(g.alternative.logistics_cost),fmt(g.baseline.contribution),fmt(g.alternative.contribution),fmt(g.contribution_change)]}))}/></>}</>}
- {result.status==='calculated'&&<CommercialPriceGridPanel key={JSON.stringify(result.policy)} source={r} stress={result}/>}
+ {result.status==='calculated'&&<><CommercialPriceGridPanel key={JSON.stringify(result.policy)} source={r} stress={result}/><RobustCommercialPricingPanel key={'robust:'+JSON.stringify(result.policy)} source={r} stress={result}/></>}
  <button type="button" className="secondary" onClick={()=>save(true)}>Exportar hipótesis JSON</button> <button type="button" className="secondary" onClick={()=>save(false)}>Exportar resultados JSON</button></>}
  </section>
 }
