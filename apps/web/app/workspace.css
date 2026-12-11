@@ -111,3 +111,5 @@ button:disabled{opacity:.55;cursor:not-allowed}
  .nx-data-density,.nx-data-toolbar{min-width:0}
  .nx-data-toolbar>label{min-width:0}
 }
+
+.nx-workspace-search{display:flex;align-items:center;gap:6px;flex:1 1 210px;max-width:420px;min-width:0}.nx-workspace-search input{flex:1 1 100px;min-width:0;min-height:44px}.nx-workspace-search button{flex:none;min-height:44px}.nx-workspace-search-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:600px){.nx-workspace-search{order:3;max-width:none;flex:1 1 100%;width:100%}}
