@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../../../lib/supabase'
-import {loadScenarioComparison,parseRevisionRefs,comparisonMetrics,type ScenarioComparison} from '../../../../features/financial-intelligence/scenario-comparison.mjs'
+import {LineComparisonWorkspace} from '../../../../features/financial-intelligence/line-comparison-workspace'
+import {analyzeSourceEconomics,type SourceEconomics} from '../../../../features/financial-intelligence/source-economics.mjs'
+import {loadScenarioComparison,compareScenarioRevisions,parseRevisionRefs,comparisonMetrics,type ScenarioComparison} from '../../../../features/financial-intelligence/scenario-comparison.mjs'
 import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,type SensitivityResult,type StressInput} from '../../../../features/financial-intelligence/operating-sensitivity.mjs'
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
@@ -65,11 +67,18 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  const query=await client.from('fi_scenario_heads').select('scenario_id,revision_id,revision,title,months',{count:'exact'}).eq('organization_id',org).order('created_at',{ascending:false}).order('scenario_id').limit(100)
  const options=(query.data??[]) as Head[]
  let selected:ScenarioReplay|null=null,comparison:ScenarioComparison|null=null,sensitivity:SensitivityResult|null=null,error:string|null=null,input:StressInput={...zeroStress}
+ let lineSources:SourceEconomics[]|null=null,lineError=false
  const scenario=one('scenario'),revision=one('revision'),refs=p.getAll('ref').filter(Boolean)
  try{
   if(query.error)throw Error('registry unavailable')
   if(scenario||revision){if(!scenario||!revision||!uuid.test(scenario)||!uuid.test(revision))throw Error('invalid scope');selected=await replayScenarioRevision(client,org,scenario,revision);if(!selected)throw Error('missing revision')}
-  if(['compare','investment','frontier','capital'].includes(one('mode')??'')){
+  if(one('mode')==='line-comparison'){
+   const parsed=parseRevisionRefs(refs),replays=await Promise.all(parsed.map(r=>replayScenarioRevision(client,org,r.scenario_id,r.revision_id)))
+   const verified=replays.filter((r):r is ScenarioReplay=>r!==null)
+   if(verified.length!==parsed.length)throw new ProjectionError('COMPARISON_REVISION_NOT_FOUND')
+   comparison=compareScenarioRevisions(org,verified)
+   try{if(verified.some(r=>!r.operating_source))throw Error('source');lineSources=verified.map(analyzeSourceEconomics)}catch{lineError=true}
+  }else if(['compare','investment','frontier','capital'].includes(one('mode')??'')){
    comparison=await loadScenarioComparison(client,org,parseRevisionRefs(refs))
   }else if(one('mode')==='stress'){
    if(!selected)throw Error('missing revision')
@@ -148,6 +157,8 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
  {comparison&&<section className="panel"><h2>Financiación común ante distintos escenarios</h2><p>Compara un mismo préstamo y cronograma en todas estas revisiones, sin promediar brechas de caja.</p><Link href={'/finance/intelligence/seasonal-financing/robust?'+compareApi}>Evaluar financiación robusta →</Link></section>}
+ {comparison&&<section className="panel"><h2>Rentabilidad comparada por líneas comerciales</h2><p>Distribuye las hipótesis y gastos operativos de cada revisión entre líneas comunes. Conserva la conciliación del resultado total y las partidas sin asignación.</p><Link href={'/finance/intelligence/analysis?'+new URLSearchParams([...compareApi,['mode','line-comparison']])}>Comparar líneas comerciales →</Link>{lineError&&<p role="alert">Todas las revisiones deben conservar hipótesis operativas verificadas para comparar las líneas.</p>}</section>}
+ {comparison&&lineSources&&<LineComparisonWorkspace key={comparison.variants.map(v=>v.input_sha256).join(':')} comparison={comparison} sources={lineSources}/>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
  {comparison&&<CapitalAlternativesPanel comparison={comparison} params={p}/>}
  <WeightedScenariosPanel comparison={comparison} result={weightedScenarios} error={weightedScenariosError} params={p}/>
