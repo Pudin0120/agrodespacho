@@ -12,3 +12,8 @@ export const projectStressFields:Readonly<Record<keyof ProjectStress,string>>
 export function defaultProjectPolicy(currency?:string):ProjectPolicy
 export function validateProjectPolicy(input:unknown):ProjectPolicy
 export function evaluateProductiveProject(input:ProjectPolicy):ProductiveProject
+
+export type ProjectComparisonLimits={maximum_initial_funding:string|null;maximum_annual_deficit:string|null;require_stressed_nonnegative:boolean}
+export type ProjectComparisonRow={id:string;title:string;base_npv:string;base_npv_sign:ProjectSign;stressed_npv:string;stressed_npv_sign:ProjectSign;base_initial_funding:string;stressed_initial_funding:string;base_annual_deficit:string;stressed_annual_deficit:string;maximum_initial_funding:string;maximum_annual_deficit:string;feasible:boolean;blockers:string[];base_rank:number;stressed_rank:number;dominated_by:string[]|null}
+export type ProductiveProjectComparison={schema_version:1;source:'explicit_mutually_exclusive_productive_project_comparison';currency_code:string;price_basis:'nominal'|'real';annual_discount_bps:number;horizon_years:number;limits:ProjectComparisonLimits;projects:ProjectPolicy[];rows:ProjectComparisonRow[];best_base_ids:string[];best_stressed_ids:string[];efficient_ids:string[];policies:Record<string,string|number>}
+export function compareProductiveProjects(inputs:ProjectPolicy[],limits:ProjectComparisonLimits):ProductiveProjectComparison
