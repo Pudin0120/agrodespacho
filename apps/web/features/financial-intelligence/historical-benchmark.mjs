@@ -65,8 +65,33 @@ export function buildHistoricalBenchmark(series,months,comparison){
  }
  return {schema_version:1,source:'internal_approved_history_benchmark',organization_id:series.organization_id,currency_code:series.currency_code,comparison,months,reference:base,current:target,continuity:{start_month:window[0],end_month:window.at(-1),expected_months:window.length,approved_months:series.months.filter(r=>r.status==='approved'&&r.metrics).length},status:blockers.length?'blocked':'comparable',blockers,metrics,policies:{scope:'same_enterprise_only_not_external_peer_benchmark',flow:'sum_equal_length_periods',stock:'last_month_of_each_period',ratio:'ratio_of_aggregates_not_average_of_monthly_ratios',continuity:'every_month_between_reference_and_current_must_be_approved_and_comparable',percentage_delta:'percentage_points_for_ratios',relative_change:'only_positive_reference_money_metrics',official_ledger_writes:0}}
 }
+// Each change in direct contribution is decomposed exactly into revenue and
+// cost movements. No inferred price/volume or causal attribution is made.
+export function buildBenchmarkBridge(result){
+ check(result?.source==='internal_approved_history_benchmark','INVALID_BENCHMARK_SOURCE')
+ if(result.status!=='comparable'||!result.metrics)return null
+ const by=new Map(result.metrics.map(r=>[r.key,r]))
+ const value=(k,field)=>{const r=by.get(k);check(r&&r[field]!==null,'BENCHMARK_BRIDGE_SOURCE_MISSING');return money(r[field])}
+ const entries=['reference','actual'].map(field=>{
+  const revenue=value('operating_revenue',field),cost=value('direct_costs',field),direct=value('direct_contribution',field),op=value('operating_profit',field),net=value('net_profit',field)
+  check(revenue-cost===direct,'BENCHMARK_BRIDGE_RECONCILIATION_FAILED')
+  return {revenue,cost,direct,op,net,opex:direct-op,below:net-op}
+ })
+ const [b,a]=entries
+ const components=[
+  {key:'revenue',label:'Variación de ingresos operativos',amount:a.revenue-b.revenue},
+  {key:'direct_costs',label:'Efecto de costos directos',amount:-(a.cost-b.cost)},
+  {key:'operating_expenses',label:'Efecto de gastos operativos netos de contribución',amount:-(a.opex-b.opex)},
+  {key:'below_operating',label:'Variación de partidas por debajo del resultado operativo',amount:a.below-b.below}
+ ]
+ let running=b.net
+ const rows=components.map(r=>{const before=running;running+=r.amount;return {key:r.key,label:r.label,amount:fmt(r.amount),before:fmt(before),after:fmt(running)}})
+ check(running===a.net&&rows.reduce((n,r)=>n+money(r.amount),0n)===a.net-b.net,'BENCHMARK_BRIDGE_RECONCILIATION_FAILED')
+ return {reference_net_profit:fmt(b.net),actual_net_profit:fmt(a.net),net_change:fmt(a.net-b.net),rows,reconciled:true,policy:'arithmetic_bridge_not_causal_attribution'}
+}
 export async function loadHistoricalBenchmark(client,org,end,months,comparison,version=null){
  check(uuid.test(org)&&(version===null||uuid.test(version)),'INVALID_SCOPE')
  const window=validateBenchmarkWindow(end,months,comparison)
- return buildHistoricalBenchmark(await loadHistoricalSeries(client,org,end,window.length,version),months,comparison)
+ const result=buildHistoricalBenchmark(await loadHistoricalSeries(client,org,end,window.length,version),months,comparison)
+ return {...result,profit_bridge:buildBenchmarkBridge(result)}
 }
