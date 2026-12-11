@@ -11,3 +11,8 @@ export function filterRange(from:unknown,to:unknown){
  const start=filterDate(from),end=filterDate(to)
  return {start,end,valid:(!from||!!start)&&(!to||!!end)&&(!start||!end||start<=end)}
 }
+
+/** Inclusive civil-day bounds for timestamp fields when the UI explicitly uses Colombia time. */
+export function bogotaDateBounds(range:ReturnType<typeof filterRange>){
+ return {start:range.valid&&range.start?range.start+'T00:00:00-05:00':'',end:range.valid&&range.end?range.end+'T23:59:59.999999-05:00':''}
+}
