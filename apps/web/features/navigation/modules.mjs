@@ -33,7 +33,8 @@ export const groups=[
  entry('/analytics','Inteligencia empresarial','Indicadores y reportes de gestión.',FIN),
  entry('/analytics/comparison','Comparación operativa','Variación de contribución, costos y cobertura entre períodos equivalentes.',FIN,'comparar rentabilidad despachos periodos'),
  entry('/analytics/concentration','Concentración comercial','Distribución de actividad y dependencia por agrupación operativa.',FIN,'clientes proveedores concentración hhi dependencia'),
- entry('/analytics/logistics-efficiency','Eficiencia logística','Costo por kilogramo y presentación, cobertura y variación de costos.',FIN,'flete transporte costo kg bulto eficiencia')]},
+ entry('/analytics/logistics-efficiency','Eficiencia logística','Costo por kilogramo y presentación, cobertura y variación de costos.',FIN,'flete transporte costo kg bulto eficiencia'),
+ entry('/analytics/logistics-efficiency/evidence','Evidencia de economía logística','Partidas de origen, cobertura y observaciones de costos y contribución.',FIN,'datos faltantes pesos costos revisión partidas despachos')]},
  {id:'finance',label:'Finanzas y contabilidad',description:'Liquidaciones, cartera, tesorería y libros',entries:[
  entry('/finance','Liquidaciones de transporte','Acuerdos, anticipos y saldos.',FIN),
  entry('/finance/producers','Liquidaciones de productores','Obligaciones con productores.',FIN),
