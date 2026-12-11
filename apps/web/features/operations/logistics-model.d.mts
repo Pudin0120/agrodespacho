@@ -7,3 +7,7 @@ export function weighingView(difference:unknown,tolerance:unknown):{difference:n
 export function quantityMilli(value:unknown,whole?:boolean):number|null
 export function deliveryBalance(quantity:unknown,accepted:unknown,rejected:unknown,missing:unknown,unit:string):{expected:number;total:number;remaining:number;valid:boolean;hasDifference:boolean}|null
 export function physicalDifference(reference:unknown,counted:unknown):number|null
+
+export function freeBalance(onHand:unknown,reserved:unknown):number|null
+export type AllocationRow={lot:string;sale:string;qty:unknown;kg:unknown;unit:string;customer:string;requiresSale:boolean}
+export function allocationReview(rows:readonly AllocationRow[],lots:readonly {id:string;product_id:string;presentation_id:string;on_hand_qty:unknown;reserved_qty:unknown;on_hand_kg:unknown;reserved_kg:unknown}[],sales:readonly {id:string;customer_id:string;product_id:string;presentation_id:string;pending_qty:unknown}[]):{issues:string[];weight:number;validRows:number;lotBalances:{id:string;usedQty:number;usedKg:number;remainingQty:number|null;remainingKg:number|null}[];saleBalances:{id:string;used:number;remaining:number|null}[]}

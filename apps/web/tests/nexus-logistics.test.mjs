@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {capacityView,tripStages,planningDays,weighingView,deliveryBalance,physicalDifference} from '../features/operations/logistics-model.mjs'
+import {capacityView,tripStages,planningDays,weighingView,deliveryBalance,physicalDifference,allocationReview,freeBalance} from '../features/operations/logistics-model.mjs'
 test('capacity gauge never hides overload or represents unknown as zero',()=>{
  assert.equal(capacityView(null,100),null)
  assert.equal(capacityView(10,0),null)
@@ -71,4 +71,18 @@ test('interactive prerequisites disable submission, not draft fields',()=>{
  assert.match(load('transform-forms.tsx'),/disabled=\{done\|\|!eligible\(lot\)\} submitDisabled=\{!ok\}/)
  assert.match(load('transform-forms.tsx'),/submitDisabled=\{selected.length<2/)
  assert.match(load('quality-forms.tsx'),/submitDisabled=\{!valid\}/)
+})
+
+test('allocations share exact balances across multiple stops',()=>{
+ const lots=[{id:'l',product_id:'p',presentation_id:'u',on_hand_qty:'0.3',reserved_qty:'0',on_hand_kg:'0.3',reserved_kg:'0'}],sales=[{id:'s',customer_id:'c',product_id:'p',presentation_id:'u',pending_qty:'0.3'}]
+ const row={lot:'l',sale:'s',customer:'c',requiresSale:true,unit:'kg',qty:'0.1',kg:'0.1'}
+ const good=allocationReview([row,{...row,qty:'0.2',kg:'0.2'}],lots,sales)
+ assert.deepEqual(good.issues,[])
+ assert.equal(good.weight,300)
+ assert.equal(good.lotBalances[0].remainingQty,0)
+ assert.equal(good.saleBalances[0].remaining,0)
+ assert.ok(allocationReview([row,{...row,qty:'0.3',kg:'0.3'}],lots,sales).issues.length>=2)
+ assert.equal(freeBalance('0.3','0.1'),200)
+ assert.equal(freeBalance(null,0),null)
+ assert.equal(allocationReview([{...row,customer:'other'}],lots,sales).validRows,0)
 })

@@ -47,3 +47,40 @@ export function physicalDifference(reference,counted){
  const a=quantityMilli(reference),b=quantityMilli(counted)
  return a===null||b===null?null:(b-a)/1000
 }
+
+/** Read-only draft validation. All amounts are integer thousandths, never rounded. */
+export function freeBalance(onHand,reserved){
+ const a=quantityMilli(onHand),b=quantityMilli(reserved)
+ return a===null||b===null||b>a?null:a-b
+}
+export function allocationReview(rows,lots,sales){
+ const lotIndex=new Map(lots.map(l=>[l.id,l])),saleIndex=new Map(sales.map(s=>[s.id,s]))
+ const lotTotals=new Map(),saleTotals=new Map(),issues=new Set()
+ let weight=0,validRows=0
+ for(const r of rows){
+  const l=lotIndex.get(r.lot),s=r.sale?saleIndex.get(r.sale):null
+  const q=quantityMilli(r.qty,['bag','crate','unit'].includes(r.unit)),kg=quantityMilli(r.kg)
+  if(!l||!r.unit||q===null||q<=0||kg===null||kg<=0){issues.add('Completa el lote, unidad, cantidad y peso de cada carga.');continue}
+  if(r.unit==='kg'&&q!==kg||r.unit==='tonne'&&q*1000!==kg){issues.add('Cantidad y peso no coinciden con la presentación.');continue}
+  if(r.requiresSale&&(!s||s.customer_id!==r.customer||s.product_id!==l.product_id||s.presentation_id!==l.presentation_id)){issues.add('La carga no coincide con el pedido y comprador seleccionados.');continue}
+  const old=lotTotals.get(l.id)??{qty:0,kg:0}
+  lotTotals.set(l.id,{qty:old.qty+q,kg:old.kg+kg})
+  if(r.requiresSale&&s)saleTotals.set(s.id,(saleTotals.get(s.id)??0)+q)
+  weight+=kg;validRows++
+ }
+ const lotBalances=[...lotTotals].map(([id,used])=>{
+  const l=lotIndex.get(id),q=freeBalance(l.on_hand_qty,l.reserved_qty),kg=freeBalance(l.on_hand_kg,l.reserved_kg)
+  const remainingQty=q===null?null:q-used.qty,remainingKg=kg===null?null:kg-used.kg
+  if(q===null||kg===null)issues.add('No se pudo verificar el saldo de un lote.')
+  else if(used.qty>q||used.kg>kg)issues.add('La suma de las cargas supera el saldo de un lote.')
+  else if((used.qty===q)!==(used.kg===kg))issues.add('Una asignación dejaría cantidad sin peso o peso sin cantidad.')
+  return {id,usedQty:used.qty,usedKg:used.kg,remainingQty,remainingKg}
+ })
+ const saleBalances=[...saleTotals].map(([id,used])=>{
+  const q=quantityMilli(saleIndex.get(id).pending_qty),remaining=q===null?null:q-used
+  if(remaining===null)issues.add('No se pudo verificar el saldo de un pedido.')
+  else if(remaining<0)issues.add('La suma de las cargas supera el saldo de un pedido.')
+  return {id,used,remaining}
+ })
+ return {issues:[...issues],weight,validRows,lotBalances,saleBalances}
+}
