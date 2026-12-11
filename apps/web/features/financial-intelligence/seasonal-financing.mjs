@@ -138,3 +138,58 @@ export async function loadSeasonalFinancing(client,org,scenario,revision,policy)
  const replay=await replayScenarioRevision(client,org,scenario,revision)
  return replay?evaluateSeasonalFinancing(replay,policy):null
 }
+
+export function validateSeasonalGrid(input){
+ check(own(input,['constraints','draw_months','principals','terms'])&&Array.isArray(input.draw_months)&&input.draw_months.length>=1&&input.draw_months.length<=12&&input.draw_months.every(m=>typeof m==='string'&&month.test(m))&&new Set(input.draw_months).size===input.draw_months.length&&Array.isArray(input.principals)&&input.principals.length>=1&&input.principals.length<=12&&input.draw_months.length*input.principals.length<=48,'INVALID_SEASONAL_GRID')
+ check(own(input.constraints,['reserve','minimum_coverage_bps','maximum_new_principal','maximum_tail_service','require_no_operational_issues']),'INVALID_SEASONAL_GRID_CONSTRAINTS')
+ const {alternatives,...constraints}=validateSeasonalPolicy({...input.constraints,alternatives:[]})
+ check(own(input.terms,['monthly_rate_bps','months','grace_months','method','upfront_fee']),'INVALID_SEASONAL_GRID_TERMS')
+ const principals=input.principals.map(decimal).sort((a,b)=>money(a)<money(b)?-1:money(a)>money(b)?1:0)
+ check(new Set(principals).size===principals.length,'DUPLICATE_SEASONAL_GRID_PRINCIPAL')
+ const loans=principals.map(principal=>validateLoan({principal,...input.terms}))
+ const {principal,...terms}=loans[0]
+ return {constraints,draw_months:[...input.draw_months].sort(),principals,terms}
+}
+export function parseSeasonalGridParams(q){
+ const one=k=>{const a=q.getAll(k);check(a.length===1,'INVALID_SEASONAL_GRID_PARAMETER');return a[0]}
+ const whole=k=>{const x=one(k);check(/^\d{1,6}$/.test(x),'INVALID_SEASONAL_GRID_PARAMETER');return Number(x)}
+ const base=parseSeasonalParams(q)
+ check(base.alternatives.length===0,'INVALID_SEASONAL_GRID_PARAMETER')
+ const {alternatives,...constraints}=base
+ return validateSeasonalGrid({constraints,draw_months:q.getAll('draw'),principals:one('principals').split(','),terms:{monthly_rate_bps:whole('grid_rate'),months:whole('grid_months'),grace_months:whole('grid_grace'),method:one('grid_method'),upfront_fee:one('grid_fee')}})
+}
+export function encodeSeasonalGridParams(input){
+ const p=validateSeasonalGrid(input),q=encodeSeasonalParams({...p.constraints,alternatives:[]})
+ for(const m of p.draw_months)q.append('draw',m)
+ q.set('principals',p.principals.join(','))
+ q.set('grid_rate',String(p.terms.monthly_rate_bps));q.set('grid_months',String(p.terms.months));q.set('grid_grace',String(p.terms.grace_months));q.set('grid_method',p.terms.method);q.set('grid_fee',p.terms.upfront_fee)
+ return q
+}
+export function evaluateSeasonalGrid(replay,input){
+ const grid=validateSeasonalGrid(input),r=replay?.revision,projection=replay?.projection
+ check(r?.status==='saved_inputs'&&projection?.source==='prospective_simulation_only'&&projection.organization_id===r.organization_id&&projection.scenario_id===r.scenario_id&&projection.classification_version_id===r.classification_version_id&&projection.source_period_id===r.period_id,'SEASONAL_REVISION_REQUIRED')
+ check(grid.draw_months.every(d=>projection.months.some(m=>m.month_start===d)),'SEASONAL_DRAW_OUTSIDE_HORIZON')
+ const p={...grid.constraints,alternatives:[]},recorded=analyzeRecordedDebt(projection,replay.operating_source),liq=analyzeProjectionLiquidity(projection,p.reserve)
+ const reference=evaluate(projection,liq,recorded,p,null).summary
+ const rows=[]
+ for(const draw_month of grid.draw_months)for(const principal of grid.principals){
+  const alternative={draw_month,loan:{principal,...grid.terms}}
+  const c=evaluate(projection,liq,recorded,p,alternative)
+  rows.push({id:draw_month+':'+principal,alternative,summary:c.summary})
+ }
+ const feasible=rows.filter(r=>r.summary.feasible),cmp=(a,b)=>{
+  for(const k of ['new_principal','total_new_financing_cost','new_service_after_horizon']){
+   const d=money(a.summary[k])-money(b.summary[k]);if(d!==0n)return d<0n?-1:1
+  }
+  const d=money(b.summary.minimum_cash)-money(a.summary.minimum_cash)
+  return d===0n?0:d<0n?-1:1
+ }
+ const ranked=[...feasible].sort(cmp),best=ranked[0]??null
+ const report={schema_version:1,source:'bounded_seasonal_financing_grid',organization_id:r.organization_id,scenario_id:r.scenario_id,revision_id:r.revision_id,input_sha256:r.input_sha256,currency_code:projection.currency_code,start_month:projection.start_month,end_month_exclusive:projection.end_month_exclusive,grid,reference,rows,feasible_count:feasible.length,status:reference.feasible?'reference_feasible':feasible.length?'grid_feasible':'no_grid_feasible',smallest_tested_feasible_principal:best?.summary.new_principal??null,leading_ids:best?ranked.filter(x=>cmp(x,best)===0).map(x=>x.id):[],policies:{search:'exhaustive_explicit_cartesian_grid_maximum_48; not_continuous_optimization_or_global_minimum',ranking:'feasible_only; smaller_principal_then_total_cost_then_tail_service_then_higher_minimum_cash; exact_ties_preserved',reference:'separate_no_additional_credit_case; no_automatic_selection',timing:'same_month_open_draw_and_end_payment_as_seasonal_comparison',coverage:'explicit_service_proxy_not_contractual_DSCR; unknown_blocks_threshold',official_ledger_writes:0}}
+ return {...report,fingerprint:createHash('sha256').update(JSON.stringify(report),'utf8').digest('hex')}
+}
+export async function loadSeasonalGrid(client,org,scenario,revision,grid){
+ check([org,scenario,revision].every(v=>typeof v==='string'&&uuid.test(v)),'INVALID_SEASONAL_SCOPE')
+ const replay=await replayScenarioRevision(client,org,scenario,revision)
+ return replay?evaluateSeasonalGrid(replay,grid):null
+}
