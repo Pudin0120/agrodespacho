@@ -1,25 +1,17 @@
 'use client'
 import {useEffect} from 'react'
+import {recoveryDestination} from './recovery-destination.mjs'
 
-// The dashboard may issue a default recovery email targeting Site URL (/).
-// Move only an explicit recovery fragment to the dedicated form; never log it,
-// place it in a query string or establish an ERP session here.
+// An implicit recovery link may return to the configured Site URL, rather
+// than the redirect requested by the app. Never redeem credentials here.
 export function RecoveryLinkRedirect(){
  useEffect(()=>{
   function inspect(){
-   if(window.location.pathname!=='/')return
-   const hash=new URLSearchParams(window.location.hash.slice(1)),query=new URLSearchParams(window.location.search)
-   if(hash.get('type')==='recovery'||(hash.has('error_code')&&hash.has('error'))){
-    window.location.replace('/recover'+window.location.hash);return
-   }
-   if(query.get('type')==='recovery'&&query.has('token_hash')){
-    const fragment=new URLSearchParams({type:'recovery',token_hash:query.get('token_hash')!})
+   const target=recoveryDestination(window.location.pathname,window.location.search,window.location.hash)
+   if(target){
+    // Remove the original query/fragment from history before navigation.
     window.history.replaceState(window.history.state,'','/')
-    window.location.replace('/recover#'+fragment.toString());return
-   }
-   if(query.has('error_code')&&query.has('error')){
-    window.history.replaceState(window.history.state,'','/')
-    window.location.replace('/recover#error=access_denied&error_code=invalid_link')
+    window.location.replace(target)
    }
   }
   inspect()

@@ -28,3 +28,11 @@ test('access shell covers login, join and recovery without external assets',()=>
  assert.match(read('features/account/forms.tsx'),/\/api\/account/)
  assert.match(read('features/account/mfa-settings.tsx'),/\/api\/account\/mfa/)
 })
+
+test('root login recovery uses explicit same-screen mode before session lookup',()=>{
+ const page=read('app/page.tsx')
+ assert.match(page,/href="\/\?recover=1"/)
+ assert.ok(page.indexOf("params.recover==='1'")<page.indexOf('client.auth.getUser()'))
+ assert.match(page,/<RecoveryForm\/>/)
+ assert.match(read('app/actions.ts'),/supabase\(\{writeCookies:true\}\)/)
+})
