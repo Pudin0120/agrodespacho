@@ -47,8 +47,7 @@ function simulate(b,a,fixedShare){
 const encode=(o,ks)=>Object.fromEntries(ks.map(k=>[k,fmt(o[k])]))
 const sum=(rows,ks)=>Object.fromEntries(ks.map(k=>[k,rows.reduce((n,r)=>n+r[k],0n)]))
 const describe=b=>({...encode(b,keys),contribution_per_kg:ratio(b.contribution,b.weight_kg),logistics_per_kg:ratio(b.logistics_cost,b.weight_kg),contribution_margin_percent:pct(b.contribution,b.direct_sales+b.commissions)})
-export function analyzeCommercialStress(source,input){
- const policy=validateCommercialStress(input)
+function commercialCoverage(source){
  check(source?.source==='completed_dispatch_matched_unit_economics'&&Array.isArray(source.groups)&&source.groups.length<=12000,'INVALID_COMMERCIAL_SOURCE')
  const blockers=[],s=source.summary
  if(source.status!=='calculated'||!s)blockers.push('incomplete_read')
@@ -57,10 +56,19 @@ export function analyzeCommercialStress(source,input){
   if(!s.items)blockers.push('empty_period')
   if(!s.commercial?.complete||s.commercial.items!==s.items)blockers.push('incomplete_commercial_equation')
  }
+ return blockers
+}
+function commercialBase(source){
+ const s=source.summary,base=source.groups.map(sourceRow),total=sum(base,keys),expected=sourceRow({...s,key:'total'})
+ check(base.reduce((n,g)=>n+g.items,0)===s.items&&keys.every(k=>total[k]===expected[k]),'COMMERCIAL_TOTAL_MISMATCH')
+ return {base,total}
+}
+export function analyzeCommercialStress(source,input){
+ const policy=validateCommercialStress(input)
+ const blockers=commercialCoverage(source)
  const report={schema_version:1,source:'historical_commercial_volume_price_stress',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,coverage:source.coverage,policy,blockers,policies:{basis:'historical_completed_dispatches; each_row_equation_verified; own_sales_and_commissions_separate',volume:'same_proportional_weight_and_variable_component_change_within_each_group; constant_mix_and_loss_intensity; no_price_elasticity_or_capacity_prediction',fixed:'explicit_user_defined_share_of_historical_logistics_cost; remains_at_zero_volume; not_observed_fixed_cost_classification',rounding:'eight_decimal_fixed_point; group_component_rounding_at_each_explicit_step',bridge:'sequential_volume_then_price_cost_changes; signed_contribution_effects_reconcile_exactly; order_dependent_not_causal',margin:'contribution_over_own_sales_plus_commissions; not_accounting_margin_or_net_profit',scope:'no_inventory_cash_tax_contract_or_official_ledger_changes',official_ledger_writes:0}}
  if(blockers.length)return {...report,status:'blocked',baseline:null,cases:[],frontier:[]}
- const base=source.groups.map(sourceRow),total=sum(base,keys),expected=sourceRow({...s,key:'total'})
- check(base.reduce((n,g)=>n+g.items,0)===s.items&&keys.every(k=>total[k]===expected[k]),'COMMERCIAL_TOTAL_MISMATCH')
+ const {base,total}=commercialBase(source)
  const min=exact(policy.minimum_contribution),max=policy.maximum_logistics_cost===null?null:exact(policy.maximum_logistics_cost)
  const cases=policy.alternatives.map((a,i)=>{
   const calc=base.map(b=>({b,...simulate(b,a,policy.fixed_logistics_share_bps)})),t=sum(calc.map(r=>r.next),keys),bridge=sum(calc.map(r=>r.bridge),bridgeKeys)
@@ -74,4 +82,36 @@ export function analyzeCommercialStress(source,input){
  const feasible=cases.filter(c=>c.feasible)
  const dominates=(a,b)=>exact(a.totals.contribution)>=exact(b.totals.contribution)&&exact(a.totals.logistics_cost)<=exact(b.totals.logistics_cost)&&(exact(a.totals.contribution)>exact(b.totals.contribution)||exact(a.totals.logistics_cost)<exact(b.totals.logistics_cost))
  return {...report,status:'calculated',baseline:describe(total),cases,frontier:feasible.filter(a=>!feasible.some(b=>b.key!==a.key&&dominates(b,a))).map(c=>c.key)}
+}
+
+export function validateCommercialPriceGrid(input){
+ check(own(input,['fixed_logistics_share_bps','minimum_contribution','maximum_logistics_cost','assumptions','volume_points','minimum_price_bps','maximum_price_bps'])&&Array.isArray(input.volume_points)&&input.volume_points.length>=1&&input.volume_points.length<=12&&input.volume_points.every(v=>Number.isSafeInteger(v)&&v>=-10000&&v<=30000)&&new Set(input.volume_points).size===input.volume_points.length,'INVALID_COMMERCIAL_PRICE_GRID')
+ const k=['commission_bps','goods_cost_bps','loss_cost_bps','variable_logistics_bps','fixed_logistics_bps']
+ check(own(input.assumptions,k)&&Number.isSafeInteger(input.minimum_price_bps)&&Number.isSafeInteger(input.maximum_price_bps)&&input.minimum_price_bps>=-10000&&input.maximum_price_bps<=30000&&input.minimum_price_bps<=input.maximum_price_bps,'INVALID_COMMERCIAL_PRICE_GRID')
+ const p=validateCommercialStress({fixed_logistics_share_bps:input.fixed_logistics_share_bps,minimum_contribution:input.minimum_contribution,maximum_logistics_cost:input.maximum_logistics_cost,alternatives:[{label:'Hipótesis común',volume_bps:0,sales_price_bps:0,...input.assumptions}]})
+ return {fixed_logistics_share_bps:p.fixed_logistics_share_bps,minimum_contribution:p.minimum_contribution,maximum_logistics_cost:p.maximum_logistics_cost,assumptions:Object.fromEntries(k.map(field=>[field,p.alternatives[0][field]])),volume_points:[...input.volume_points].sort((a,b)=>a-b),minimum_price_bps:input.minimum_price_bps,maximum_price_bps:input.maximum_price_bps}
+}
+export function analyzeCommercialPriceGrid(source,input){
+ const policy=validateCommercialPriceGrid(input),blockers=commercialCoverage(source)
+ const report={schema_version:1,source:'bounded_commercial_price_threshold_grid',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,coverage:source.coverage,policy,blockers,policies:{scope:'same_reconciled_reviewed_completed_dispatch_base_as_commercial_stress',search:'integer_basis_point_price_adjustment_on_explicit_bounded_interval_at_each_volume; binary_search_on_monotone_rounded_own_sales; no_global_continuous_optimum',assumptions:'all_non_price_assumptions_fixed; own_sales_only_price_adjustment; commission_income_separate',feasibility:'minimum_total_contribution_and_optional_maximum_logistics_cost; no_capacity_or_customer_response_model',interpretation:'required_price_adjustment_under_hypotheses_not_a_recommended_or_observed_market_price',official_ledger_writes:0}}
+ if(blockers.length)return {...report,status:'blocked',baseline:null,rows:[]}
+ const {base,total}=commercialBase(source),minimum=exact(policy.minimum_contribution),maximum=policy.maximum_logistics_cost===null?null:exact(policy.maximum_logistics_cost)
+ const rows=policy.volume_points.map(volume_bps=>{
+  // Compute non-price terms once. Own-sales values here already include
+  // the rounded volume effect, exactly as in simulate().
+  const partial=base.map(b=>simulate(b,{label:'Grid',volume_bps,sales_price_bps:0,...policy.assumptions},policy.fixed_logistics_share_bps).next)
+  const t=sum(partial,keys),constant=t.commissions-t.goods_cost-t.loss_cost-t.logistics_cost
+  const revenueAt=bps=>partial.reduce((n,r)=>n+change(r.direct_sales,bps),0n)
+  const evaluate=bps=>{const direct_sales=revenueAt(bps);return describe({...t,direct_sales,contribution:direct_sales+constant})}
+  const lo=policy.minimum_price_bps,hi=policy.maximum_price_bps,lowRevenue=revenueAt(lo),highRevenue=revenueAt(hi)
+  const common={volume_bps,price_sensitive:partial.some(r=>r.direct_sales>0n),logistics_cost:fmt(t.logistics_cost),weight_kg:fmt(t.weight_kg),contribution_at_lower_bound:fmt(lowRevenue+constant),contribution_at_upper_bound:fmt(highRevenue+constant)}
+  if(maximum!==null&&t.logistics_cost>maximum)return {...common,status:'logistics_limit',minimum_feasible_price_bps:null,totals:null,previous_price_contribution:null}
+  if(highRevenue+constant<minimum)return {...common,status:'target_unreachable',minimum_feasible_price_bps:null,totals:null,previous_price_contribution:null}
+  let left=lo,right=hi
+  while(left<right){const mid=Math.floor((left+right)/2);if(revenueAt(mid)+constant>=minimum)right=mid;else left=mid+1}
+  const prior=left>lo?revenueAt(left-1)+constant:null,totals=evaluate(left)
+  check(revenueAt(left)+constant>=minimum&&(prior===null||prior<minimum),'COMMERCIAL_PRICE_GRID_BOUNDARY_MISMATCH')
+  return {...common,status:'feasible',minimum_feasible_price_bps:left,totals,previous_price_contribution:fmt(prior)}
+ })
+ return {...report,status:'calculated',baseline:describe(total),rows}
 }
