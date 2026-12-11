@@ -23,7 +23,7 @@ function prepare(source,scenario){
  return parts
 }
 export function validateCollectionActionPolicy(source,p){
- check(own(p,['stress_policy','case_key','actions'])&&Array.isArray(p.actions)&&p.actions.length>=1&&p.actions.length<=24,'INVALID_COLLECTION_ACTION_POLICY')
+ check(own(p,['stress_policy','case_key','actions'])&&Array.isArray(p.actions)&&p.actions.length<=24,'INVALID_COLLECTION_ACTION_POLICY')
  const stress=validateCollectionStressPolicy(p.stress_policy)
  check(typeof p.case_key==='string'&&(p.case_key==='reference'||stress.alternatives.some((_,i)=>p.case_key==='alternative_'+(i+1))),'INVALID_COLLECTION_ACTION_CASE')
  const ids=new Set(source.parties.filter(r=>r.direction==='in').map(r=>r.party_id)),seen=new Set()
@@ -78,14 +78,15 @@ export function analyzeCollectionActions(source,input){
  })
  check(received===exact(base.received)+fromLater&&paid===exact(base.paid)&&balance===opening+received-paid&&fromLater<=exact(base.later_in),'COLLECTION_ACTION_RECONCILIATION_FAILED')
  const critical=base.first_reserve_breach
+ const initial_reserve_gap=fmt(max(0n,reserve-opening))
  // Opportunities are measured against the unmodified selected stress trajectory.
  // They are not ranked by creditworthiness or claimed likelihood of recovery.
  const priorities=critical===null?[]:[...byParty].map(([party_id,list])=>{
   const candidates=list.filter(p=>p.effective>critical)
   const eligible=candidates.reduce((n,p)=>n+p.realized,0n),after=candidates.filter(p=>p.effective>=source.end_exclusive).reduce((n,p)=>n+p.realized,0n)
   return {party_id,eligible,after,components:candidates.length}
- }).filter(p=>p.eligible>0n).sort((a,b)=>a.eligible===b.eligible?a.party_id.localeCompare(b.party_id):a.eligible>b.eligible?-1:1).map(p=>({party_id:p.party_id,eligible_amount:fmt(p.eligible),after_horizon:fmt(p.after),components:p.components,earliest_target_date:critical}))
- const summary={accelerated:fmt(shifted),from_after_horizon:fmt(fromLater),received:fmt(received),paid:fmt(paid),later_in:fmt(exact(base.later_in)-fromLater),unrealized_receipts:base.unrealized_receipts,undated_in:base.undated_in,undated_out:base.undated_out,closing_cash:fmt(balance),minimum_cash:fmt(minimum),maximum_reserve_gap:fmt(max(0n,reserve-minimum)),gap_reduction:fmt(exact(base.maximum_reserve_gap)-max(0n,reserve-minimum)),first_reserve_breach:first,feasible:minimum>=reserve}
+ }).filter(p=>p.eligible>0n).sort((a,b)=>a.eligible===b.eligible?a.party_id.localeCompare(b.party_id):a.eligible>b.eligible?-1:1).map(p=>({party_id:p.party_id,eligible_amount:fmt(p.eligible),after_horizon:fmt(p.after),components:p.components,target_date:critical}))
+ const summary={initial_reserve_gap,accelerated:fmt(shifted),from_after_horizon:fmt(fromLater),received:fmt(received),paid:fmt(paid),later_in:fmt(exact(base.later_in)-fromLater),unrealized_receipts:base.unrealized_receipts,undated_in:base.undated_in,undated_out:base.undated_out,closing_cash:fmt(balance),minimum_cash:fmt(minimum),maximum_reserve_gap:fmt(max(0n,reserve-minimum)),gap_reduction:fmt(exact(base.maximum_reserve_gap)-max(0n,reserve-minimum)),first_reserve_breach:first,feasible:minimum>=reserve}
  check(exact(summary.gap_reduction)>=0n,'COLLECTION_ACTION_RESERVE_REGRESSION')
  return {...report,status:'calculated',baseline:{key:base.key,label:base.label,received:base.received,minimum_cash:base.minimum_cash,closing_cash:base.closing_cash,maximum_reserve_gap:base.maximum_reserve_gap,first_reserve_breach:critical},summary,actions,daily,priorities}
 }
