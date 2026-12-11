@@ -9,12 +9,13 @@ export function ProcessTemplateForm({org,kind,version,initial,title}:{org:string
  const [steps,setSteps]=useState<StepDefinition[]>(initial?.length?initial:[emptyStep()])
  function change(i:number,patch:Partial<StepDefinition>){setSteps(rows=>rows.map((r,j)=>j===i?{...r,...patch}:r))}
  function remove(i:number){setSteps(rows=>rows.filter((_,j)=>j!==i).map(r=>({...r,depends_on:r.depends_on.filter(p=>p!==i+1).map(p=>p>i+1?p-1:p)})))}
- return <FinanceForm org={org} action="process.publish" label="Publicar nueva versión" disabled={steps.some(s=>s.title.trim().length<3)} build={f=>({rule_kind:kind,title:val(f,'title'),expected_version:version,definition:steps.map(s=>({...s,title:s.title.trim()}))})}>
+ return <FinanceForm org={org} action="process.publish" label="Publicar nueva versión" submitDisabled={steps.some(s=>s.title.trim().length<3)} build={f=>({rule_kind:kind,title:val(f,'title'),expected_version:version,definition:steps.map(s=>({...s,title:s.title.trim()}))})}>
  <label>Nombre del flujo<input name="title" required minLength={3} maxLength={120} defaultValue={title??''}/></label>
+ <div className="nx-trip-facts" role="status"><div><small>Pasos definidos</small><strong>{steps.length} / 12</strong></div><div><small>Con revisión independiente</small><strong>{steps.filter(s=>s.requires_review).length}</strong></div><div><small>Sin nombre válido</small><strong>{steps.filter(s=>s.title.trim().length<3).length}</strong></div></div>
  {steps.map((s,i)=><div className="op-record" key={i}><h4>Paso {i+1}</h4><label>Actividad<input required minLength={3} maxLength={120} value={s.title} onChange={e=>change(i,{title:e.target.value})}/></label>
  <label className="confirm"><input type="checkbox" checked={s.requires_review} onChange={e=>change(i,{requires_review:e.target.checked})}/>Exigir revisión independiente</label>
  {i>0&&<fieldset><legend>Dependencias previas</legend>{steps.slice(0,i).map((prev,j)=><label className="confirm" key={j}><input type="checkbox" checked={s.depends_on.includes(j+1)} onChange={e=>change(i,{depends_on:e.target.checked?[...s.depends_on,j+1].sort((a,b)=>a-b):s.depends_on.filter(p=>p!==j+1)})}/>{j+1}. {prev.title||'Actividad sin nombre'}</label>)}</fieldset>}
- {steps.length>1&&<button type="button" onClick={()=>remove(i)}>Quitar paso</button>}</div>)}
+ {steps.length>1&&<button type="button" onClick={()=>{if(window.confirm('¿Quitar el paso y actualizar sus dependencias?'))remove(i)}}>Quitar paso</button>}</div>)}
  <button type="button" disabled={steps.length>=12} onClick={()=>setSteps(s=>[...s,{...emptyStep(),depends_on:[s.length]}])}>Añadir paso</button>
  <p>Las versiones anteriores y los procesos iniciados se conservan. Los pasos son tareas internas; no ejecutan pagos, cambios de inventario ni emisiones fiscales.</p><label className="confirm"><input type="checkbox" required/>Confirmo la publicación para nuevas tareas.</label></FinanceForm>
 }
