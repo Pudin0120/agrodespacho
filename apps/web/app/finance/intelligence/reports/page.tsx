@@ -24,7 +24,7 @@ function cell(s:ReportSection,row:ReportRow,c:ReportColumn,currency:string){
  if(v===null)return '—'
  if(c.key==='unit')return units[v]??v
  if(unit==='money'){
-  const code=s.id==='history'?row.values.currency:currency
+  const code=['history','capital_history'].includes(s.id)?row.values.currency:currency
   return code&&/^[A-Z]{3}$/.test(code)?formatFinancialAmount(v,code):v
  }
  if(unit==='percent')return v+' %'
