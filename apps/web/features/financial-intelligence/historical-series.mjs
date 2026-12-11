@@ -1,6 +1,7 @@
 import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {FinancialReadError} from './closed-ledger.mjs'
 import {buildApprovedStatements} from './historical-statements.mjs'
+import {analyzeHistoricalIndicators} from './indicators.mjs'
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function check(ok,code){if(!ok)throw new FinancialReadError(code)}
@@ -27,7 +28,18 @@ function extract(org,period,record,version){
  const classification=new Map(record.mappings.map(m=>[m.account_id,m.bucket]))
  return {statement,classification,accounts:new Map(record.accounts.map(a=>[a.account_id,a]))}
 }
-export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endVersion=null}={}){
+const capitalKeys=['trade_receivables','inventory','producer_advances','trade_payables','producer_payables','transport_payables']
+const cycleKeys=['working_capital','operating_working_capital','current_ratio','quick_ratio','cash_ratio','receivable_days_proxy','inventory_days_proxy','payable_days_proxy','cash_conversion_cycle_proxy']
+function capitalCycle(statement,prior,comparable){
+ const m=analyzeHistoricalIndicators(statement,comparable?prior.statement:null).periods[0]
+ const closing=Object.fromEntries(capitalKeys.map(k=>[k,statement.balance_sheet.buckets[k]]))
+ const opening=comparable?Object.fromEntries(capitalKeys.map(k=>[k,prior.statement.balance_sheet.buckets[k]])):null
+ const delta=opening?Object.fromEntries(capitalKeys.map(k=>[k,fmt(moneyToMinor(closing[k])-moneyToMinor(opening[k]))])):null
+ const operating=b=>capitalKeys.reduce((n,k,i)=>n+(i<3?1n:-1n)*moneyToMinor(b[k]),0n)
+ check(fmt(operating(closing))===m.metrics.operating_working_capital.value,'HISTORY_CAPITAL_RECONCILIATION_FAILED')
+ return {opening_version_id:comparable?prior.statement.classification.id:null,opening_period_id:comparable?prior.statement.period_id:null,continuity:comparable?'verified':'unavailable',calendar_days:m.calendar_days,closing,opening,delta,operating_capital_change:delta?fmt(operating(delta)):null,metrics:Object.fromEntries(cycleKeys.map(k=>[k,m.metrics[k]]))}
+}
+export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endVersion=null,includeCapitalCycle=false}={}){
  check(uuid.test(org)&&(endVersion===null||uuid.test(endVersion)),'INVALID_SCOPE')
  const months=monthWindow(endMonth,count),wanted=new Set(months)
  check(Array.isArray(periods)&&Array.isArray(envelopes)&&periods.length===envelopes.length&&periods.length<=months.length,'INVALID_HISTORY_SOURCE')
@@ -78,7 +90,7 @@ export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endV
   const comparable=previous!==null&&previous.statement.currency_code===s.currency_code&&!adjacentChanged&&!disappearing&&!discontinuities
   const metrics={operating_revenue:s.income_statement.operating_revenue,direct_costs:s.income_statement.direct_costs,operating_profit:s.income_statement.operating_profit,net_profit:s.income_statement.net_profit,total_assets:s.balance_sheet.total_assets,total_liabilities:s.balance_sheet.total_liabilities,total_equity:s.balance_sheet.total_equity,working_capital:s.balance_sheet.working_capital,cash:s.balance_sheet.buckets.cash}
   const delta=comparable?Object.fromEntries(Object.entries(metrics).map(([k,v])=>[k,fmt(moneyToMinor(v)-moneyToMinor(previous.metrics[k]))])):null
-  records.push({month_start:month,status:'approved',period_id:p.period_id,currency_code:p.currency_code,classification_version_id:s.classification.id,revision:s.classification.revision,metrics,change_from_previous:delta,classification_changes:changed,cumulative_accounts_missing:disappearing,movement_discontinuities:discontinuities})
+  records.push({month_start:month,status:'approved',period_id:p.period_id,currency_code:p.currency_code,classification_version_id:s.classification.id,revision:s.classification.revision,metrics,change_from_previous:delta,classification_changes:changed,cumulative_accounts_missing:disappearing,movement_discontinuities:discontinuities,...(includeCapitalCycle?{capital_cycle:capitalCycle(s,previous,comparable)}:{})})
   statements.push(s);currencySet.add(s.currency_code)
   previous={statement:s,mapping:map,accounts,metrics}
  }
@@ -89,7 +101,7 @@ export function buildHistoricalSeries(org,endMonth,count,periods,envelopes,{endV
  const totals=blockers.length?null:Object.fromEntries(metricKeys.map(k=>[k,sumField(statements,k)]))
  return {schema_version:1,organization_id:org,start_month:months[0],end_month:endMonth,month_count:months.length,approved_months:statements.length,missing_months:months.length-statements.length,currency_code:currencySet.size===1?[...currencySet][0]:null,months:records,comparability:{changes,blockers},period_income_totals:totals}
 }
-export async function loadHistoricalSeries(client,org,endMonth,count=12,endVersion=null){
+export async function loadHistoricalSeries(client,org,endMonth,count=12,endVersion=null,{includeCapitalCycle=false}={}){
  check(uuid.test(org)&&(endVersion===null||uuid.test(endVersion)),'INVALID_SCOPE')
  const window=monthWindow(endMonth,count)
  const q=await client.from('ledger_close_snapshots').select('organization_id,period_id,month_start,currency_code',{count:'exact'}).eq('organization_id',org).gte('month_start',window[0]).lte('month_start',endMonth).order('month_start',{ascending:true}).limit(count+1)
@@ -106,5 +118,5 @@ export async function loadHistoricalSeries(client,org,endMonth,count=12,endVersi
   }))
   envelopes.push(...batch)
  }
- return buildHistoricalSeries(org,endMonth,count,q.data,envelopes,{endVersion})
+ return buildHistoricalSeries(org,endMonth,count,q.data,envelopes,{endVersion,includeCapitalCycle})
 }
