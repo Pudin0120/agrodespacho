@@ -165,7 +165,10 @@ export async function saveVault(vault,next,beforeSave=async()=>{}){
   if(localStorage.getItem(KEY)!==vault.raw)throw Error('El espacio cambió en otra pestaña. Bloquea y vuelve a abrir.');
   const state=validateState(next);
   const old=vault.state.snapshot;
-  if(old&&state.snapshot&&(old.actor_id!==state.snapshot.actor_id||old.organization_id!==state.snapshot.organization_id)&&(state.drafts.length||state.dispatch_drafts.length||state.receipts.length))throw Error('No se pueden trasladar borradores o confirmaciones a otra cuenta.');
+  const nextScope=state.snapshot;
+  const scopeChanged=old&&(!nextScope||old.actor_id!==nextScope.actor_id||old.organization_id!==nextScope.organization_id);
+  // Pending operations belong to the original scope even if a caller omits them from the replacement.
+  if(scopeChanged&&(vault.state.drafts.length||(vault.state.dispatch_drafts??[]).length||state.drafts.length||state.dispatch_drafts.length||state.receipts.length))throw Error('No se pueden trasladar ni perder borradores o confirmaciones al cambiar a otra cuenta.');
   await beforeSave(state);
   const raw=await seal(vault.key,vault.salt,state);
   if(raw.length>1000000)throw Error('El catálogo y los borradores superan el límite del espacio cifrado. Conserva los datos anteriores.');

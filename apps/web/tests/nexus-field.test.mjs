@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {runInNewContext} from 'node:vm'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
 const {pendingSummary,recordState,loadSummary,photoQuota,fieldMatches,receiptKind,createFieldRenderState,mayEditDraft,validateReconciliation,reconciliationSummary}=await import('data:text/javascript;base64,'+Buffer.from(read('public/field/field-ui.js')).toString('base64'))
 test('pending counts distinguish missing photographs from zero',()=>{
@@ -22,7 +23,7 @@ test('field shell keeps every existing control and navigation clears on lock',()
 })
 test('offline cache adds only same-origin static presentation assets',()=>{
  const sw=read('public/field/sw.js'),html=read('public/field/index.html')
- assert.match(sw,/agro-field-shell-v12/)
+ assert.match(sw,/agro-field-shell-v13/)
  assert.match(sw,/'\/field\/field-ui.js'/)
  assert.match(sw,/credentials:'omit'/)
  assert.match(sw,/!allowed.has\(u.pathname\)/)
@@ -76,4 +77,43 @@ test('batch reconciliation rejects mismatched responses before local commits',()
  assert.throws(()=>validateReconciliation(batch,{ok:true,results:[{kind:'delivery',req:'a',status:'unknown'},{kind:'photo',req:'wrong',status:'committed',id:'confirmed-id'}]},valid));
  const rows=validateReconciliation(batch,{ok:true,results:[{kind:'delivery',req:'a',status:'unknown'},{kind:'photo',req:'b',status:'committed',id:'confirmed-id'}]},valid);
  assert.deepEqual(reconciliationSummary([rows[0],{...rows[1],cleanup:true},{status:'unchecked'}]),{confirmed:1,unresolved:1,unchecked:1,cleanup:1});
+})
+
+function workerHarness(override={}){
+ const listeners=new Map(),entries=new Map(),deleted=[]
+ const mime={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json'}
+ const asset=(path)=>({status:200,type:'basic',redirected:false,headers:new Headers({'Content-Type':mime[path.split('.').at(-1)]}),...override[path]})
+ const cache={put:async(path,value)=>{entries.set(path,value)},match:async(path)=>entries.get(path)}
+ const caches={open:async()=>cache,keys:async()=>[],delete:async(name)=>{deleted.push(name);entries.clear();return true}}
+ runInNewContext(read('public/field/sw.js'),{
+  self:{location:{origin:'https://erp.example'},addEventListener:(name,fn)=>listeners.set(name,fn),clients:{claim:async()=>{}}},
+  caches,URL,Response,Request:class{constructor(path,options){this.path=path;assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error')}},
+  fetch:async(request)=>asset(request.path)
+ })
+ const install=()=>{let result;listeners.get('install')({waitUntil:p=>{result=p}});return result}
+ const serve=(path,method='GET')=>{let result;listeners.get('fetch')({request:{url:new URL(path,'https://erp.example').href,method},respondWith:p=>{result=p}});return result}
+ return {entries,deleted,install,serve}
+}
+test('field cache rejects invalid static responses and never intercepts API requests',async()=>{
+ for(const replacement of [
+  {headers:new Headers({'Content-Type':'text/html'})},
+  {status:206},
+  {redirected:true},
+  {headers:new Headers({'Content-Type':'application/javascript','Set-Cookie':'test=1'})}
+ ]){
+  const worker=workerHarness({'/field/app.js':replacement})
+  await assert.rejects(worker.install(),/Static asset unavailable/)
+  assert.equal(worker.entries.size,0)
+  assert.deepEqual(worker.deleted,['agro-field-shell-v13'])
+ }
+ const worker=workerHarness()
+ await worker.install()
+ assert.equal(worker.entries.size,9)
+ assert.equal((await worker.serve('/field/index.html?org=test')).status,200)
+ assert.equal(worker.serve('/api/field'),undefined)
+ assert.equal(worker.serve('/field/app.js?version=1'),undefined)
+ assert.equal(worker.serve('/field/app.js','POST'),undefined)
+ assert.equal(worker.serve('https://other.example/field/app.js'),undefined)
+ worker.entries.set('/field/app.js',{status:200,type:'basic',redirected:false,headers:new Headers({'Content-Type':'text/html'})})
+ assert.equal((await worker.serve('/field/app.js')).status,503)
 })
