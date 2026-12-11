@@ -2,6 +2,7 @@
 import {useState,type FormEvent} from 'react'
 import {analyzeRobustCommercialPricing,type RobustCommercialPricing,type CommercialStressResult} from './commercial-volume-stress.mjs'
 import type {LogisticsEfficiency} from './logistics-efficiency.mjs'
+import {JointCommercialPricingPanel} from './joint-commercial-pricing-panel'
 import {NexusDataTable} from '../design/nexus-data-table'
 const adjustment=(v:number|null)=>v===null?'—':(v/100).toFixed(2)+' %'
 const reason:Record<string,string>={logistics_limit:'Costo logístico superior al máximo',target_unreachable:'Contribución insuficiente incluso al precio máximo'}
@@ -41,7 +42,7 @@ export function RobustCommercialPricingPanel({source,stress}:{source:LogisticsEf
  <NexusDataTable label="Precio común frente al peor escenario" columns={[{label:'Ajuste de precio'},{label:'Peor contribución',numeric:true},{label:'Mayor costo logístico',numeric:true},{label:'Escenario de menor contribución'},{label:'Cumple en todos'}]} rows={result.candidates.map(c=>({id:String(c.price_bps),search:String(c.price_bps),cells:[adjustment(c.price_bps),fmt(c.worst_contribution),fmt(c.maximum_logistics_cost),names(c.worst_scenario_keys),c.feasible?'Sí':'No']}))}/>
  {chosen&&<><label>Detalle del ajuste común<select value={chosen.price_bps} onChange={e=>setDetail(Number(e.target.value))}>{result.candidates.map(c=><option key={c.price_bps} value={c.price_bps}>{adjustment(c.price_bps)}</option>)}</select></label>
  <NexusDataTable label="Impacto y brecha en cada condición" columns={[{label:'Escenario'},{label:'Peso kg',numeric:true},{label:'Venta propia',numeric:true},{label:'Comisión',numeric:true},{label:'Contribución',numeric:true},{label:'Brecha de contribución',numeric:true},{label:'Exceso logístico',numeric:true},{label:'Estado'}]} rows={chosen.rows.map(r=>({id:r.key,search:r.label,cells:[r.label,r.totals.weight_kg,fmt(r.totals.direct_sales),fmt(r.totals.commissions),fmt(r.totals.contribution),fmt(r.contribution_shortfall),fmt(r.logistics_excess),r.feasible?'Cumple':'Incumple']}))}/></>}
- <p>La factibilidad se limita a las hipótesis seleccionadas. No sustituye la negociación, la verificación de demanda ni una evaluación de flujo de caja.</p></>}<button type="button" className="secondary" onClick={save}>Exportar evaluación robusta JSON</button></>}
+ <p>La factibilidad se limita a las hipótesis seleccionadas. No sustituye la negociación, la verificación de demanda ni una evaluación de flujo de caja.</p></>}<button type="button" className="secondary" onClick={save}>Exportar evaluación robusta JSON</button>{result.status==='calculated'&&<JointCommercialPricingPanel key={JSON.stringify(result.policy)} source={source} robust={result}/>}</>}
  </>}
  </section>
 }
