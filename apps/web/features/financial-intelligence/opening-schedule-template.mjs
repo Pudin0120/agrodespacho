@@ -41,26 +41,29 @@ export function prepareOpeningSchedule(source,org,currency,opening,balances){
  })
  return result
 }
-export function previewOpeningSchedule(source,bucket,end,drafts){
+export function previewOpeningSchedule(source,bucket,end,drafts,window=null){
  check(source?.source==='current_positions_as_opening_settlement_hypotheses'&&!source.blockers.length&&day(end)&&end>source.opening_month&&Array.isArray(drafts)&&drafts.length<=240,'INVALID_OPENING_SCHEDULE_SCOPE')
  const g=source.groups.find(g=>g.bucket===bucket);check(g,'INVALID_OPENING_SCHEDULE_BUCKET')
  const existing=drafts.filter(d=>d.kind==='opening_settlements'&&d.values?.bucket===bucket)
- const tailLimit=plus(end,730),eligible=[],excluded=[]
+ const tailLimit=plus(end,730),eligible=[],excluded=[],notSelected=[]
+ check(window===null||window&&day(window.from)&&day(window.to)&&window.from>=source.opening_month&&window.from<=window.to&&window.to<=tailLimit,'INVALID_OPENING_SCHEDULE_WINDOW')
  for(const d of g.dates){
   const amount=exact(d.amount);check(day(d.date)&&amount>0n&&amount<=cap,'INVALID_OPENING_SCHEDULE_DATE_AMOUNT')
-  ;(d.date<=tailLimit?eligible:excluded).push(d)
+  if(d.date>tailLimit)excluded.push(d)
+  else if(window&&(d.date<window.from||d.date>window.to))notSelected.push(d)
+  else eligible.push(d)
  }
- const total=eligible.reduce((n,d)=>n+exact(d.amount),0n),tail=eligible.filter(d=>d.date>=end).reduce((n,d)=>n+exact(d.amount),0n),outside=excluded.reduce((n,d)=>n+exact(d.amount),0n)
- check(total+outside===exact(g.dated_candidate),'OPENING_SCHEDULE_TOTAL_MISMATCH')
+ const total=eligible.reduce((n,d)=>n+exact(d.amount),0n),tail=eligible.filter(d=>d.date>=end).reduce((n,d)=>n+exact(d.amount),0n),outside=excluded.reduce((n,d)=>n+exact(d.amount),0n),unselected=notSelected.reduce((n,d)=>n+exact(d.amount),0n)
+ check(total+outside+unselected===exact(g.dated_candidate),'OPENING_SCHEDULE_TOTAL_MISMATCH')
  const blockers=[]
  if(existing.length)blockers.push('existing_settlements')
  if(total>exact(g.opening_balance))blockers.push('exceeds_opening_balance')
  if(!eligible.length)blockers.push('no_eligible_dates')
  if(drafts.length+eligible.length>240)blockers.push('row_limit')
- return {bucket,as_of:source.as_of,opening_balance:g.opening_balance,amount:fmt(total),after_horizon:fmt(tail),outside_supported_dates:fmt(outside),remaining_opening_balance:fmt(exact(g.opening_balance)-total),existing_rows:existing.length,rows:eligible,blockers}
+ return {bucket,as_of:source.as_of,opening_balance:g.opening_balance,amount:fmt(total),after_horizon:fmt(tail),outside_supported_dates:fmt(outside),unselected_dates:fmt(unselected),window,remaining_opening_balance:fmt(exact(g.opening_balance)-total),existing_rows:existing.length,rows:eligible,blockers}
 }
-export function buildOpeningScheduleDrafts(source,bucket,end,drafts,ids){
- const p=previewOpeningSchedule(source,bucket,end,drafts)
+export function buildOpeningScheduleDrafts(source,bucket,end,drafts,ids,window=null){
+ const p=previewOpeningSchedule(source,bucket,end,drafts,window)
  check(!p.blockers.length&&Array.isArray(ids)&&ids.length===p.rows.length&&new Set(ids).size===ids.length&&ids.every(id=>uuid.test(id)&&!drafts.some(d=>d.id===id)),'INVALID_OPENING_SCHEDULE_IMPORT')
  return p.rows.map((row,i)=>{
   const d=createDriverDraft('opening_settlements',ids[i],row.date)
