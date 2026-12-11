@@ -16,3 +16,11 @@ export function encodeSeasonalParams(p:SeasonalPolicy):URLSearchParams
 export function analyzeRecordedDebt(projection:ProjectionResult,verifiedOperatingSource?:VerifiedOperatingSource|null):RecordedDebt
 export function evaluateSeasonalFinancing(replay:ScenarioReplay,input:SeasonalPolicy):SeasonalFinancing
 export function loadSeasonalFinancing(client:unknown,org:string,scenario:string,revision:string,policy:SeasonalPolicy):Promise<SeasonalFinancing|null>
+
+export type SeasonalGridPolicy={constraints:Omit<SeasonalPolicy,'alternatives'>;draw_months:string[];principals:string[];terms:Omit<LoanPolicy,'principal'>}
+export type SeasonalGrid={schema_version:1;source:'bounded_seasonal_financing_grid';organization_id:string;scenario_id:string;revision_id:string;input_sha256:string;currency_code:string;start_month:string;end_month_exclusive:string;grid:SeasonalGridPolicy;reference:SeasonalCase['summary'];rows:{id:string;alternative:SeasonalAlternative;summary:SeasonalCase['summary']}[];feasible_count:number;status:'reference_feasible'|'grid_feasible'|'no_grid_feasible';smallest_tested_feasible_principal:string|null;leading_ids:string[];policies:Record<string,string|number>;fingerprint:string}
+export function validateSeasonalGrid(input:unknown):SeasonalGridPolicy
+export function parseSeasonalGridParams(q:URLSearchParams):SeasonalGridPolicy
+export function encodeSeasonalGridParams(input:SeasonalGridPolicy):URLSearchParams
+export function evaluateSeasonalGrid(replay:ScenarioReplay,input:SeasonalGridPolicy):SeasonalGrid
+export function loadSeasonalGrid(client:unknown,org:string,scenario:string,revision:string,grid:SeasonalGridPolicy):Promise<SeasonalGrid|null>
