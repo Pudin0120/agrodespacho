@@ -1,0 +1,26 @@
+'use client'
+import {useState} from 'react'
+import type {SeasonalPolicy} from './seasonal-financing.mjs'
+type Offer={id:number;draw:string;principal:string;rate:string;months:string;grace:string;method:'level_payment'|'equal_principal';fee:string}
+const moneyPattern='[0-9]{1,22}([.][0-9]{1,2})?'
+export function SeasonalOfferForm({org,scenario,revision,months,currency,policy}:{org:string;scenario:string;revision:string;months:string[];currency:string;policy:SeasonalPolicy}){
+ const [offers,setOffers]=useState<Offer[]>(()=>policy.alternatives.map((a,i)=>({id:i+1,draw:a.draw_month,principal:a.loan.principal,rate:String(a.loan.monthly_rate_bps),months:String(a.loan.months),grace:String(a.loan.grace_months),method:a.loan.method,fee:a.loan.upfront_fee})))
+ const [counter,setCounter]=useState(offers.length+1)
+ function edit(id:number,patch:Partial<Offer>){setOffers(rows=>rows.map(r=>r.id===id?{...r,...patch}:r))}
+ const serialize=(a:Offer)=>[a.draw,a.principal,a.rate,a.months,a.grace,a.method,a.fee].join(':')
+ return <form method="get" className="operation-form"><input type="hidden" name="org" value={org}/><input type="hidden" name="scenario" value={scenario}/><input type="hidden" name="revision" value={revision}/><input type="hidden" name="evaluate" value="1"/>
+ <section className="panel"><h3>Restricciones de financiación</h3><div className="op-grid"><label>Reserva mínima de caja ({currency})<input name="reserve" required inputMode="decimal" pattern={moneyPattern} maxLength={25} defaultValue={policy.reserve}/></label><label>Cobertura mínima mensual (pb de múltiplo)<input name="coverage" type="number" min={0} max={100000} step={1} placeholder="Sin umbral" defaultValue={policy.minimum_coverage_bps??''}/></label><label>Principal adicional máximo<input name="max_principal" inputMode="decimal" pattern={moneyPattern} maxLength={25} placeholder="Sin límite" defaultValue={policy.maximum_new_principal??''}/></label><label>Servicio adicional posterior máximo<input name="max_tail" inputMode="decimal" pattern={moneyPattern} maxLength={25} placeholder="Sin límite" defaultValue={policy.maximum_tail_service??''}/></label><label>Controles operativos<select name="clear" defaultValue={policy.require_no_operational_issues?'1':'0'}><option value="1">Excluir casos con observaciones</option><option value="0">No aplicar esta restricción</option></select></label></div><p>10000 pb de múltiplo equivalen a 1,00 veces; por ejemplo, 12000 equivale a 1,20 veces. Se compara el valor exacto, antes de redondear. No es una condición bancaria universal.</p></section>
+ <section className="panel"><h3>Ofertas independientes</h3><p>La referencia sin nuevo crédito siempre se calcula. Puedes incorporar hasta seis ofertas hipotéticas. Cada una se compara por separado, no se suman sus desembolsos.</p>
+ {offers.map((a,i)=><article className="nx-eco-card" key={a.id}><div className="nx-eco-head"><h4>Oferta {i+1}</h4><button type="button" className="secondary" onClick={()=>setOffers(rows=>rows.filter(r=>r.id!==a.id))}>Quitar</button></div><input type="hidden" name="offer" value={serialize(a)}/><div className="op-grid">
+ <label>Mes de desembolso<select value={a.draw} onChange={e=>edit(a.id,{draw:e.target.value})}>{months.map(m=><option key={m} value={m}>{m.slice(0,7)}</option>)}</select></label>
+ <label>Principal ({currency})<input value={a.principal} onChange={e=>edit(a.id,{principal:e.target.value})} inputMode="decimal" required pattern={moneyPattern} maxLength={25}/></label>
+ <label>Tasa efectiva mensual (pb)<input type="number" value={a.rate} onChange={e=>edit(a.id,{rate:e.target.value})} min={0} max={20000} step={1} required/></label>
+ <label>Plazo total en meses<input type="number" value={a.months} onChange={e=>edit(a.id,{months:e.target.value})} min={1} max={120} step={1} required/></label>
+ <label>Meses de gracia de principal<input type="number" value={a.grace} onChange={e=>edit(a.id,{grace:e.target.value})} min={0} max={Math.max(0,Number(a.months)-1)} step={1} required/></label>
+ <label>Método<select value={a.method} onChange={e=>edit(a.id,{method:e.target.value==='equal_principal'?'equal_principal':'level_payment'})}><option value="level_payment">Cuota nivelada</option><option value="equal_principal">Capital constante</option></select></label>
+ <label>Comisión inicial ({currency})<input value={a.fee} onChange={e=>edit(a.id,{fee:e.target.value})} inputMode="decimal" required pattern={moneyPattern} maxLength={25}/></label>
+ </div></article>)}
+ <button type="button" className="secondary" disabled={offers.length>=6||!months.length} onClick={()=>{setOffers(rows=>[...rows,{id:counter,draw:months[0],principal:'',rate:'100',months:'12',grace:'0',method:'level_payment',fee:'0.00'}]);setCounter(n=>n+1)}}>Agregar oferta</button>
+ <p>La comisión se descuenta en el desembolso y la primera cuota se paga al cierre del mes seleccionado. Durante la gracia se pagan intereses sin capitalización. No se incluyen seguros, garantías, comisiones periódicas ni penalidades que no estén en los supuestos.</p>
+ <label className="confirm"><input type="checkbox" required/>Confirmo que las ofertas son hipótesis y no autorizan solicitudes de crédito, pagos, cambios contables ni compromisos con terceros.</label><button type="submit">Evaluar financiación estacional</button></section></form>
+}
