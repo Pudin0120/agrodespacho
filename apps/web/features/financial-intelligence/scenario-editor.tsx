@@ -4,10 +4,13 @@ import {useRouter} from 'next/navigation'
 import {MutationForm} from '../../lib/mutation-form'
 import {NexusButton} from '../design/primitives'
 import {scenarioOperation} from './scenario-actions'
+import type {OpeningScheduleSource} from './opening-schedule-template.mjs'
+import {DirectCostEditor} from './direct-cost-editor'
 import {OperatingPlanBuilder} from './operating-plan-builder'
-import {allBuckets,eventCatalog,defaultEventPayload,allowedChoices,validateEditorEvents,horizonEnd} from './scenario-editor-model.mjs'
-import type {ProjectionEvent} from './projection-ledger.mjs'
+import {allBuckets,eventCatalog,defaultEventPayload,allowedChoices,validateEditorEvents,horizonEnd,mergeGeneratedEvents} from './scenario-editor-model.mjs'
+import {ProjectionError,type ProjectionEvent} from './projection-ledger.mjs'
 import type {ScenarioRevision} from './scenario-replay.mjs'
+import type {MarketReference} from './market-reference-plan.mjs'
 import type {OperatingSource} from './operating-source.mjs'
 import {bucketLabels} from './labels'
 
@@ -17,7 +20,7 @@ const str=(v:unknown)=>typeof v==='string'?v:''
 type ManualLine={bucket:string;debit:string;credit:string}
 const readLines=(p:Record<string,unknown>):ManualLine[]=>Array.isArray(p.lines)?p.lines.map(l=>({bucket:str(l?.bucket),debit:str(l?.debit),credit:str(l?.credit)})):[]
 function cloneEvents(e:ProjectionEvent[]){return e.map(v=>({...v,payload:JSON.parse(JSON.stringify(v.payload)) as Record<string,unknown>}))}
-export function ScenarioEditor({org,period,classificationVersion,openingMonth,revision,generatedEventIds=[]}:{org:string;period:string;classificationVersion:string;openingMonth:string;revision?:ScenarioRevision;generatedEventIds?:string[]}){
+export function ScenarioEditor({org,period,classificationVersion,openingMonth,revision,generatedEventIds=[],marketReference,currency,openingSchedule}:{org:string;period:string;classificationVersion:string;openingMonth:string;revision?:ScenarioRevision;generatedEventIds?:string[];marketReference?:MarketReference|null;currency?:string;openingSchedule?:OpeningScheduleSource|null}){
  const router=useRouter()
  const [events,setEvents]=useState<ProjectionEvent[]>(()=>cloneEvents(revision?.events??[])),[months,setMonths]=useState(revision?.months??12),[kind,setKind]=useState('sale'),[selected,setSelected]=useState<string|null>(null),[confirmed,setConfirmed]=useState(false)
  const [source,setSource]=useState<OperatingSource|null>(revision?.operating_source??null),[generatedIds,setGeneratedIds]=useState(()=>new Set(generatedEventIds)),[sourceEpoch,setSourceEpoch]=useState(0)
@@ -44,7 +47,8 @@ export function ScenarioEditor({org,period,classificationVersion,openingMonth,re
  <div className="op-grid"><label>Nombre del escenario<input name="title" required minLength={3} maxLength={120} defaultValue={revision?.title??''}/></label><label>Horizonte mensual<select value={months} disabled={source!==null} onChange={e=>setMonths(Number(e.target.value))}>{Array.from({length:36},(_,i)=><option key={i+1} value={i+1}>{i+1} {i===0?'mes':'meses'}</option>)}</select></label></div><p>Desde {openingMonth} hasta {maxDate}. La versión contable permanece fija durante todas las revisiones de este escenario.</p>
  <label>Hipótesis y motivo de la revisión<textarea name="note" required minLength={5} maxLength={500} defaultValue={revision?.note??''}/></label>
  {source&&<section className="panel"><h3>Fuente operativa vinculada</h3><p>Los {generatedIds.size} movimientos generados y el horizonte permanecen protegidos. Para modificar sus hipótesis, recalcula en el generador. Desvincular conserva los movimientos como manuales en la nueva revisión y no altera el historial.</p><NexusButton type="button" variant="secondary" onClick={()=>{setSource(null);setGeneratedIds(new Set());setSourceEpoch(n=>n+1)}}>Desvincular fuente y conservar movimientos</NexusButton></section>}
- <OperatingPlanBuilder key={sourceEpoch} org={org} period={period} version={classificationVersion} openingMonth={openingMonth} months={months} initialSource={source} canApply={source!==null||events.length===0} onApply={(next,generated)=>{if(source!==null||events.length===0){setEvents(old=>[...old.filter(e=>!generatedIds.has(e.id)),...cloneEvents(generated)]);setGeneratedIds(new Set(generated.map(e=>e.id)));setSource(next);setSelected(generated[0]?.id??null)}}}/>
+ <OperatingPlanBuilder key={sourceEpoch} org={org} period={period} version={classificationVersion} openingMonth={openingMonth} months={months} initialSource={source} openingSchedule={openingSchedule} marketReference={marketReference} currency={currency} canApply={source!==null||events.length===0} onApply={(next,generated)=>{if(source===null&&events.length!==0)throw new ProjectionError('OPERATING_SOURCE_MANUAL_EVENTS_PRESENT');const combined=mergeGeneratedEvents(events,generatedIds,cloneEvents(generated),openingMonth,months);setEvents(combined);setGeneratedIds(new Set(generated.map(e=>e.id)));setSource(next);setSelected(generated[0]?.id??null)}}/>
+ <DirectCostEditor opening={openingMonth} end={end} currency={currency??'COP'} events={events} onAdd={event=>{setEvents(old=>[...old,event]);setSelected(event.id)}}/>
  <section aria-label="Movimientos prospectivos"><h3>Movimientos ({events.length}/2000)</h3><div className="op-grid"><label>Tipo de nuevo movimiento<select value={kind} onChange={e=>setKind(e.target.value)}>{Object.entries(eventCatalog).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}</select></label><NexusButton type="button" variant="secondary" disabled={events.length>=2000} onClick={add}>Agregar movimiento</NexusButton></div>
  {events.length>0&&<label>Seleccionar movimiento para editar<select value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Seleccionar</option>{events.map(e=><option key={e.id} value={e.id}>{e.business_date} · {e.sequence} · {eventCatalog[e.kind]?.label??e.kind} · {e.description}</option>)}</select></label>}
  {current&&generatedIds.has(current.id)&&<div className="panel"><h4>Movimiento generado · protegido</h4><p>{current.description} · {current.business_date} · secuencia {current.sequence}</p><p>Modifica las hipótesis en el generador para cambiar este movimiento de forma reproducible.</p></div>}

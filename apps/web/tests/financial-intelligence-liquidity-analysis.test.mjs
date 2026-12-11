@@ -77,3 +77,18 @@ test('duplicate, missing and out-of-order vouchers never produce a daily result'
 test('reserve contract rejects unsupported precision and signs',()=>{
  for(const v of ['-1','1.001','1e2',1,null])assert.throws(()=>analyzeProjectionLiquidity(run([],1),v),code('INVALID_LIQUIDITY_RESERVE'))
 })
+
+test('unknown and repeated accounting categories fail liquidity voucher validation',()=>{
+ const p=run([expense(1,'2026-12-01','10')],1)
+ const a=structuredClone(p);a.vouchers[0].lines[0].bucket='invented_bucket'
+ assert.throws(()=>analyzeProjectionLiquidity(a),code('INVALID_LIQUIDITY_VOUCHER'))
+ const b=structuredClone(p),line=b.vouchers[0].lines[0]
+ b.vouchers[0].lines.splice(0,1,{...line,debit:'5.00'},{...line,debit:'5.00'})
+ assert.throws(()=>analyzeProjectionLiquidity(b),code('INVALID_LIQUIDITY_VOUCHER'))
+})
+test('liquidity replay rejects the same UUID under alternate casing even with distinct sequences',()=>{
+ const p=run([expense(1,'2026-12-01','5'),contribution(2,'2026-12-01','2')],1)
+ p.vouchers[0].id='abcdef00-0000-4000-8000-000000000001'
+ p.vouchers[1].id=p.vouchers[0].id.toUpperCase()
+ assert.throws(()=>analyzeProjectionLiquidity(p),code('INVALID_LIQUIDITY_VOUCHER'))
+})

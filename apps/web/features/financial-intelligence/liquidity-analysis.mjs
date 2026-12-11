@@ -1,4 +1,4 @@
-import {moneyToMinor,minorToMoney} from './foundation.mjs'
+import {moneyToMinor,minorToMoney,taxonomy} from './foundation.mjs'
 import {nextMonth} from './closed-ledger.mjs'
 import {ProjectionError} from './projection-ledger.mjs'
 
@@ -24,8 +24,10 @@ function nextDay(s){return new Date(Date.parse(s+'T00:00:00Z')+86400000).toISOSt
 function readVoucher(v){
  check(v&&typeof v.id==='string'&&uuid.test(v.id)&&validDate(v.business_date)&&Number.isSafeInteger(v.sequence)&&v.sequence>=1&&v.sequence<=1000000&&Array.isArray(v.lines)&&v.lines.length>=2&&v.lines.length<=36,'INVALID_LIQUIDITY_VOUCHER',v?.id)
  let cash=0n,debit=0n,credit=0n
+ const seen=new Set()
  for(const l of v.lines){
-  check(l&&typeof l.bucket==='string','INVALID_LIQUIDITY_VOUCHER',v.id)
+  check(l&&typeof l.bucket==='string'&&Object.hasOwn(taxonomy,l.bucket)&&!seen.has(l.bucket),'INVALID_LIQUIDITY_VOUCHER',v.id)
+  seen.add(l.bucket)
   const d=exact(l.debit,v.id),c=exact(l.credit,v.id)
   check((d>0n&&c===0n)||(c>0n&&d===0n),'INVALID_LIQUIDITY_VOUCHER',v.id)
   debit+=d;credit+=c
@@ -35,7 +37,7 @@ function readVoucher(v){
  same(v.total_debit,debit,v.id);same(v.total_credit,credit,v.id);same(v.cash_effect,cash,v.id)
  const flow=Object.fromEntries(categories.map(k=>[k,exact(v.cash_flow?.[k],v.id)]))
  check(categories.reduce((n,k)=>n+flow[k],0n)===cash,'LIQUIDITY_RECONCILIATION_FAILED',v.id)
- return {id:v.id,date:v.business_date,sequence:v.sequence,cash,flow}
+ return {id:v.id.toLowerCase(),date:v.business_date,sequence:v.sequence,cash,flow}
 }
 function createCounter(){return {days:0,first:null,last:null,current_run:0,longest_run:0}}
 function mark(c,breach,date){

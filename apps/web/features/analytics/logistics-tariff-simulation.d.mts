@@ -1,0 +1,9 @@
+import type {LogisticsEfficiency,EfficiencyScope} from './logistics-efficiency.mjs'
+export type TariffRule={method:'rate';rate:string}|{method:'relative';bps:number}|{method:'retain'}
+export type TariffAlternative={label:string;default_rule:TariffRule;overrides:{group_key:string;rule:TariffRule}[]}
+export type TariffPolicy={minimum_contribution:string;maximum_total_cost:string|null;maximum_group_deterioration:string|null;alternatives:TariffAlternative[]}
+export type TariffRow={key:string;items:number;weight_kg:string;rule:TariffRule;baseline_cost:string;proposed_cost:string;cost_change:string;baseline_contribution:string;proposed_contribution:string;contribution_change:string;proposed_cost_per_kg:string;proposed_contribution_per_kg:string;deterioration_exceeded:boolean}
+export type TariffCase={key:string;label:string;proposed_cost:string;cost_change:string;proposed_contribution:string;contribution_change:string;proposed_cost_per_kg:string;proposed_contribution_per_kg:string;maximum_group_deterioration:string;feasible:boolean;blockers:string[];rows:TariffRow[]}
+export type TariffSimulation={schema_version:1;source:'historical_logistics_tariff_counterfactual';organization_id:string;currency_code:string;as_of:string;scope:EfficiencyScope;coverage:LogisticsEfficiency['coverage'];policy:TariffPolicy;blockers:string[];policies:Record<string,string|number>;status:'blocked'|'calculated';baseline:{items:number;weight_kg:string;cost:string;contribution:string;cost_per_kg:string;contribution_per_kg:string}|null;maximum_uniform_rate:string|null;uniform_at_rate_cap:boolean;cases:TariffCase[];frontier:string[]}
+export function validateTariffPolicy(source:LogisticsEfficiency,input:unknown):TariffPolicy
+export function analyzeTariffAlternatives(source:LogisticsEfficiency,input:TariffPolicy):TariffSimulation

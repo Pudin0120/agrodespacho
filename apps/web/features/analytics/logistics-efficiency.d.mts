@@ -1,0 +1,24 @@
+export type EfficiencyDimension='product'|'presentation'|'vehicle'|'branch'|'supplier'|'customer'
+export type EfficiencyScope={from:string;to:string;dimension:EfficiencyDimension}
+export type CommercialEconomics={items:number;direct_items:number;intermediated_items:number;weight_kg:string|null;direct_sales:string|null;commissions:string|null;goods_cost:string|null;loss_cost:string|null;logistics_cost:string|null;contribution:string|null;complete:boolean}
+export type EfficiencyTotals={items:number;dispatches:number;reviewed_items:number;weight_items:number;known_weight_kg:string|null;cost_items:number;known_cost:string|null;paired_items:number;paired_weight_kg:string|null;paired_cost:string|null;cost_per_kg:string|null;reviewed_paired_items:number;reviewed_weight_kg:string|null;reviewed_cost:string|null;reviewed_cost_per_kg:string|null;contribution_items:number;contribution_weight_kg:string|null;known_contribution:string|null;contribution_per_kg:string|null;complete_cost_weight:boolean;missing_weight_items:number;missing_cost_items:number;missing_both_items:number;negative_cost_items:number;unreviewed_items:number;unpaired_cost_items:number;unpaired_known_cost:string|null;commercial:CommercialEconomics}
+export type EfficiencyMonth=EfficiencyTotals&{month_start:string;partial_calendar_month:boolean}
+export type EfficiencyGroup=EfficiencyTotals&{key:string}
+export type EfficiencyUnit=EfficiencyGroup&{presentation_id:string;unit:string;quantity_items:number;shipped_quantity:string|null;accepted_items:number;accepted_quantity:string|null;accepted_basis_quantity:string|null;acceptance_percent:string|null;quantity_cost_items:number;paired_quantity:string|null;cost_per_unit:string|null}
+export type LogisticsEfficiency={schema_version:1;source:'completed_dispatch_matched_unit_economics';organization_id:string;currency_code:string;as_of:string;scope:EfficiencyScope;coverage:{total_rows:number;loaded_rows:number;other_currency_rows:number|null;active_currency_rows:number|null};status:'window_too_large'|'calculated';summary:EfficiencyTotals|null;groups:EfficiencyGroup[];units:EfficiencyUnit[];months:EfficiencyMonth[];policies:Record<string,string|number>}
+export const efficiencyReadLimit:number
+export const efficiencyDimensions:Readonly<Record<EfficiencyDimension,string>>
+export function roundedDivision(n:bigint,d:bigint):bigint
+export function parseEfficiencyScope(q:URLSearchParams,today:string):EfficiencyScope
+export function buildLogisticsEfficiency(org:string,scope:EfficiencyScope,currency:string,today:string,rows:unknown[],totalCount:number):LogisticsEfficiency
+export function loadLogisticsEfficiency(client:unknown,org:string,scope:EfficiencyScope,currency:string,today:string):Promise<LogisticsEfficiency>
+
+export type EvidenceReason='other_currency'|'missing_weight'|'missing_cost'|'negative_cost'|'missing_contribution'|'review_pending'|'modality_unavailable'|'commercial_totals_unavailable'|'commercial_components_unavailable'|'signed_commercial_components'|'commercial_equation_mismatch'
+export type EvidenceEligibility='cost_weight'|'reviewed_cost_weight'|'contribution_weight'|'commercial'
+export type LogisticsEvidenceRow={dispatch_item_id:string;dispatch_id:string;group_key:string;presentation_id:string;completion_date:string;unit:string;currency_code:string;modality:string|null;weight_kg:string|null;shipped_quantity:string|null;accepted_quantity:string|null;approved_logistics_cost:string|null;provisional_contribution:string|null;reviewed:boolean;eligibility:Record<EvidenceEligibility,boolean>;issues:EvidenceReason[]}
+export type LogisticsEvidence={schema_version:1;source:'completed_dispatch_economics_evidence';organization_id:string;currency_code:string;as_of:string;scope:EfficiencyScope;total_rows:number;loaded_rows:number;status:'window_too_large'|'calculated';summary:{active_currency_rows:number;excluded_currency_rows:number;clean_rows:number;flagged_rows:number;cost_weight_rows:number;reviewed_cost_weight_rows:number;contribution_weight_rows:number;commercial_rows:number;reason_counts:Record<EvidenceReason,number>}|null;rows:LogisticsEvidenceRow[];policies:Record<string,string|number>}
+export type LogisticsEvidenceFilter={reason:'all'|'flagged'|'clean'|EvidenceReason;group:string;month:string;dispatch:string;eligibility:'all'|'excluded_commercial'|EvidenceEligibility}
+export const evidenceReasons:Readonly<Record<EvidenceReason,string>>
+export function buildLogisticsEvidence(org:string,scope:EfficiencyScope,currency:string,today:string,rows:unknown[],totalCount:number):LogisticsEvidence
+export function loadLogisticsEvidence(client:unknown,org:string,scope:EfficiencyScope,currency:string,today:string):Promise<LogisticsEvidence>
+export function filterLogisticsEvidence(report:LogisticsEvidence,input:LogisticsEvidenceFilter):LogisticsEvidenceRow[]

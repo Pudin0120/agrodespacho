@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import {LineProfitabilityWorkspace} from './line-profitability-workspace'
 import {NexusDataTable} from '../design/nexus-data-table'
 import {MoneyCards} from '../finance/nexus-finance'
 import {formatFinancialAmount} from '../finance/financial-model.mjs'
@@ -27,6 +28,6 @@ export function SourceEconomicsPanel({replay,params}:{replay:ScenarioReplay;para
  <NexusDataTable label="Puente mensual de resultado operativo" columns={[{label:'Mes'},{label:'Fuente',numeric:true},{label:'Ajuste manual',numeric:true},{label:'Total',numeric:true},{label:'Detalle'}]} rows={result.months.map(row=>({id:row.month_start,search:row.month_start,cells:[row.month_start.slice(0,7),fmt(row.source.operating_profit),fmt(row.manual.operating_profit),fmt(row.projected.operating_profit),<Link key={row.month_start} href={href(row.month_start)}>Consultar</Link>]}))}/>
  {month&&<><h3>Hipótesis del mes {month.slice(0,7)}</h3><NexusDataTable label="Economía de cada venta generada" columns={[{label:'Concepto'},{label:'Fecha'},{label:'Cantidad'},{label:'Precio unitario',numeric:true},{label:'Costo unitario',numeric:true},{label:'Neto',numeric:true},{label:'Costo',numeric:true},{label:'Contribución',numeric:true},{label:'Margen'},{label:'Impuesto',numeric:true},{label:'Cobro bruto dentro',numeric:true},{label:'Cobro bruto posterior',numeric:true}]} rows={sales.map(row=>({id:row.source_id,search:row.label+' '+label(row.revenue_bucket),cells:[row.label,row.date,row.quantity,fmt(row.unit_price),fmt(row.unit_cost),fmt(row.net_sales),fmt(row.direct_cost),fmt(row.direct_contribution),pct(row.contribution_margin_percent),fmt(row.output_tax),fmt(row.collections_in_horizon),fmt(row.collections_after_horizon)]}))}/>
  <NexusDataTable label="Gastos generados y pagos asociados" columns={[{label:'Concepto'},{label:'Categoría'},{label:'Gasto neto',numeric:true},{label:'Impuesto recuperable',numeric:true},{label:'Pago dentro',numeric:true},{label:'Pago posterior',numeric:true}]} rows={expenses.map(row=>({id:row.source_id,search:row.label+' '+label(row.expense_bucket),cells:[row.label,label(row.expense_bucket),fmt(row.net_expense),fmt(row.recoverable_tax),fmt(row.payments_in_horizon),fmt(row.payments_after_horizon)]}))}/></>}
- <Link href={'/api/financial-intelligence/source-economics?'+query}>Consultar economía exacta (JSON)</Link></>}
+ <Link href={'/api/financial-intelligence/source-economics?'+query}>Consultar economía exacta (JSON)</Link><LineProfitabilityWorkspace key={result.input_sha256} economics={result}/></>}
  </section>
 }

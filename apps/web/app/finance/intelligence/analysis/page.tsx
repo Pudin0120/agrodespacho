@@ -1,7 +1,9 @@
 import Link from 'next/link'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../../../lib/supabase'
-import {loadScenarioComparison,parseRevisionRefs,comparisonMetrics,type ScenarioComparison} from '../../../../features/financial-intelligence/scenario-comparison.mjs'
+import {LineComparisonWorkspace} from '../../../../features/financial-intelligence/line-comparison-workspace'
+import {analyzeSourceEconomics,type SourceEconomics} from '../../../../features/financial-intelligence/source-economics.mjs'
+import {loadScenarioComparison,compareScenarioRevisions,parseRevisionRefs,comparisonMetrics,type ScenarioComparison} from '../../../../features/financial-intelligence/scenario-comparison.mjs'
 import {loadOperatingSensitivity,parseStressParams,stressDefinitions,zeroStress,type SensitivityResult,type StressInput} from '../../../../features/financial-intelligence/operating-sensitivity.mjs'
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
@@ -40,6 +42,7 @@ import {loadStressGrid,parseStressGridParams,type StressGrid} from '../../../../
 import {BreakEvenPanel} from '../../../../features/financial-intelligence/break-even-panel'
 import {loadPriceThreshold,parsePriceThresholdParams,type PriceThreshold} from '../../../../features/financial-intelligence/price-threshold.mjs'
 import {TermLoanPanel} from '../../../../features/financial-intelligence/term-loan-panel'
+import {CapitalAlternativesPanel} from '../../../../features/financial-intelligence/capital-alternatives-panel'
 import {InvestmentPanel} from '../../../../features/financial-intelligence/investment-panel'
 import {FacilityPanel} from '../../../../features/financial-intelligence/facility-panel'
 import {FinancialHero} from '../../../../features/finance/nexus-finance'
@@ -64,11 +67,18 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  const query=await client.from('fi_scenario_heads').select('scenario_id,revision_id,revision,title,months',{count:'exact'}).eq('organization_id',org).order('created_at',{ascending:false}).order('scenario_id').limit(100)
  const options=(query.data??[]) as Head[]
  let selected:ScenarioReplay|null=null,comparison:ScenarioComparison|null=null,sensitivity:SensitivityResult|null=null,error:string|null=null,input:StressInput={...zeroStress}
+ let lineSources:SourceEconomics[]|null=null,lineError=false
  const scenario=one('scenario'),revision=one('revision'),refs=p.getAll('ref').filter(Boolean)
  try{
   if(query.error)throw Error('registry unavailable')
   if(scenario||revision){if(!scenario||!revision||!uuid.test(scenario)||!uuid.test(revision))throw Error('invalid scope');selected=await replayScenarioRevision(client,org,scenario,revision);if(!selected)throw Error('missing revision')}
-  if(['compare','investment','frontier'].includes(one('mode')??'')){
+  if(one('mode')==='line-comparison'){
+   const parsed=parseRevisionRefs(refs),replays=await Promise.all(parsed.map(r=>replayScenarioRevision(client,org,r.scenario_id,r.revision_id)))
+   const verified=replays.filter((r):r is ScenarioReplay=>r!==null)
+   if(verified.length!==parsed.length)throw new ProjectionError('COMPARISON_REVISION_NOT_FOUND')
+   comparison=compareScenarioRevisions(org,verified)
+   try{if(verified.some(r=>!r.operating_source))throw Error('source');lineSources=verified.map(analyzeSourceEconomics)}catch{lineError=true}
+  }else if(['compare','investment','frontier','capital'].includes(one('mode')??'')){
    comparison=await loadScenarioComparison(client,org,parseRevisionRefs(refs))
   }else if(one('mode')==='stress'){
    if(!selected)throw Error('missing revision')
@@ -133,7 +143,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  const cfmt=(v:string,currency:string)=>formatFinancialAmount(v,currency)
  const compareApi=new URLSearchParams({org});for(const ref of refs)compareApi.append('ref',ref)
  const stressApi=new URLSearchParams({org,scenario:scenario??'',revision:revision??''});for(const [k,v] of Object.entries(input))stressApi.append(k,String(v))
- return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>FINANCIAL INTELLIGENCE 360</small><nav><Link href={'/finance/intelligence?org='+org}>Estados históricos</Link><Link href={'/finance/intelligence/scenarios?org='+org}>Escenarios</Link><Link href={'/finance/intelligence/budgets?org='+org}>Presupuestos</Link><Link aria-current="page" href={href()}>Análisis</Link></nav></aside><main className="workspace"><header><div><h1>Análisis de decisiones financieras</h1><p>Compara alternativas y somete sus hipótesis a perturbaciones controladas.</p></div></header>
+ return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>FINANCIAL INTELLIGENCE 360</small><nav><Link href={'/finance/intelligence?org='+org}>Estados históricos</Link><Link href={'/finance/intelligence/scenarios?org='+org}>Escenarios</Link><Link href={'/finance/intelligence/budgets?org='+org}>Presupuestos</Link><Link href={'/finance/intelligence/projects?org='+org}>Proyectos productivos</Link><Link href={'/finance/intelligence/reports?org='+org}>Informes gerenciales</Link><Link aria-current="page" href={href()}>Análisis</Link></nav></aside><main className="workspace"><header><div><h1>Análisis de decisiones financieras</h1><p>Compara alternativas y somete sus hipótesis a perturbaciones controladas.</p></div></header>
  <FinancialHero eyebrow="FINANCIAL DECISION LAB" title="Mide el impacto antes de decidir." description="Resultados exactos de simulaciones fijadas, sin escritura contable ni probabilidades inventadas." stats={[{label:'Revisiones comparadas',value:comparison?.variants.length??null},{label:'Pruebas de sensibilidad',value:sensitivity?.variants.length??null},{label:'Escrituras contables',value:0}]}/>
  {error&&<section className="panel"><p role="alert">{error}</p></section>}
  <section className="panel"><h2>Comparar revisiones exactas</h2><p>La primera revisión es la referencia. Solo se comparan bases contables y horizontes idénticos. Se ofrecen hasta 100 escenarios principales, las revisiones históricas solicitadas y el historial de un escenario seleccionado. Una revisión fijada no se sustituye automáticamente por la más reciente.</p>
@@ -146,7 +156,11 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  <NexusDataTable label="Desviaciones del horizonte contra la referencia" columns={[{label:'Indicador'},...comparison.variants.map((v,i)=>({label:i===0?'Referencia':v.title+' · v'+v.revision,numeric:true}))]} rows={Object.entries(comparisonMetrics).map(([k,label])=>({id:k,search:label,cells:[label,...comparison!.variants.map((v,i)=>cfmt(i===0?v.horizon[k].reference:v.horizon[k].delta,comparison!.currency_code))]}))}/>
  {comparison.variants.slice(1).map(v=><details key={v.revision_id}><summary>{v.title} · desviación mensual</summary><NexusDataTable label={'Desviación mensual '+v.title} columns={[{label:'Mes'},{label:'Ingresos',numeric:true},{label:'Resultado neto',numeric:true},{label:'Efectivo final',numeric:true},{label:'Déficit',numeric:true},{label:'Capital de trabajo',numeric:true}]} rows={v.months.map(m=>({id:m.month_start,search:m.month_start,cells:[m.month_start,...['operating_revenue','net_profit','closing_cash','funding_gap','working_capital'].map(k=>cfmt(m.metrics[k].delta,comparison!.currency_code))]}))}/></details>)}
  <Link href={'/api/financial-intelligence/compare?'+compareApi}>Comparación exacta (JSON)</Link></section>}
+ {comparison&&<section className="panel"><h2>Financiación común ante distintos escenarios</h2><p>Compara un mismo préstamo y cronograma en todas estas revisiones, sin promediar brechas de caja.</p><Link href={'/finance/intelligence/seasonal-financing/robust?'+compareApi}>Evaluar financiación robusta →</Link></section>}
+ {comparison&&<section className="panel"><h2>Rentabilidad comparada por líneas comerciales</h2><p>Distribuye las hipótesis y gastos operativos de cada revisión entre líneas comunes. Conserva la conciliación del resultado total y las partidas sin asignación.</p><Link href={'/finance/intelligence/analysis?'+new URLSearchParams([...compareApi,['mode','line-comparison']])}>Comparar líneas comerciales →</Link>{lineError&&<p role="alert">Todas las revisiones deben conservar hipótesis operativas verificadas para comparar las líneas.</p>}</section>}
+ {comparison&&lineSources&&<LineComparisonWorkspace key={comparison.variants.map(v=>v.input_sha256).join(':')} comparison={comparison} sources={lineSources}/>}
  {comparison&&<InvestmentPanel comparison={comparison} params={p}/>}
+ {comparison&&<CapitalAlternativesPanel comparison={comparison} params={p}/>}
  <WeightedScenariosPanel comparison={comparison} result={weightedScenarios} error={weightedScenariosError} params={p}/>
  <ConstrainedFrontierPanel comparison={comparison} result={constrained} error={constrainedError} params={p}/>
  <DecisionFrontierPanel comparison={comparison} result={frontier} error={frontierError} params={p}/>
@@ -154,9 +168,12 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  <RiskComparisonPanel comparison={comparison} result={riskComparison} error={riskComparisonError} params={p}/>
  <CashVariancePanel comparison={comparison} result={cashVariance} error={cashVarianceError} params={p}/>
  <OperatingVariancePanel comparison={comparison} result={variance} error={varianceError} params={p}/>
+ {selected&&<section className="panel"><h2>Entorno macroeconómico</h2><p>Traslada hipótesis de precios, insumos, tipo de cambio y demanda a esta revisión exacta.</p><Link href={'/finance/intelligence/macro?'+new URLSearchParams({org,scenario:selected.revision.scenario_id,revision:selected.revision.revision_id})}>Abrir simulador macroeconómico →</Link></section>}
+ {selected&&<section className="panel"><h2>Asistente financiero</h2><Link href={'/finance/intelligence/brief?'+new URLSearchParams({org,period:selected.revision.period_id,version:selected.revision.classification_version_id,scenario:selected.revision.scenario_id,revision:selected.revision.revision_id})}>Consultar síntesis de esta revisión y su base aprobada →</Link></section>}
  {selected&&<CashBridgePanel replay={selected} params={p}/>}
  {selected&&<SourceEconomicsPanel replay={selected} params={p}/>}
  {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
+ {selected&&<section className="panel"><h2>Negociación de capital de trabajo</h2><p>Evalúa nuevos plazos de cobro y pago sin alterar los importes causados del escenario.</p><Link href={'/finance/intelligence/working-capital?'+new URLSearchParams({org,scenario:selected.revision.scenario_id,revision:selected.revision.revision_id})}>Comparar condiciones de cobro y pago →</Link></section>}
  {selected&&<MonteCarloPanel replay={selected} result={monteCarlo} error={monteCarloError} params={p}/>}
  {selected&&<MonteCarloFacilityPanel replay={selected} simulation={mcFacilityPolicy} result={mcFacility} error={mcFacilityError} params={p}/>}
  {selected&&<JointStressPanel replay={selected} result={jointStress} failed={jointStressError} params={p}/>}
@@ -164,6 +181,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {selected&&<WeightedGridPanel replay={selected} result={weightedGrid} failed={weightedGridError} params={p}/>}
  {selected&&<StressGridPanel replay={selected} grid={grid} failed={gridError}/>}
  {selected&&<BreakEvenPanel replay={selected} params={p} price={price} priceError={priceError}/>}
+ {selected&&<section className="panel"><h2>Financiación estacional y cobertura de deuda</h2><p>Compara ofertas de crédito con desembolso en distintos meses, restricciones de reserva y servicio explícito de deuda.</p><Link href={'/finance/intelligence/seasonal-financing?'+new URLSearchParams({org,scenario:selected.revision.scenario_id,revision:selected.revision.revision_id})}>Abrir comparador de financiación →</Link></section>}
  {selected&&<TermLoanPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
  {selected&&<RiskPolicyPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
  {selected&&<FacilityPanel org={org} scenario={selected.revision.scenario_id} revision={selected.revision.revision_id} projection={selected.projection} params={p}/>}
