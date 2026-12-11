@@ -1,0 +1,77 @@
+import {operationalDecimal as decimal,formatOperationalDecimal as fmt} from '../financial-intelligence/operational-targets.mjs'
+const S=100000000n,B=10000n,check=(v,c)=>{if(!v)throw Error(c)}
+const own=(o,ks)=>!!o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.hasOwn(o,k))
+const abs=n=>n<0n?-n:n
+const round=(n,d)=>(n<0n?-1n:1n)*((abs(n)+d/2n)/d)
+const exact=v=>{check(typeof v==='string','COMMERCIAL_DECIMAL_REQUIRED');const n=decimal(v);check(n!==null,'COMMERCIAL_DECIMAL_REQUIRED');return n}
+const pct=(n,d)=>d>0n?fmt(round(n*100n*S,d)):null
+const ratio=(n,d)=>d>0n?fmt(round(n*S,d)):null
+export const commercialStressFields=Object.freeze({volume_bps:'Peso despachado',sales_price_bps:'Precio de venta propia',commission_bps:'Comisión por kg',goods_cost_bps:'Costo de mercancía propia por kg',loss_cost_bps:'Costo de pérdidas por kg',variable_logistics_bps:'Costo logístico variable por kg',fixed_logistics_bps:'Costo logístico fijo'})
+const fields=Object.keys(commercialStressFields)
+const keys=['weight_kg','direct_sales','commissions','goods_cost','loss_cost','logistics_cost','contribution']
+const bridgeKeys=['volume_effect','sales_price_effect','commission_effect','goods_cost_effect','loss_cost_effect','variable_logistics_effect','fixed_logistics_effect']
+export function validateCommercialStress(input){
+ check(own(input,['fixed_logistics_share_bps','minimum_contribution','maximum_logistics_cost','alternatives'])&&Number.isSafeInteger(input.fixed_logistics_share_bps)&&input.fixed_logistics_share_bps>=0&&input.fixed_logistics_share_bps<=10000&&Array.isArray(input.alternatives)&&input.alternatives.length>=1&&input.alternatives.length<=8,'INVALID_COMMERCIAL_STRESS')
+ const minimum=exact(input.minimum_contribution),maximum=input.maximum_logistics_cost===null?null:exact(input.maximum_logistics_cost)
+ check(maximum===null||maximum>=0n,'INVALID_COMMERCIAL_LIMIT')
+ const names=new Set()
+ const alternatives=input.alternatives.map(a=>{
+  check(own(a,['label',...fields])&&typeof a.label==='string'&&a.label.trim().length>=2&&a.label.trim().length<=80&&fields.every(k=>Number.isSafeInteger(a[k])&&a[k]>=-10000&&a[k]<=30000),'INVALID_COMMERCIAL_ALTERNATIVE')
+  const label=a.label.trim(),name=label.normalize('NFKC').toLocaleLowerCase('es-CO')
+  check(!names.has(name),'DUPLICATE_COMMERCIAL_ALTERNATIVE');names.add(name)
+  return {label,...Object.fromEntries(fields.map(k=>[k,a[k]]))}
+ })
+ return {fixed_logistics_share_bps:input.fixed_logistics_share_bps,minimum_contribution:fmt(minimum),maximum_logistics_cost:fmt(maximum),alternatives}
+}
+function sourceRow(g){
+ const c=g.commercial
+ check(c?.complete&&c.items===g.items&&c.direct_items+c.intermediated_items===c.items,'COMMERCIAL_COMPONENTS_INCOMPLETE')
+ const b=Object.fromEntries(keys.map(k=>[k,exact(c[k])]))
+ check(b.weight_kg>0n&&keys.filter(k=>k!=='contribution').every(k=>b[k]>=0n)&&b.direct_sales+b.commissions-b.goods_cost-b.loss_cost-b.logistics_cost===b.contribution&&b.weight_kg===exact(g.reviewed_weight_kg)&&b.logistics_cost===exact(g.reviewed_cost)&&b.contribution===exact(g.known_contribution),'COMMERCIAL_BASE_MISMATCH')
+ return {key:g.key,items:g.items,...b}
+}
+function change(v,bps){return round(v*BigInt(10000+bps),B)}
+function simulate(b,a,fixedShare){
+ const fixed=round(b.logistics_cost*BigInt(fixedShare),B),variable=b.logistics_cost-fixed
+ const volume=Object.fromEntries(['weight_kg','direct_sales','commissions','goods_cost','loss_cost'].map(k=>[k,change(b[k],a.volume_bps)]))
+ const variableVolume=change(variable,a.volume_bps)
+ const volumeContribution=volume.direct_sales+volume.commissions-volume.goods_cost-volume.loss_cost-variableVolume-fixed
+ const next={weight_kg:volume.weight_kg,direct_sales:change(volume.direct_sales,a.sales_price_bps),commissions:change(volume.commissions,a.commission_bps),goods_cost:change(volume.goods_cost,a.goods_cost_bps),loss_cost:change(volume.loss_cost,a.loss_cost_bps)}
+ const nextVariable=change(variableVolume,a.variable_logistics_bps),nextFixed=change(fixed,a.fixed_logistics_bps)
+ next.logistics_cost=nextVariable+nextFixed
+ next.contribution=next.direct_sales+next.commissions-next.goods_cost-next.loss_cost-next.logistics_cost
+ const bridge={volume_effect:volumeContribution-b.contribution,sales_price_effect:next.direct_sales-volume.direct_sales,commission_effect:next.commissions-volume.commissions,goods_cost_effect:volume.goods_cost-next.goods_cost,loss_cost_effect:volume.loss_cost-next.loss_cost,variable_logistics_effect:variableVolume-nextVariable,fixed_logistics_effect:fixed-nextFixed}
+ check(bridgeKeys.reduce((n,k)=>n+bridge[k],0n)===next.contribution-b.contribution,'COMMERCIAL_STRESS_BRIDGE_MISMATCH')
+ return {next,bridge,fixed,nextFixed,variable,nextVariable}
+}
+const encode=(o,ks)=>Object.fromEntries(ks.map(k=>[k,fmt(o[k])]))
+const sum=(rows,ks)=>Object.fromEntries(ks.map(k=>[k,rows.reduce((n,r)=>n+r[k],0n)]))
+const describe=b=>({...encode(b,keys),contribution_per_kg:ratio(b.contribution,b.weight_kg),logistics_per_kg:ratio(b.logistics_cost,b.weight_kg),contribution_margin_percent:pct(b.contribution,b.direct_sales+b.commissions)})
+export function analyzeCommercialStress(source,input){
+ const policy=validateCommercialStress(input)
+ check(source?.source==='completed_dispatch_matched_unit_economics'&&Array.isArray(source.groups)&&source.groups.length<=12000,'INVALID_COMMERCIAL_SOURCE')
+ const blockers=[],s=source.summary
+ if(source.status!=='calculated'||!s)blockers.push('incomplete_read')
+ else{
+  if(source.coverage.other_currency_rows!==0)blockers.push('other_currency')
+  if(!s.items)blockers.push('empty_period')
+  if(!s.commercial?.complete||s.commercial.items!==s.items)blockers.push('incomplete_commercial_equation')
+ }
+ const report={schema_version:1,source:'historical_commercial_volume_price_stress',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,coverage:source.coverage,policy,blockers,policies:{basis:'historical_completed_dispatches; each_row_equation_verified; own_sales_and_commissions_separate',volume:'same_proportional_weight_and_variable_component_change_within_each_group; constant_mix_and_loss_intensity; no_price_elasticity_or_capacity_prediction',fixed:'explicit_user_defined_share_of_historical_logistics_cost; remains_at_zero_volume; not_observed_fixed_cost_classification',rounding:'eight_decimal_fixed_point; group_component_rounding_at_each_explicit_step',bridge:'sequential_volume_then_price_cost_changes; signed_contribution_effects_reconcile_exactly; order_dependent_not_causal',margin:'contribution_over_own_sales_plus_commissions; not_accounting_margin_or_net_profit',scope:'no_inventory_cash_tax_contract_or_official_ledger_changes',official_ledger_writes:0}}
+ if(blockers.length)return {...report,status:'blocked',baseline:null,cases:[],frontier:[]}
+ const base=source.groups.map(sourceRow),total=sum(base,keys),expected=sourceRow({...s,key:'total'})
+ check(base.reduce((n,g)=>n+g.items,0)===s.items&&keys.every(k=>total[k]===expected[k]),'COMMERCIAL_TOTAL_MISMATCH')
+ const min=exact(policy.minimum_contribution),max=policy.maximum_logistics_cost===null?null:exact(policy.maximum_logistics_cost)
+ const cases=policy.alternatives.map((a,i)=>{
+  const calc=base.map(b=>({b,...simulate(b,a,policy.fixed_logistics_share_bps)})),t=sum(calc.map(r=>r.next),keys),bridge=sum(calc.map(r=>r.bridge),bridgeKeys)
+  const fixed=calc.reduce((n,r)=>n+r.nextFixed,0n),variable=calc.reduce((n,r)=>n+r.nextVariable,0n)
+  check(t.logistics_cost===fixed+variable&&bridgeKeys.reduce((n,k)=>n+bridge[k],0n)===t.contribution-total.contribution,'COMMERCIAL_TOTAL_BRIDGE_MISMATCH')
+  const blockers=[]
+  if(t.contribution<min)blockers.push('minimum_contribution')
+  if(max!==null&&t.logistics_cost>max)blockers.push('maximum_logistics_cost')
+  return {key:'case_'+(i+1),label:a.label,assumptions:a,totals:describe(t),fixed_logistics_cost:fmt(fixed),variable_logistics_cost:fmt(variable),contribution_change:fmt(t.contribution-total.contribution),bridge:encode(bridge,bridgeKeys),feasible:!blockers.length,blockers,groups:calc.map(r=>({key:r.b.key,baseline:describe(r.b),alternative:describe(r.next),contribution_change:fmt(r.next.contribution-r.b.contribution),bridge:encode(r.bridge,bridgeKeys)}))}
+ })
+ const feasible=cases.filter(c=>c.feasible)
+ const dominates=(a,b)=>exact(a.totals.contribution)>=exact(b.totals.contribution)&&exact(a.totals.logistics_cost)<=exact(b.totals.logistics_cost)&&(exact(a.totals.contribution)>exact(b.totals.contribution)||exact(a.totals.logistics_cost)<exact(b.totals.logistics_cost))
+ return {...report,status:'calculated',baseline:describe(total),cases,frontier:feasible.filter(a=>!feasible.some(b=>b.key!==a.key&&dominates(b,a))).map(c=>c.key)}
+}
