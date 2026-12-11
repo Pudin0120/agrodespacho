@@ -3,6 +3,7 @@ import {useMemo,useState,type FormEvent} from 'react'
 import {analyzeCollectionStrategies,type CollectionStrategyResult,type CollectionStrategyOrder,type CollectionAction} from './collection-actions.mjs'
 import type {PositionExposure} from './position-exposure.mjs'
 import type {CollectionStressResult} from './collection-stress.mjs'
+import {RobustCollectionStrategyPanel} from './robust-collection-strategy-panel'
 import {NexusDataTable} from '../design/nexus-data-table'
 const labels:Record<CollectionStrategyOrder,string>={largest_balance:'Mayor saldo elegible',longest_duration:'Mayor duración de adelanto ponderada',earliest_original:'Cobros originales más próximos'}
 const orders=Object.keys(labels) as CollectionStrategyOrder[]
@@ -42,6 +43,6 @@ export function CollectionStrategyPanel({source,stress,names,onUse}:{source:Posi
  <NexusDataTable label="Hipótesis seleccionadas" columns={[{label:'Contraparte'},{label:'Fecha'},{label:'Importe',numeric:true},{label:'Desde fuera del horizonte',numeric:true}]} rows={chosen.allocation.map(a=>({id:a.party_id,search:name(a.party_id),cells:[name(a.party_id),a.collection_date,fmt(a.accelerated),fmt(a.from_after_horizon)]}))}/>
  <button type="button" className="secondary" onClick={()=>onUse(result.policy.case_key,chosen.actions)}>Reemplazar hipótesis del editor de anticipación</button><p>La acción reemplaza únicamente las hipótesis locales del editor superior. No altera las obligaciones registradas.</p>
  <NexusDataTable label="Trayectoria diaria de la estrategia" columns={[{label:'Fecha'},{label:'Caja base',numeric:true},{label:'Caja alternativa',numeric:true},{label:'Mejora',numeric:true},{label:'Brecha de reserva',numeric:true}]} rows={chosen.daily.map(d=>({id:d.date,search:d.date,cells:[d.date,fmt(d.baseline_balance),fmt(d.balance),fmt(d.improvement),fmt(d.reserve_gap)]}))}/></>}
- </>}<button type="button" className="secondary" onClick={save}>Exportar comparación JSON</button></>}
+ </>}<button type="button" className="secondary" onClick={save}>Exportar comparación JSON</button>{result.status==='calculated'&&<RobustCollectionStrategyPanel key={JSON.stringify(result.policy)} source={source} stress={stress} strategies={result} names={names}/>}</>}
  </section>
 }
