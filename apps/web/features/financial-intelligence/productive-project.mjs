@@ -101,3 +101,30 @@ export function evaluateProductiveProject(input){
  const av=valuation(baseRows,p.annual_discount_bps),bv=valuation(stressRows,p.annual_discount_bps)
  return {schema_version:1,source:'explicit_long_horizon_productive_project',policy:p,base,stressed,stress_delta_npv:fmt(round(bv.total-av.total,av.denominator)),rate_sensitivity:grid,revenue_break_even:{status:thresholdStatus,minimum_revenue_multiplier_bps:threshold,maximum_tested_multiplier_bps:30000},policies:{timing:'time_zero_initial_capex_and_working_capital; subsequent_annual_end_cash_flows',cash:'accrual_revenue_minus_cash_eligible_accrual_costs_minus_paid_tax_minus_operating_working_capital_change_minus_capex_plus_explicit_terminal_cash',working_capital:'explicit_nonnegative_net_operating_working_capital; final_recovery_fraction; unrecovered_amount_is_not_extra_cash_payment',tax:'manual_cash_taxes_and_net_salvage; no_tax_law_depreciation_or_automatic_shield',financing:'excluded; no_debt_schedule_or_enterprise_liquidity_guarantee',stress:'each_annual_amount_scaled_individually_to_cents; taxes_and_working_capital_unchanged',equivalent_value:'flat_rate_equivalent_annual_cash_not_proof_of_project_repeatability',break_even:'integer_bps_multiplier_of_all_base_annual_revenues_only; no_recalculation_of_other_inputs',irr:'conventional_cash_flows_only; bracket_integer_effective_annual_bps',official_ledger_writes:0}}
 }
+
+export function compareProductiveProjects(inputs,limitsInput){
+ check(Array.isArray(inputs)&&inputs.length>=2&&inputs.length<=6&&own(limitsInput,['maximum_initial_funding','maximum_annual_deficit','require_stressed_nonnegative']),'INVALID_PROJECT_COMPARISON')
+ check(typeof limitsInput.require_stressed_nonnegative==='boolean','INVALID_PROJECT_COMPARISON')
+ const limits={maximum_initial_funding:limitsInput.maximum_initial_funding===null?null:amount(limitsInput.maximum_initial_funding),maximum_annual_deficit:limitsInput.maximum_annual_deficit===null?null:amount(limitsInput.maximum_annual_deficit),require_stressed_nonnegative:limitsInput.require_stressed_nonnegative}
+ const projects=inputs.map(validateProjectPolicy),first=projects[0],rate=first.annual_discount_bps,horizon=first.years.length
+ check(projects.every(p=>p.currency_code===first.currency_code&&p.price_basis===first.price_basis&&p.annual_discount_bps===rate&&p.years.length===horizon),'PROJECT_COMPARISON_SCOPE_MISMATCH')
+ const zero=Object.fromEntries(stressKeys.map(k=>[k,0])),denominator=(B+BigInt(rate))**BigInt(horizon)
+ const entries=projects.map((p,i)=>{
+  const baseRows=flowRows(p,zero),stressRows=flowRows(p,p.stress),base=valuation(baseRows,rate),stressed=valuation(stressRows,rate)
+  const funding=-(baseRows[0].cash_flow),stressFunding=-(stressRows[0].cash_flow)
+  const deficit=rows=>{let sum=0n,min=0n;for(const r of rows){sum+=r.cash_flow;if(sum<min)min=sum}return -min}
+  const baseDeficit=deficit(baseRows),stressDeficit=deficit(stressRows),maximumFunding=funding>stressFunding?funding:stressFunding,maximumDeficit=baseDeficit>stressDeficit?baseDeficit:stressDeficit
+  const blockers=[]
+  if(limits.maximum_initial_funding!==null&&maximumFunding>money(limits.maximum_initial_funding))blockers.push('initial_funding_limit')
+  if(limits.maximum_annual_deficit!==null&&maximumDeficit>money(limits.maximum_annual_deficit))blockers.push('annual_deficit_limit')
+  if(limits.require_stressed_nonnegative&&stressed.total<0n)blockers.push('negative_stressed_npv')
+  return {id:'project_'+(i+1),title:p.title,base:base.total,stressed:stressed.total,funding,stressFunding,baseDeficit,stressDeficit,maximumFunding,maximumDeficit,blockers,feasible:blockers.length===0}
+ })
+ const reference={id:'no_investment',title:'Sin inversión adicional',base:0n,stressed:0n,funding:0n,stressFunding:0n,baseDeficit:0n,stressDeficit:0n,maximumFunding:0n,maximumDeficit:0n,blockers:[],feasible:true}
+ const all=[reference,...entries]
+ const dominates=(a,b)=>a.base>=b.base&&a.stressed>=b.stressed&&a.maximumFunding<=b.maximumFunding&&a.maximumDeficit<=b.maximumDeficit&&(a.base>b.base||a.stressed>b.stressed||a.maximumFunding<b.maximumFunding||a.maximumDeficit<b.maximumDeficit)
+ const feasible=all.filter(a=>a.feasible)
+ const best=key=>{const v=feasible.reduce((m,a)=>a[key]>m?a[key]:m,feasible[0][key]);return feasible.filter(a=>a[key]===v).map(a=>a.id)}
+ const rows=all.map(a=>({id:a.id,title:a.title,base_npv:fmt(round(a.base,denominator)),base_npv_sign:sign(a.base),stressed_npv:fmt(round(a.stressed,denominator)),stressed_npv_sign:sign(a.stressed),base_initial_funding:fmt(a.funding),stressed_initial_funding:fmt(a.stressFunding),base_annual_deficit:fmt(a.baseDeficit),stressed_annual_deficit:fmt(a.stressDeficit),maximum_initial_funding:fmt(a.maximumFunding),maximum_annual_deficit:fmt(a.maximumDeficit),feasible:a.feasible,blockers:a.blockers,base_rank:1+all.filter(b=>b.base>a.base).length,stressed_rank:1+all.filter(b=>b.stressed>a.stressed).length,dominated_by:a.feasible?feasible.filter(b=>b.id!==a.id&&dominates(b,a)).map(b=>b.id):null}))
+ return {schema_version:1,source:'explicit_mutually_exclusive_productive_project_comparison',currency_code:first.currency_code,price_basis:first.price_basis,annual_discount_bps:rate,horizon_years:horizon,limits,projects,rows,best_base_ids:best('base'),best_stressed_ids:best('stressed'),efficient_ids:rows.filter(r=>r.feasible&&r.dominated_by.length===0).map(r=>r.id),policies:{scope:'same_currency_price_basis_flat_discount_rate_and_common_horizon_required',reference:'explicit_no_incremental_investment_zero_flow_not_enterprise_cash',ranking:'exact_rational_npv_ties_preserved; no_automatic_selection_or_additive_portfolio',constraints:'maximum_of_base_and_project_specific_stress_initial_funding_and_annual_deficit',stress:'each_project_retains_its_own_declared_perturbations_not_common_probability_or_shock',dominance:'base_and_stressed_NPV_maximized; maximum_initial_funding_and_annual_deficit_minimized; only_feasible_alternatives',official_ledger_writes:0}}
+}
