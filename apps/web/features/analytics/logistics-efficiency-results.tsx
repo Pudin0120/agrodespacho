@@ -1,4 +1,5 @@
 'use client'
+import {LogisticsGroupMovementPanel} from './logistics-group-movement-panel'
 import {LogisticsMonthlyPanel} from './logistics-monthly-panel'
 import {LogisticsPagedTable} from './logistics-paged-table'
 import {LogisticsTargetPanel} from './logistics-target-panel'
@@ -28,6 +29,7 @@ export function LogisticsEfficiencyResults({r,comparison,names,presentationNames
  {comparison&&<section className="panel"><h2>Variación del costo logístico</h2><p>Referencia {comparison.reference_scope.from} a {comparison.reference_scope.to} · alternativa {comparison.alternative_scope.from} a {comparison.alternative_scope.to}. La comparación exige igual duración, ausencia de superposición y revisión completa del peso y costo en ambos períodos.</p>
  {b?<NexusDataTable label="Puente del costo logístico total" columns={[{label:'Componente'},{label:'Importe',numeric:true}]} rows={[['reference_cost','Costo de referencia'],['alternative_cost','Costo de alternativa'],['total_change','Variación total'],['weight_effect','Efecto de peso al costo unitario base'],['unit_cost_residual','Residual por costo unitario y composición']].map(([key,label])=>({id:key,search:label,cells:[label,money(b[key as keyof LogisticsBridge])]}))}/>:<p role="status">No hay un puente total comparable. Se requieren todas las partidas de ambos períodos con peso positivo, costo conocido, insumos revisados y sin exclusión de moneda.</p>}
  <LogisticsPagedTable label="Variaciones de costo por grupo" columns={[{label:'Grupo'},{label:'Costo/kg ref.',numeric:true},{label:'Costo/kg alt.',numeric:true},{label:'Variación costo',numeric:true},{label:'Efecto peso',numeric:true},{label:'Residual',numeric:true},{label:'Estado'}]} rows={comparison.groups.map(g=>({id:g.key,search:name(g.key),cells:[name(g.key),rate(g.reference?.reviewed_cost_per_kg),rate(g.alternative?.reviewed_cost_per_kg),money(g.bridge?.total_change),money(g.bridge?.weight_effect),money(g.bridge?.unit_cost_residual),g.bridge?'Comparable':'No comparable']}))}/><p>El efecto del peso más el residual coincide con la variación total. El residual puede incorporar distancia, rutas, composición de productos, tarifas y otros factores; no identifica causalidad.</p></section>}
+ {comparison&&<LogisticsGroupMovementPanel r={comparison} names={names}/>}
  {s&&<LogisticsMonthlyPanel r={r} names={names}/>}
  {s&&<LogisticsTargetPanel key={r.scope.from+':'+r.scope.to+':'+r.scope.dimension} r={r} names={names}/>}
  <section className="panel"><button type="button" onClick={save}>Exportar datos y cálculos visibles JSON</button><p>La exportación no modifica despachos, liquidaciones ni asientos contables.</p></section>
