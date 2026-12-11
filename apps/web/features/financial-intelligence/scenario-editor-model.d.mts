@@ -6,3 +6,5 @@ export function defaultEventPayload(kind:string):Record<string,unknown>
 export function allowedChoices(kind:string,field:EventField,payload:Record<string,unknown>):readonly string[]
 export function horizonEnd(startMonth:string,months:number):string
 export function validateEditorEvents(events:ProjectionEvent[],startMonth:string,months:number):{id:string|null;code:string}[]
+
+export function mergeGeneratedEvents(existing:ProjectionEvent[],generatedIds:Set<string>,generated:ProjectionEvent[],opening:string,months:number):ProjectionEvent[]
