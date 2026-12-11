@@ -31,7 +31,8 @@ export function marketReferenceDraft(reference,{kind,id,planned_date,opening_mon
  // This is a human-editable reference label, not immutable SIPSA provenance.
  // The original observation identity and date are retained within the plan's
  // existing 100-character label field without changing the stored schema.
- draft.label='SIPSA '+ref.id+' '+ref.price_date+' '+(adjustment_bps>=0?'+':'')+adjustment_bps+'pb'
+ draft.label='SIPSA '+ref.id+' '+ref.price_date+' '+ref.avg_cop_kg+' COP/kg '+(adjustment_bps>=0?'+':'')+adjustment_bps+'pb'
+ check(draft.label.length<=100,'INVALID_MARKET_REFERENCE_LABEL')
  draft.values[kind==='sales'?'unit_price':'unit_cost']=price
  return draft
 }
