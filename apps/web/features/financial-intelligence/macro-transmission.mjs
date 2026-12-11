@@ -125,14 +125,15 @@ export function evaluateMacroScenario(statement,replay,input){
  const verified=verifyOperatingPlanLink(statement,r.operating_source,r.months,r.events)
  check(verified.manual_event_ids.length===0,'MACRO_MANUAL_EVENTS_UNSUPPORTED')
  const plan=r.operating_source.plan,original=compileOperatingPlan(statement,plan),start=original.projection.start_month,end=original.projection.end_month_exclusive,path=expandMacroPath(policy,start,end)
- const base=summarize(original),cases=[{key:'combined',path},...factors.filter(f=>policy.regimes.some(r=>r.shocks[f]!==0)&&drivers.some(d=>policy.exposures[d][f]!==0)).map(f=>({key:f,path:expandMacroPath({...policy,regimes:policy.regimes.map(r=>({...r,shocks:Object.fromEntries(factors.map(k=>[k,k===f?r.shocks[k]:0])),collection_delay_days:0}))},start,end)}))]
- if(policy.regimes.some(r=>r.collection_delay_days>0))cases.push({key:'collection_delay',path:expandMacroPath({...policy,regimes:policy.regimes.map(r=>({...r,shocks:Object.fromEntries(factors.map(f=>[f,0]))}))},start,end)})
+ const base=summarize(original),cases=[{key:'combined',path},...factors.filter(f=>policy.regimes.some(r=>r.shocks[f]!==0)&&drivers.some(d=>policy.exposures[d][f]!==0)).map(f=>({key:f,policy:{...policy,regimes:policy.regimes.map(r=>({...r,shocks:Object.fromEntries(factors.map(k=>[k,k===f?r.shocks[k]:0])),collection_delay_days:0}))}}))]
+ if(policy.regimes.some(r=>r.collection_delay_days>0))cases.push({key:'collection_delay',policy:{...policy,regimes:policy.regimes.map(r=>({...r,shocks:Object.fromEntries(factors.map(f=>[f,0]))}))}})
  const variants=cases.map(c=>{
   try{
-   const compiled=c.path.every(m=>Object.values(m.stress).every(v=>v===0))?original:compileOperatingPlan(statement,applyMacroPath(plan,c.path)),result=compiled===original?base:summarize(compiled)
+   const casePath=c.path??expandMacroPath(c.policy,start,end)
+   const compiled=casePath.every(m=>Object.values(m.stress).every(v=>v===0))?original:compileOperatingPlan(statement,applyMacroPath(plan,casePath)),result=compiled===original?base:summarize(compiled)
    check(result.months.length===base.months.length&&result.months.every((m,i)=>m.month_start===base.months[i].month_start),'MACRO_MONTH_RECONCILIATION_FAILED')
    return {key:c.key,status:'calculated',result,delta:Object.fromEntries(metricKeys.map(k=>[k,fmt(money(result[k])-money(base[k]))])),error:null}
-  }catch(e){if(!isStressDomainError(e))throw e;return {key:c.key,status:'invalid_assumption',result:null,delta:null,error:e.code}}
+  }catch(e){if(!isStressDomainError(e)&&!(e instanceof ProjectionError&&e.code==='MACRO_TRANSLATED_STRESS_OUT_OF_RANGE'))throw e;return {key:c.key,status:'invalid_assumption',result:null,delta:null,error:e.code}}
  })
  const combined=variants[0],all=variants.every(v=>v.status==='calculated')
  const interaction=all?Object.fromEntries(metricKeys.map(k=>[k,fmt(money(combined.delta[k])-variants.slice(1).reduce((n,v)=>n+money(v.delta[k]),0n))])):null
