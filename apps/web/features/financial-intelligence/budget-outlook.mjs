@@ -67,7 +67,7 @@ export function buildBudgetOutlook(formal,input){
  if(reasons.length)return {...scope,status:'blocked',months:null,summary:null,fingerprint:null}
  const raw=c.months.map(m=>{
   const baseBuckets=readBuckets(m,'budget'),actual=required(m),actualBuckets=actual?readBuckets(m,'actual'):null,updated=actual?actualBuckets:revise(baseBuckets,p)
-  return {month_start:m.month_start,source:actual?'approved_actual':'adjusted_budget_hypothesis',classification_version_id:m.classification_version_id,original:statement(baseBuckets),updated:statement(updated),baseBuckets,updated}
+  return {month_start:m.month_start,source:actual?'approved_actual':'adjusted_budget_hypothesis',classification_version_id:m.classification_version_id,original:statement(baseBuckets),baseBuckets,updated}
  })
  const original=Object.fromEntries(metrics.map(d=>[d.key,raw.reduce((n,m)=>n+m.original[d.key],0n)]))
  const actual=Object.fromEntries(metrics.map(d=>[d.key,raw.filter(m=>m.source==='approved_actual').reduce((n,m)=>n+statement(m.updated)[d.key],0n)]))
