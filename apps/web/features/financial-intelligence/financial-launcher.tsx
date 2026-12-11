@@ -13,6 +13,7 @@ const groups: {label:string;description:string;tools:Tool[]}[]=[
  {path:'/finance/intelligence/analysis',label:'Análisis de decisiones',description:'Comparaciones, sensibilidad, estrés y restricciones financieras.',scope:'organization',requirement:'Revisiones prospectivas'},
  {path:'/finance/intelligence/forecast',label:'Modelos predictivos',description:'Previsiones estadísticas con evaluación temporal separada.',scope:'month',requirement:'Histórico suficiente'}]},
  {label:'03 / Capital y financiación',description:'Evaluar liquidez y recursos sin comprometer el libro oficial.',tools:[
+ {path:'/finance/intelligence/exposure',label:'Exposición financiera y recaudo',description:'Cartera vigente, concentración, vencimientos y estrés de cobros.',scope:'organization',requirement:'Obligaciones vigentes'},
  {path:'/finance/intelligence/working-capital',label:'Negociación de capital de trabajo',description:'Simular condiciones de cobro, compra y pago de gastos.',scope:'organization',requirement:'Plan operativo verificable'},
  {path:'/finance/intelligence/seasonal-financing',label:'Financiación estacional',description:'Comparar montos, plazos, fechas y servicio de deuda.',scope:'organization',requirement:'Revisión prospectiva'},
  {path:'/finance/intelligence/seasonal-financing/robust',label:'Financiación robusta',description:'Evaluar una oferta común en diferentes escenarios compatibles.',scope:'organization',requirement:'Dos a cinco revisiones'},
