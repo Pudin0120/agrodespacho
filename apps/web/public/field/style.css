@@ -120,3 +120,4 @@ footer{font-size:.82rem;color:var(--muted)}
 @media(max-width:600px){.field-list-filter>button{width:100%}.field-list-filter>label{flex-basis:100%}}
 
 #syncCenter .field-records article{margin-block:8px;overflow-wrap:anywhere}#syncCenter .field-records h3{font-size:1rem}button[data-requires-network=true]:disabled{opacity:.6;cursor:not-allowed}body[data-busy=true] #workspace{cursor:progress}
+#field-commercial-editor{scroll-margin-top:18px}#syncCenter details .field-records{max-height:32rem;overflow:auto;overscroll-behavior:contain}#syncCenter details .field-records article{padding:12px}#syncCenter details .field-records article p{margin:4px 0}.field-nav a[aria-current=location]{background:#305642;box-shadow:inset 0 -2px var(--lime)}

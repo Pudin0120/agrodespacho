@@ -1,10 +1,11 @@
 import {openVault,saveVault,eraseVault,validateSnapshot,validateParts,isUuid,recordFieldReceipt} from './vault.js';
 import {listPhotos,normalizePhoto,addPhoto,preparePhoto,removePhoto,erasePhotosUnderLock,guardPhotoScopeUnderLock} from './photos.js';
 import {renderCommercial} from './commercial.js';
-import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation,photoQuota,attachFieldFilter,networkAction,refreshNetworkActions,receiptKind,createFieldRenderState,mayEditDraft} from './field-ui.js';
+import {pendingSummary,badge,clearFieldNavigation,updateFieldNavigation,photoQuota,attachFieldFilter,networkAction,refreshNetworkActions,receiptKind,createFieldRenderState,mayEditDraft,validateReconciliation,reconciliationSummary,reconciliationLabels} from './field-ui.js';
 const $=id=>document.getElementById(id),status=$('status');
 let vault=null,busy=false,lastActivity=Date.now(),photoList=[],photoProblem=false,unlockGeneration=0;
 const renderState=createFieldRenderState(),photoRenderState=createFieldRenderState();
+let reconciliation=null;
 const unitLabels={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
 const say=text=>{status.textContent=text;};
 function el(tag,text,klass){const node=document.createElement(tag);if(text!=null)node.textContent=text;if(klass)node.className=klass;return node;}
@@ -36,7 +37,7 @@ async function api(path,body){
  finally{clearTimeout(timer);}
 }
 function lock(){
- unlockGeneration++;clearFieldNavigation();vault=null;renderState.clear();photoRenderState.clear();photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();$('syncCenter').replaceChildren();
+ unlockGeneration++;clearFieldNavigation();vault=null;reconciliation=null;renderState.clear();photoRenderState.clear();photoList=[];photoProblem=false;$('commercial').replaceChildren();$('photoCapture').replaceChildren();$('photos').replaceChildren();$('workspace').hidden=true;$('unlock').hidden=false;$('phrase').value='';$('org').value='';$('snapshotInfo').textContent='';$('items').replaceChildren();$('drafts').replaceChildren();$('syncCenter').replaceChildren();
  say('Espacio local bloqueado.');
 }
 function renderSyncCenter(){
@@ -53,6 +54,7 @@ function renderSyncCenter(){
  if(state.snapshot&&Date.now()-Date.parse(state.snapshot.captured_at)>86400000)host.append(el('p','La lista de entregas tiene más de 24 horas. Verifica los datos al recuperar conexión.'));
  if(photoProblem)host.append(el('p','No se pudieron abrir las fotografías. La consulta no eliminará archivos inaccesibles.'));
  if(pending){const reconcile=networkAction(button('Conciliar pendientes con el servidor',reconcilePending,'secondary'));host.append(reconcile);}
+ if(reconciliation){const report=el('details'),counts=reconciliationSummary(reconciliation.rows);report.open=true;report.append(el('summary','Última conciliación de esta sesión'),el('p',new Date(reconciliation.started).toLocaleString('es-CO')+' · '+counts.confirmed+' confirmados · '+counts.unresolved+' sin confirmar · '+counts.unchecked+' sin consultar.'));if(counts.cleanup)report.append(el('p',counts.cleanup+' fotografías confirmadas todavía requieren limpieza local. Repite la consulta sin volver a cargar el archivo.'));if(reconciliation.stopped)report.append(el('p','Consulta interrumpida. Se conservan los pendientes que no se confirmaron.'));const list=el('div',null,'field-records'),records=[];for(const r of reconciliation.rows){const row=el('article');row.append(el('strong',receiptKind(r.kind)+' · '+short(r.req)),el('p',reconciliationLabels[r.status]+(r.cleanup?' · limpieza pendiente':'')));if(r.id)row.append(el('p','Registro: '+r.id));list.append(row);records.push({node:row,search:[r.kind,r.req,r.id,reconciliationLabels[r.status]].join(' ')});}attachFieldFilter(list,records,'resultados');report.append(list);host.append(report);}
  if(!navigator.onLine)host.append(el('p','Sin conexión: puedes guardar borradores. Las confirmaciones requieren conexión y la cuenta original.','muted'));
  host.append(button('Solicitar almacenamiento persistente',async()=>{
   if(!navigator.storage?.persist)throw Error('Este navegador no ofrece esta opción.');
@@ -73,30 +75,35 @@ async function reconcilePending(){
  const current=vault,s=current?.state.snapshot;
  if(!s||!navigator.onLine)throw Error('Necesitas conexión y la cuenta original.');
  const requests=[
-  ...current.state.drafts.map(d=>({kind:'delivery',req:d.req,item_id:d.item_id})),
-  ...(current.state.dispatch_drafts??[]).map(d=>({kind:'dispatch',req:d.req,payload:d.payload})),
-  ...photoList.map(m=>({kind:'photo',req:m.req,dispatch_id:m.dispatch_id,category:m.category,sha256:m.sha256,size:m.size,captured_on:m.captured_on}))
- ];
- let confirmed=0,unresolved=0,checked=0;const outcomes=new Map();
- for(let i=0;i<requests.length;i+=10){
-  const batch=requests.slice(i,i+10);
-  if(vault!==current||!navigator.onLine)break;
-  const result=await api('/api/field',{action:'reconcile_batch',org:s.organization_id,actor:s.actor_id,req:crypto.randomUUID(),requests:batch});
-  if(!result.ok||!Array.isArray(result.results)||result.results.length!==batch.length)throw Error(result.message??'Consulta incompleta; no se descartaron los pendientes no confirmados.');
-  for(let j=0;j<batch.length;j++){
-   const r=result.results[j],q=batch[j];
-   if(!r||r.req!==q.req||r.kind!==q.kind||!['committed','unknown','reserved','expired','invalid','conflict','uncertain'].includes(r.status)||r.status==='committed'&&!isUuid(r.id))throw Error('Respuesta de conciliación inválida.');
+  ...current.state.drafts.map(d=>({priority:d.status==='draft'?1:0,kind:'delivery',req:d.req,item_id:d.item_id})),
+  ...(current.state.dispatch_drafts??[]).map(d=>({priority:d.status==='draft'?1:0,kind:'dispatch',req:d.req,payload:d.payload})),
+  ...photoList.map(m=>({priority:m.status==='draft'?1:0,kind:'photo',req:m.req,dispatch_id:m.dispatch_id,category:m.category,sha256:m.sha256,size:m.size,captured_on:m.captured_on}))
+ ].sort((a,b)=>a.priority-b.priority).map(({priority,...request})=>request);
+ const report={started:Date.now(),stopped:false,rows:requests.map(r=>({kind:r.kind,req:r.req,status:'unchecked'}))};reconciliation=report;
+ try{
+  for(let i=0;i<requests.length;i+=10){
+   if(vault!==current||!navigator.onLine){report.stopped=true;break;}
+   const batch=requests.slice(i,i+10);
+   say('Conciliando '+Math.min(i+batch.length,requests.length)+' de '+requests.length+' solicitudes…');
+   const result=validateReconciliation(batch,await api('/api/field',{action:'reconcile_batch',org:s.organization_id,actor:s.actor_id,req:crypto.randomUUID(),requests:batch}),isUuid);
+   // One encrypted local commit per batch, only after the entire response passes validation.
+   let next=current.state;
+   for(const r of result)if(r.status==='committed')next=recordFieldReceipt(next,r.kind,r.req,r.id);
+   if(next!==current.state)await persist(next);
+   if(vault!==current)return;
+   for(let j=0;j<result.length;j++){const r=result[j];report.rows[i+j]={...r,cleanup:r.status==='committed'&&r.kind==='photo'};}
+   for(let j=0;j<result.length;j++){
+    const r=result[j];if(r.status!=='committed'||r.kind!=='photo')continue;
+    if(vault!==current)return;
+    try{await removePhoto(current,r.req,true);report.rows[i+j].cleanup=false;}catch{if(vault!==current)return;/* Keep the encrypted original for reconciliation. */}
+   }
+   if(result.some(r=>r.kind==='photo'&&r.status==='committed'))await refreshPhotos(current);
+   if(vault===current)renderSyncCenter();
   }
-  for(const r of result.results){
-   if(vault!==current)throw Error('Espacio bloqueado.');
-   checked++;outcomes.set(r.status,(outcomes.get(r.status)??0)+1);if(r.status!=='committed'){unresolved++;continue;}
-   await persist(recordFieldReceipt(current.state,r.kind,r.req,r.id));
-   if(r.kind==='photo'){await removePhoto(current,r.req,true);await refreshPhotos(current);}
-   confirmed++;
-  }
- }
- const labels={unknown:'Sin registro confirmado',reserved:'Reserva sin confirmar',expired:'Reserva vencida',invalid:'Consulta inválida',conflict:'Conflicto',uncertain:'Resultado incierto'};
- say('Conciliación: '+confirmed+' confirmados, '+unresolved+' sin confirmación, '+(requests.length-checked)+' sin consultar. '+[...outcomes].filter(([key])=>key!=='committed').map(([key,n])=>labels[key]+': '+n).join(' · ')+'. No se hizo ningún envío nuevo.');
+ }catch{report.stopped=true;}
+ if(vault!==current)return;
+ const counts=reconciliationSummary(report.rows);renderSyncCenter();
+ say('Conciliación: '+counts.confirmed+' confirmados, '+counts.unresolved+' sin confirmar, '+counts.unchecked+' sin consultar. '+(report.stopped?'Consulta interrumpida. ':'')+(counts.cleanup?'Hay fotografías pendientes de limpieza local. ':'')+'No se hizo ningún envío nuevo.');
 }
 function quantityInput(form,label,value,unit){
  const l=el('label',label),input=el('input');input.type='text';input.inputMode=['bag','crate','unit'].includes(unit)?'numeric':'decimal';input.value=value;input.required=true;input.maxLength=13;input.pattern='[0-9]{1,9}(\\.[0-9]{1,3})?';l.append(input);form.append(l);return input;
@@ -197,7 +204,7 @@ function render(){
  }
  attachFieldFilter($('items'),itemRecords,'partidas');attachFieldFilter($('drafts'),draftRecords,'entregas pendientes',true);
  if(!drafts.length)$('drafts').append(el('p','No hay borradores pendientes.','muted'));
- renderSyncCenter();renderPhotos();renderCommercial({getVault:()=>vault,persist,api,run,say,renderState});renderState.sweep();
+ renderSyncCenter();renderPhotos();renderCommercial({getVault:()=>vault,persist,api,run,say,renderState,refresh:render});renderState.sweep();
 }
 async function refreshPhotos(current=vault){
  try{
@@ -297,7 +304,7 @@ $('unlockForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const phrase=$('phrase').value;$('phrase').value='';const generation=++unlockGeneration;
  const opened=await openVault(phrase);if(generation!==unlockGeneration||document.visibilityState==='hidden')return;
  vault=opened;await refreshPhotos(opened);if(vault!==opened||generation!==unlockGeneration)return;
- $('unlock').hidden=true;$('workspace').hidden=false;render();say('Espacio local abierto.');$('lock').focus();
+ $('unlock').hidden=true;$('workspace').hidden=false;render();updateSection();say('Espacio local abierto.');$('lock').focus();
 });});
 $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
  const current=vault,org=$('org').value.trim();if(!isUuid(org))throw Error('Identificador de empresa inválido.');
@@ -307,7 +314,7 @@ $('snapshotForm').addEventListener('submit',e=>{e.preventDefault();run(async()=>
  const next=validateSnapshot(result.snapshot),previous=vault.state.snapshot;
  if(previous&&(vault.state.drafts.length||(vault.state.dispatch_drafts??[]).length)&&(previous.actor_id!==next.actor_id||previous.organization_id!==next.organization_id))throw Error('Los borradores pertenecen a otra cuenta o empresa. Confírmalos con su cuenta original antes de cambiar.');
  const changed=previous&&(previous.actor_id!==next.actor_id||previous.organization_id!==next.organization_id);
- await persist({...vault.state,snapshot:next,receipts:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.receipts??[]:[],dispatch_context:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.dispatch_context??null:null},()=>{if(changed){renderState.clear();photoRenderState.clear();}});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
+ await persist({...vault.state,snapshot:next,receipts:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.receipts??[]:[],dispatch_context:previous&&previous.actor_id===next.actor_id&&previous.organization_id===next.organization_id?vault.state.dispatch_context??null:null},()=>{if(changed){renderState.clear();photoRenderState.clear();reconciliation=null;}});say('Lista actualizada desde el servidor. Los borradores anteriores se conservan.');
 });});
 $('lock').addEventListener('click',()=>{if(!busy&&window.confirm('¿Bloquear el espacio? Los borradores cifrados se conservan; los datos que todavía no guardaste y los nombres de receptores se borrarán de la pantalla.')){lock();$('phrase').focus();}});
 $('forget').addEventListener('click',()=>run(async()=>{
@@ -316,6 +323,8 @@ $('forget').addEventListener('click',()=>run(async()=>{
 }));
 const updateNetwork=()=>{const node=$('network');node.dataset.state=navigator.onLine?'online':'offline';node.textContent=navigator.onLine?'Red detectada · servidor sin verificar':'Sin conexión';refreshNetworkActions();};
 addEventListener('online',updateNetwork);addEventListener('offline',updateNetwork);updateNetwork();
+const updateSection=()=>{if(!vault)return;const nav=$('fieldNav'),links=[...nav.querySelectorAll('a')],visible=links.map(a=>({a,section:document.getElementById(a.hash.slice(1))})).filter(r=>r.section);const current=visible.filter(r=>r.section.getBoundingClientRect().top<=Math.max(120,innerHeight*.3)).at(-1)??visible[0];for(const {a} of visible){if(a===current?.a)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');}};
+let sectionQueued=false;addEventListener('scroll',()=>{if(!sectionQueued){sectionQueued=true;requestAnimationFrame(()=>{sectionQueued=false;updateSection();});}},{passive:true});addEventListener('resize',updateSection);
 for(const event of ['pointerdown','keydown'])addEventListener(event,()=>{lastActivity=Date.now();},{passive:true});
 setInterval(()=>{if(vault&&!busy&&Date.now()-lastActivity>5*60*1000)lock();},15000);
 addEventListener('pagehide',()=>{if(vault||busy)lock();});

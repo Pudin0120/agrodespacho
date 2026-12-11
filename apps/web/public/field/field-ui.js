@@ -15,6 +15,7 @@ export function badge(status){
 export function clearFieldNavigation(){
  const nav=document.getElementById('fieldNav');nav.hidden=true
  for(const id of ['navSync','navDeliveries','navDispatches','navPhotos']){const node=document.getElementById(id);node.textContent='';node.hidden=true}
+ for(const a of nav.querySelectorAll('a'))a.removeAttribute('aria-current');
 }
 export function updateFieldNavigation(summary){
  const nav=document.getElementById('fieldNav');nav.hidden=false
@@ -104,3 +105,22 @@ export function createFieldRenderState(){
  };
 }
 export function mayEditDraft(status){return status==='draft';}
+
+export const reconciliationLabels={committed:'Confirmado por el servidor',unknown:'Sin registro confirmado',reserved:'Reserva sin confirmar',expired:'Reserva vencida',invalid:'Consulta inválida',conflict:'Conflicto',uncertain:'Resultado incierto',unchecked:'Sin consultar'};
+export function validateReconciliation(batch,result,isUuid){
+ if(!result?.ok||!Array.isArray(result.results)||result.results.length!==batch.length)throw Error('Respuesta de conciliación incompleta.');
+ return result.results.map((r,i)=>{
+  const q=batch[i];
+  if(!r||r.req!==q.req||r.kind!==q.kind||!Object.hasOwn(reconciliationLabels,r.status)||r.status==='unchecked'||r.status==='committed'&&!isUuid(r.id))throw Error('Respuesta de conciliación inválida.');
+  return {kind:r.kind,req:r.req,status:r.status,...(r.status==='committed'?{id:r.id}:{})};
+ });
+}
+export function reconciliationSummary(report){
+ const counts={confirmed:0,unresolved:0,unchecked:0,cleanup:0};
+ for(const r of report){
+  if(r.status==='unchecked')counts.unchecked++;
+  else if(r.status==='committed'){counts.confirmed++;if(r.cleanup)counts.cleanup++;}
+  else counts.unresolved++;
+ }
+ return counts;
+}
