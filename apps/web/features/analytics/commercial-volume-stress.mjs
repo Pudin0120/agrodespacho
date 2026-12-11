@@ -115,3 +115,50 @@ export function analyzeCommercialPriceGrid(source,input){
  })
  return {...report,status:'calculated',baseline:describe(total),rows}
 }
+
+const nonpriceFields=fields.filter(k=>k!=='sales_price_bps')
+export function validateRobustCommercialPolicy(input){
+ check(own(input,['fixed_logistics_share_bps','minimum_contribution','maximum_logistics_cost','minimum_price_bps','maximum_price_bps','scenarios','price_points'])&&Array.isArray(input.scenarios)&&input.scenarios.length>=2&&input.scenarios.length<=8,'INVALID_ROBUST_COMMERCIAL_POLICY')
+ check(Number.isSafeInteger(input.minimum_price_bps)&&Number.isSafeInteger(input.maximum_price_bps)&&input.minimum_price_bps>=-10000&&input.maximum_price_bps<=30000&&input.minimum_price_bps<=input.maximum_price_bps,'INVALID_ROBUST_PRICE_BOUNDS')
+ check(Array.isArray(input.price_points)&&input.price_points.length<=12&&input.price_points.every(v=>Number.isSafeInteger(v)&&v>=input.minimum_price_bps&&v<=input.maximum_price_bps)&&new Set(input.price_points).size===input.price_points.length,'INVALID_ROBUST_PRICE_POINTS')
+ check(input.scenarios.every(s=>own(s,['label',...nonpriceFields])),'INVALID_ROBUST_COMMERCIAL_SCENARIOS')
+ const p=validateCommercialStress({fixed_logistics_share_bps:input.fixed_logistics_share_bps,minimum_contribution:input.minimum_contribution,maximum_logistics_cost:input.maximum_logistics_cost,alternatives:input.scenarios.map(s=>({...s,sales_price_bps:0}))})
+ return {fixed_logistics_share_bps:p.fixed_logistics_share_bps,minimum_contribution:p.minimum_contribution,maximum_logistics_cost:p.maximum_logistics_cost,minimum_price_bps:input.minimum_price_bps,maximum_price_bps:input.maximum_price_bps,price_points:[...input.price_points].sort((a,b)=>a-b),scenarios:p.alternatives.map(({sales_price_bps,...s})=>s)}
+}
+export function analyzeRobustCommercialPricing(source,input){
+ const policy=validateRobustCommercialPolicy(input),blockers=commercialCoverage(source)
+ const report={schema_version:1,source:'robust_commercial_pricing_across_explicit_scenarios',organization_id:source.organization_id,currency_code:source.currency_code,as_of:source.as_of,scope:source.scope,coverage:source.coverage,policy,blockers,policies:{scope:'same_reconciled_historical_dispatch_base; explicit_nonprice_scenarios_not_probabilities',decision:'single_common_own_sales_price_adjustment_for_all_scenarios; commissions_unchanged_by_price_decision',search:'smallest_feasible_integer_basis_point_on_declared_interval; monotone_rounded_revenue; all_scenarios_must_pass_contribution_and_logistics_limits',risk:'worst_case_only_over_declared_scenarios; no_demand_response_or_guaranteed_profit',constraints:'minimum_contribution_and_optional_maximum_logistics_cost; no_external_price_or_capacity_assumptions',official_ledger_writes:0}}
+ if(blockers.length)return {...report,status:'blocked',baseline:null,minimum_common_price_bps:null,scenario_thresholds:[],candidates:[],binding_scenarios:[],reason:'incomplete_base'}
+ const {base,total}=commercialBase(source),minimum=exact(policy.minimum_contribution),maximum=policy.maximum_logistics_cost===null?null:exact(policy.maximum_logistics_cost),lo=policy.minimum_price_bps,hi=policy.maximum_price_bps
+ const prepared=policy.scenarios.map((s,i)=>{
+  const rows=base.map(b=>simulate(b,{...s,sales_price_bps:0},policy.fixed_logistics_share_bps).next),t=sum(rows,keys),constant=t.commissions-t.goods_cost-t.loss_cost-t.logistics_cost
+  const revenueAt=bps=>rows.reduce((n,r)=>n+change(r.direct_sales,bps),0n)
+  const at=bps=>{const direct_sales=revenueAt(bps);return {...t,direct_sales,contribution:direct_sales+constant}}
+  const logisticsOK=maximum===null||t.logistics_cost<=maximum
+  let threshold=null,reason=null
+  if(!logisticsOK)reason='logistics_limit'
+  else if(at(hi).contribution<minimum)reason='target_unreachable'
+  else{
+   let l=lo,h=hi
+   while(l<h){const m=Math.floor((l+h)/2);if(at(m).contribution>=minimum)h=m;else l=m+1}
+   threshold=l
+   check(at(l).contribution>=minimum&&(l===lo||at(l-1).contribution<minimum),'ROBUST_PRICE_THRESHOLD_MISMATCH')
+  }
+  return {key:'scenario_'+(i+1),label:s.label,at,threshold,reason,price_sensitive:rows.some(r=>r.direct_sales>0n),logistics_cost:fmt(t.logistics_cost)}
+ })
+ const allFeasible=prepared.every(s=>s.threshold!==null),common=allFeasible?Math.max(...prepared.map(s=>s.threshold)):null
+ const candidates=[...new Set([lo,hi,...policy.price_points,...(common===null?[]:[common,...(common>lo?[common-1]:[])])])].sort((a,b)=>a-b).map(price_bps=>{
+  const rows=prepared.map(s=>{
+   const t=s.at(price_bps),gap=t.contribution<minimum?minimum-t.contribution:0n,excess=maximum!==null&&t.logistics_cost>maximum?t.logistics_cost-maximum:0n
+   return {key:s.key,label:s.label,totals:describe(t),contribution_shortfall:fmt(gap),logistics_excess:fmt(excess),feasible:gap===0n&&excess===0n}
+  })
+  const worst=rows.reduce((n,r)=>{const v=exact(r.totals.contribution);return n===null||v<n?v:n},null)
+  const cost=rows.reduce((n,r)=>{const v=exact(r.totals.logistics_cost);return v>n?v:n},0n)
+  return {price_bps,feasible:rows.every(r=>r.feasible),worst_contribution:fmt(worst),maximum_logistics_cost:fmt(cost),worst_scenario_keys:rows.filter(r=>exact(r.totals.contribution)===worst).map(r=>r.key),rows}
+ })
+ if(common!==null){
+  check(candidates.find(c=>c.price_bps===common)?.feasible,'ROBUST_COMMON_PRICE_MISMATCH')
+  if(common>lo)check(!candidates.find(c=>c.price_bps===common-1)?.feasible,'ROBUST_COMMON_PRICE_MISMATCH')
+ }
+ return {...report,status:'calculated',baseline:describe(total),minimum_common_price_bps:common,scenario_thresholds:prepared.map(s=>({key:s.key,label:s.label,minimum_price_bps:s.threshold,reason:s.reason,price_sensitive:s.price_sensitive,logistics_cost:s.logistics_cost,contribution_at_lower_bound:fmt(s.at(lo).contribution),contribution_at_upper_bound:fmt(s.at(hi).contribution)})),candidates,binding_scenarios:common===null?[]:prepared.filter(s=>s.threshold===common).map(s=>s.key),reason:common===null?'no_common_feasible_price':null}
+}
