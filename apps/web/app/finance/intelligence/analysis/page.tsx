@@ -161,6 +161,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  {selected&&<CashBridgePanel replay={selected} params={p}/>}
  {selected&&<SourceEconomicsPanel replay={selected} params={p}/>}
  {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
+ {selected&&<section className="panel"><h2>Negociación de capital de trabajo</h2><p>Evalúa nuevos plazos de cobro y pago sin alterar los importes causados del escenario.</p><Link href={'/finance/intelligence/working-capital?'+new URLSearchParams({org,scenario:selected.revision.scenario_id,revision:selected.revision.revision_id})}>Comparar condiciones de cobro y pago →</Link></section>}
  {selected&&<MonteCarloPanel replay={selected} result={monteCarlo} error={monteCarloError} params={p}/>}
  {selected&&<MonteCarloFacilityPanel replay={selected} simulation={mcFacilityPolicy} result={mcFacility} error={mcFacilityError} params={p}/>}
  {selected&&<JointStressPanel replay={selected} result={jointStress} failed={jointStressError} params={p}/>}
