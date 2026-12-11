@@ -5,6 +5,8 @@ import {BUDGET_SELECT,validateBudgetRecord,readBudget,verifyBudgetReplay,loadFor
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {parseActualPins} from '../../../../features/financial-intelligence/budget-comparison.mjs'
 import {BudgetProposalForm,BudgetDecisionForm} from '../../../../features/financial-intelligence/budget-forms'
+import {BudgetOperationalContextPanel} from '../../../../features/financial-intelligence/budget-operational-context-panel'
+import {loadBudgetOperationalContext,type BudgetOperationalContext} from '../../../../features/financial-intelligence/budget-operational-context.mjs'
 import {BudgetOutlookPanel} from '../../../../features/financial-intelligence/budget-outlook-panel'
 import {ScenarioBudgetPanel} from '../../../../features/financial-intelligence/scenario-budget-panel'
 import {FinancialHero,MoneyCards} from '../../../../features/finance/nexus-finance'
@@ -14,7 +16,7 @@ export const dynamic='force-dynamic'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const labels:Record<string,string>={pending:'Pendiente',approved:'Vigente',superseded:'Sustituido',rejected:'Rechazado',withdrawn:'Retirado'}
 const filters=['all','pending','approved','superseded','rejected','withdrawn']
-export default async function Budgets({searchParams}:{searchParams:Promise<{org?:string;budget?:string;scenario?:string;revision?:string;page?:string;status?:string;track?:string;budgetMonth?:string;actual?:string|string[];outlook?:string;through_month?:string;revenue_bps?:string;direct_cost_bps?:string;cash_eligible_opex_bps?:string}>}){
+export default async function Budgets({searchParams}:{searchParams:Promise<{org?:string;budget?:string;scenario?:string;revision?:string;page?:string;status?:string;track?:string;budgetMonth?:string;actual?:string|string[];outlook?:string;through_month?:string;revenue_bps?:string;direct_cost_bps?:string;cash_eligible_opex_bps?:string;operational?:string;opStart?:string;opMonths?:string}>}){
  const p=await searchParams,client=await supabase(),{data:{user},error:authError}=await client.auth.getUser()
  if(authError||!user)redirect('/')
  const m=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
@@ -51,6 +53,14 @@ export default async function Budgets({searchParams}:{searchParams:Promise<{org?
    overlap=(active.data??[]).map(b=>validateBudgetRecord(b,org,b.id))
   }
  }catch{failed=true}
+ let operating:BudgetOperationalContext|null=null,operatingFailed=false
+ if(comparison&&p.operational==='1')try{
+  if(['operational','opStart','opMonths'].some(k=>outlookParams.getAll(k).length>1))throw Error('scope')
+  const company=await client.from('organizations').select('timezone,currency_code').eq('id',org).single()
+  if(company.error||!company.data||company.data.currency_code!==comparison.budget.currency_code)throw Error('company')
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:company.data.timezone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()),today=['year','month','day'].map(k=>parts.find(v=>v.type===k)?.value).join('-')
+  operating=await loadBudgetOperationalContext(client,comparison,today,p.opStart??comparison.budget.start_month,Number(p.opMonths??'3'))
+ }catch{operatingFailed=true}
  const result=replay?.projection,replace=overlap.length===1&&result&&overlap[0].start_month===result.start_month&&overlap[0].end_month_exclusive===result.end_month_exclusive&&overlap[0].currency_code===result.currency_code?overlap[0]:null
  return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>FINANCIAL INTELLIGENCE 360</small><nav><Link href={'/finance/intelligence?org='+org}>Estados históricos</Link><Link href={'/finance/intelligence/scenarios?org='+org}>Escenarios prospectivos</Link><Link href={href()} aria-current="page">Presupuestos</Link></nav></aside><main className="workspace"><header><div><h1>Gobierno presupuestal</h1><p>Propuestas, decisiones independientes y versiones vigentes.</p></div><Link href={'/finance/intelligence/scenarios?org='+org}>Seleccionar escenario</Link></header>
  <FinancialHero eyebrow="BUDGET GOVERNANCE" title="Una referencia vigente, un historial íntegro." description="Una decisión fija la revisión exacta del escenario. Las sustituciones conservan el alcance original y no alteran presupuestos históricos ni el libro oficial." stats={[{label:'Registros en el filtro',value:failed?null:list.count},{label:'Estado consultado',value:selected?labels[selected.status]:null},{label:'Revisión de origen',value:replay?.revision.revision??null}]}/>
@@ -66,7 +76,7 @@ export default async function Budgets({searchParams}:{searchParams:Promise<{org?
  {['approved','superseded'].includes(selected.status)&&result&&<Link href={href({budget:selected.id,track:'1'})}>Consultar ejecución del presupuesto {selected.status==='superseded'?'histórico':'aprobado'}</Link>}
  {comparisonFailed&&<p role="alert">No se pudo verificar la ejecución presupuestal.</p>}
  </section>}
- {comparison&&<><ScenarioBudgetPanel comparison={comparison.comparison} selectedMonth={p.budgetMonth} requestedPins={pins} formalBudget={comparison.budget}/><BudgetOutlookPanel formal={comparison} params={outlookParams} requestedPins={pins}/></>}
+ {comparison&&<><ScenarioBudgetPanel comparison={comparison.comparison} selectedMonth={p.budgetMonth} requestedPins={pins} formalBudget={comparison.budget}/><BudgetOutlookPanel formal={comparison} params={outlookParams} requestedPins={pins}/><section className="panel"><h2>Seguimiento operativo complementario</h2><p>Consulta los indicadores de despachos de los meses del presupuesto sin sustituir los valores contables aprobados.</p><form method="get"><input type="hidden" name="org" value={org}/><input type="hidden" name="budget" value={comparison.budget.id}/><input type="hidden" name="track" value="1"/><input type="hidden" name="operational" value="1"/>{pins.map(pin=><input key={pin} type="hidden" name="actual" value={pin}/>)}<div className="op-grid"><label>Mes inicial<select name="opStart" defaultValue={p.opStart??comparison.budget.start_month}>{comparison.comparison.months.map(m=><option key={m.month_start} value={m.month_start}>{m.month_start.slice(0,7)}</option>)}</select></label><label>Meses máximos<select name="opMonths" defaultValue={p.opMonths??'3'}>{[1,3,6,12].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div><button>Consultar contexto operativo</button></form>{operatingFailed&&<p role="alert">No se pudo consultar el contexto operativo. Comprueba la ventana y la moneda de la empresa.</p>}</section>{operating&&<BudgetOperationalContextPanel context={operating}/>}</>}
  </>}
  </main></div>
 }
