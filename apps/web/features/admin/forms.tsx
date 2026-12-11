@@ -2,22 +2,12 @@
 import {useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {useRouter} from 'next/navigation'
 import {adminOperation,acceptInvitation} from './actions'
+import {MutationForm} from '../../lib/mutation-form'
 const read=(f:FormData,k:string)=>String(f.get(k)??'').trim()
 import {roles} from './roles'
 type Payload=Record<string,unknown>
 function AdminForm({org,action,label,build,children,disabled=false}:{org:string;action:string;label:string;build:(f:FormData)=>Payload;children:ReactNode;disabled?:boolean}){
- const router=useRouter(),pending=useRef<{req:string;p:Payload}|null>(null),inFlight=useRef(false)
- const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[notice,setNotice]=useState('')
- async function send(){
-  if(inFlight.current||!pending.current)return
-  inFlight.current=true;setBusy(true);setNotice('')
-  try{const r=await adminOperation(org,pending.current.req,action,pending.current.p)
-   if(r.ok){pending.current=null;setUncertain(false);setNotice('Operación confirmada.');router.refresh()}
-   else{setUncertain(r.retryable);if(!r.retryable)pending.current=null;setNotice(r.message)}
-  }catch{setUncertain(true);setNotice('No se confirmó el resultado. Reintenta.')}
-  finally{inFlight.current=false;setBusy(false)}
- }
- return <form onSubmit={e=>{e.preventDefault();if(disabled||uncertain||inFlight.current)return;pending.current={req:crypto.randomUUID(),p:build(new FormData(e.currentTarget))};void send()}} className="operation-form"><fieldset disabled={busy||uncertain||disabled}>{children}<button>{busy?'Procesando…':label}</button></fieldset>{uncertain&&<button type="button" disabled={busy} onClick={()=>void send()}>Reintentar misma solicitud</button>}{notice&&<p role="status">{notice}</p>}</form>
+ return <MutationForm org={org} action={action} label={label} build={build} disabled={disabled} execute={adminOperation}>{children}</MutationForm>
 }
 export function InviteForm({org,owner}:{org:string;owner:boolean}){
  const router=useRouter(),pending=useRef<{req:string;p:Payload;token:string}|null>(null),inFlight=useRef(false)

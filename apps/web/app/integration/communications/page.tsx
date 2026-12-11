@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import {OperationalPagination} from '../../../features/operations/operational-pagination'
 import {redirect} from 'next/navigation'
 import {supabase} from '../../../lib/supabase'
 import {ConsentForm,TemplateForm,PrepareCommunication,CommunicationDecision} from '../../../features/integration/communication-forms'
@@ -33,7 +34,7 @@ export default async function Communications({searchParams}:{searchParams:Promis
  const events=messageIds.length?await client.from('communication_events').select('*').eq('organization_id',org).in('message_id',messageIds).order('occurred_at',{ascending:false}).limit(500):empty
  const attempts=messageIds.length?await client.from('communication_attempts').select('id,message_id,attempt_no,state,reason,reserved_at,completed_at,provider_id').eq('organization_id',org).in('message_id',messageIds).order('attempt_no',{ascending:false}).limit(100):empty
  const cloudEnabled=admin&&whatsappConfigured(org)
- const failed=[parties,consents,templates,candidates,messages,events,attempts].some(q=>q.error),count=(tab==='queue'?messages.count:tab==='consents'?consents.count:templates.count)??0
+ const failed=[parties,consents,templates,candidates,messages,events,attempts].some(q=>q.error),count=tab==='queue'?messages.count:tab==='consents'?consents.count:templates.count
  const partyName=(id:string)=>(parties.data??[]).find(p=>p.id===id)?.display_name??id.slice(0,8)
  const options=(candidates.data??[]).map(c=>({source_id:c.source_id,party_id:c.party_id,event_kind:c.event_kind,label:c.label+' · '+partyName(c.party_id)+' · '+c.business_date}))
  return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>COMUNICACIONES EXTERNAS</small><nav><Link href={href('queue',1,'')}>Cola de comunicaciones</Link><Link href={href('consents',1,'')}>Consentimientos</Link><Link href={href('templates',1,'')}>Plantillas</Link><Link href={'/integration?org='+org}>Integración empresarial</Link></nav></aside><main className="workspace"><header><div><h1>WhatsApp y correo transaccional</h1><p>Autorización por titular, revisión de contenido y seguimiento de evidencias.</p></div><Link href={href(tab,page)}>Actualizar</Link></header>
@@ -50,6 +51,6 @@ export default async function Communications({searchParams}:{searchParams:Promis
  {admin&&m.status==='ready'&&<><p>Registra únicamente una comunicación efectivamente realizada por el canal autorizado, previa verificación del consentimiento y de la operación. Este formulario solo registra el envío externo, no lo realiza.</p><CommunicationDecision org={org} id={m.id} action="communication.manual" label="Registrar envío externo efectuado" external/></>}
  {admin&&['manual_dispatched','uncertain','accepted','delivered'].includes(m.status)&&!(attempts.data??[]).some(a=>a.message_id===m.id&&a.state==='reserved')&&<CommunicationDecision org={org} id={m.id} action="communication.external_status" label="Registrar estado comprobado" external options={m.status==='delivered'?['read']:m.status==='accepted'?['delivered','read','failed']:['accepted','delivered','read','failed']}/>}
  <h3>Intentos del proveedor</h3>{(attempts.data??[]).filter(a=>a.message_id===m.id).map(a=><div className="op-record" key={a.id}><p>Intento {a.attempt_no} · {a.state} · {a.reason??'Sin error'} · {a.reserved_at}</p>{a.provider_id&&<p>Referencia: <code>{a.provider_id}</code></p>}{a.state==='reserved'&&admin&&cloudEnabled&&Date.now()-Date.parse(a.reserved_at)>=300000&&<WhatsAppAction org={org} id={a.id} action="expire"/>}</div>)}<h3>Historial</h3>{(events.data??[]).filter(e=>e.message_id===m.id).map(e=><p key={e.id}>{states[e.event_kind]} · {e.occurred_at} · {e.origin} · {e.evidence_reference}</p>)}</details>)}</section></>}
- {!count&&<p>Sin registros en esta consulta.</p>}<div className="op-buttons">{page>1&&<Link href={href(tab,page-1)}>Anterior</Link>}<span>Página {page}</span>{page*size<count&&<Link href={href(tab,page+1)}>Siguiente</Link>}</div></>}
+ {count===0&&<p>Sin registros en esta consulta.</p>}<OperationalPagination page={page} size={size} count={count} loaded={(tab==='queue'?messages.data:tab==='consents'?consents.data:templates.data)?.length??0} href={p=>href(tab,p)}/></>}
  </main></div>
 }

@@ -1,0 +1,12 @@
+.nx-governance-grid,.nx-governance-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-block:12px}
+.nx-governance-card,.nx-governance-links>a{display:grid;align-content:start;gap:9px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field);overflow-wrap:anywhere}
+.nx-governance-card h3,.nx-governance-card p{margin:0}
+.nx-governance-card>strong,.nx-governance-progress>strong{font:700 clamp(1.4rem,3vw,2.15rem)/1.15 var(--nx-font-display);font-variant-numeric:tabular-nums}
+.nx-governance-card[data-state=attention]{border-inline-start:3px solid var(--warning)}
+.nx-governance-card[data-state=unknown]>strong{color:var(--muted)}
+.nx-governance-card a,.nx-governance-links>a{color:var(--link);text-decoration:none;min-height:44px}
+.nx-governance-card a:hover,.nx-governance-links>a:hover{color:var(--accent);text-decoration:underline}
+.nx-governance-card progress,.nx-governance-progress progress{width:100%;height:12px;accent-color:var(--accent)}
+.nx-governance-progress{display:grid;gap:7px;margin:12px 0 18px}
+.nx-governance-progress span,.nx-governance-links span{font-size:var(--nx-size-sm);color:var(--muted)}
+.nx-governance-card .nx-eco-status{justify-self:start}
