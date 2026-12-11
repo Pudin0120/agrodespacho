@@ -91,3 +91,5 @@ details[open]>.nx-op-summary .nx-op-chevron{transform:rotate(180deg)}
 .nx-allocation-summary{display:grid;gap:10px;margin-block:14px;min-width:0}.nx-allocation-summary h3,.nx-allocation-summary p{margin:0}.nx-allocation-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}.nx-allocation-grid article{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere;padding:12px;border:1px solid var(--line);border-radius:var(--nx-radius-card);background:var(--nx-field)}.nx-allocation-grid article[data-state=invalid]{border-inline-start:3px solid var(--warning)}.nx-allocation-grid small{color:var(--muted)}
 
 .nx-commercial-trace,.nx-order-receipts{display:grid;gap:10px;min-width:0;margin-block:16px;padding-block-start:12px;border-top:1px solid var(--line)}.nx-commercial-trace h3,.nx-order-receipts h3,.nx-commercial-trace p{margin:0}.nx-commercial-trace nav.op-buttons{max-height:220px;overflow:auto;align-content:start}.nx-commercial-trace[id]{scroll-margin-top:20px}
+
+#lot-movements,#warehouse-lot{scroll-margin-top:20px}.nx-commercial-trace code{overflow-wrap:anywhere;white-space:normal}
