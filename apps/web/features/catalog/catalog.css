@@ -1,1 +1,2 @@
 .nx-catalog-select{display:grid;gap:6px;min-width:0}.nx-catalog-select small{overflow-wrap:anywhere}.nx-catalog-select input[type=search]{min-height:44px}.nx-catalog-select label{min-width:0}.nx-catalog-select select{max-width:100%}
+#catalog-detail{scroll-margin-top:20px}.nx-catalog-maintenance{display:grid;gap:16px;min-width:0}.nx-catalog-maintenance form{padding-block:8px;border-top:1px solid var(--line)}
