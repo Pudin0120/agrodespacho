@@ -11,6 +11,6 @@ export type Vehicle={id:string;plate:string;vehicle_type:string;capacity_kg:numb
 export type Dispatch={id:string;status:string;scheduled_date:string;driver_name_snapshot:string;vehicle_plate_snapshot:string;reference:string|null}
 export type DispatchStop={id:string;dispatch_id:string;sequence_no:number;destination:string;contact_name:string;contact_phone:string}
 export type DispatchItem={id:string;dispatch_id:string;stop_id:string;lot_id:string;product_id:string;presentation_id:string;quantity:number;weight_kg:number}
-export type Delivery={id:string;item_id:string;dispatch_id:string;accepted_qty:number;rejected_qty:number;missing_qty:number}
+export type Delivery={id:string;item_id:string;dispatch_id:string;accepted_qty:number;rejected_qty:number;missing_qty:number;recorded_at?:string;notes?:string|null}
 export type OrderSummary={id:string;reference:string|null;status:string;pricing:string;business_date:string}
 export type Context={pending_receipts:PendingReceipt[];pending_sales:PendingSale[]}
