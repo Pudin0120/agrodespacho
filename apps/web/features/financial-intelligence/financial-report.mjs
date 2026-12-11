@@ -45,6 +45,11 @@ export function buildFinancialReport(statement,{history=null,replay=null,budget=
   check(history.months.every((m,i)=>m.month_start===window[i]),'REPORT_HISTORY_SCOPE_MISMATCH')
   const keys=['operating_revenue','direct_costs','operating_profit','net_profit','total_assets','total_liabilities','total_equity','working_capital','cash']
   sections.push(section('history','Historia mensual','Importes en la moneda de cada mes; no se suman saldos de cierre. Las discontinuidades impiden publicar totales comparables.',[col('month','Mes'),col('status','Estado'),col('currency','Moneda'),...keys.map(k=>col(k,historicalLabels[k],'money')),col('version','Versión aprobada')],history.months.map(m=>row(m.month_start,{month:m.month_start,status:label(m.status),currency:m.currency_code,version:m.classification_version_id,...Object.fromEntries(keys.map(k=>[k,m.metrics?.[k]??null]))}))))
+  if(history.months.some(m=>m.capital_cycle)){
+   const capitalKeys=['trade_receivables','inventory','producer_advances','trade_payables','producer_payables','transport_payables']
+   const capitalLabels={trade_receivables:'Cartera comercial',inventory:'Inventario',producer_advances:'Anticipos a productores',trade_payables:'Obligaciones comerciales',producer_payables:'Obligaciones con productores',transport_payables:'Obligaciones de transporte'}
+   sections.push(section('capital_history','Capital de trabajo histórico','Saldos de cierre en la moneda de cada mes. Los cambios y ratios basados en promedios exigen apertura contable verificada; el primer mes del informe puede no tener apertura.',[col('month','Mes'),col('currency','Moneda'),col('opening','Apertura'),...capitalKeys.map(k=>col(k,capitalLabels[k],'money')),col('operating_working_capital','Capital de trabajo operativo','money'),col('movement','Variación capital operativo','money'),col('receivable_days_proxy','Días de cartera aprox.','days'),col('inventory_days_proxy','Días de inventario aprox.','days'),col('payable_days_proxy','Días de pago aprox.','days'),col('cash_conversion_cycle_proxy','Ciclo de caja aprox.','days'),col('opening_version','Clasificación de apertura')],history.months.map(m=>row(m.month_start,{month:m.month_start,currency:m.currency_code,opening:m.capital_cycle?.continuity==='verified'?'Verificada':'No disponible',...Object.fromEntries(capitalKeys.map(k=>[k,m.capital_cycle?.closing[k]??null])),operating_working_capital:m.capital_cycle?.metrics.operating_working_capital.value??null,movement:m.capital_cycle?.operating_capital_change??null,...Object.fromEntries(['receivable_days_proxy','inventory_days_proxy','payable_days_proxy','cash_conversion_cycle_proxy'].map(k=>[k,m.capital_cycle?.metrics[k].value??null])),opening_version:m.capital_cycle?.opening_version_id??null}))))
+  }
   if(history.period_income_totals!==null){
    check(history.currency_code===currency&&history.comparability.blockers.length===0&&allMoney(history.period_income_totals),'REPORT_HISTORY_TOTALS_MISMATCH')
    sections.push(section('history_totals','Flujos acumulados del intervalo','Solo se publican cuando toda la ventana es comparable y tiene una moneda homogénea.',columns,Object.entries(history.period_income_totals).map(([k,v])=>row(k,{metric:historicalLabels[k]??k,value:v}))))
@@ -74,7 +79,7 @@ export function buildFinancialReport(statement,{history=null,replay=null,budget=
   for(const r of s.rows)for(const c of s.columns){
    const v=r.values[c.key]
    check(v===null||typeof v==='string','REPORT_INVALID_CELL')
-   if(v!==null&&['money','percent'].includes(c.unit))check(/^-?\d{1,38}(?:\.\d{1,2})?$/.test(v),'REPORT_INVALID_DECIMAL')
+   if(v!==null&&['money','percent','days','multiple'].includes(c.unit))check((c.unit==='multiple'?/^-?\d{1,38}(?:\.\d{1,4})?$/:/^-?\d{1,38}(?:\.\d{1,2})?$/).test(v),'REPORT_INVALID_DECIMAL')
   }
  }
  const fingerprint=createHash('sha256').update(JSON.stringify(report),'utf8').digest('hex')
@@ -84,7 +89,7 @@ export async function loadFinancialReport(client,scope){
  const statement=await loadApprovedStatements(client,scope.org,scope.period,scope.version)
  if(!statement)return null
  const [history,replay,budget]=await Promise.all([
-  scope.history_months?loadHistoricalSeries(client,scope.org,statement.month_start,scope.history_months,statement.classification.id):null,
+  scope.history_months?loadHistoricalSeries(client,scope.org,statement.month_start,scope.history_months,statement.classification.id,{includeCapitalCycle:true}):null,
   scope.scenario?replayScenarioRevision(client,scope.org,scope.scenario,scope.revision):null,
   scope.budget?loadFormalBudgetComparison(client,scope.org,scope.budget,scope.budget_pins):null
  ])
