@@ -21,7 +21,8 @@ function scaled(v){
 function display(v){
  const n=abs(v);return (v<0n?'-':'')+String(n/10000n)+'.'+String(n%10000n).padStart(4,'0')
 }
-function pct(n,d){return d<=0n?null:(n<0n?-1n:1n)*((abs(n)*1000000n+d/2n)/d)}
+function pct(n,d){return d<=0n?null:{numerator:n*1000000n,denominator:d}}
+function rounded(n,d){return (n<0n?-1n:1n)*((abs(n)+d/2n)/d)}
 function date(v){
  if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false
  const d=new Date(v+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v
@@ -80,10 +81,10 @@ export function compareSectorReference(series,rawReference){
   const ratios={direct_margin:pct(revenue-cost,revenue),operating_margin:pct(operating,revenue),net_margin:pct(net,revenue),liabilities_to_assets:liabilities<0n?null:pct(liabilities,assets)}
   rows=reference.metrics.map(m=>{
    const company=ratios[m.key],median=scaled(m.median),low=m.p25===null?null:scaled(m.p25),high=m.p75===null?null:scaled(m.p75)
-   return {...m,label:sectorMetrics[m.key].label,company:company===null?null:display(company),delta_median_pp:company===null?null:display(company-median),position:company===null?'unavailable':low===null?'median_only':company<low?'below_p25':company>high?'above_p75':'within_quartiles',reason:company===null?'invalid_or_nonpositive_denominator':null}
+   return {...m,label:sectorMetrics[m.key].label,company:company===null?null:display(rounded(company.numerator,company.denominator)),delta_median_pp:company===null?null:display(rounded(company.numerator-median*company.denominator,company.denominator)),position:company===null?'unavailable':low===null?'median_only':company.numerator<low*company.denominator?'below_p25':company.numerator>high*company.denominator?'above_p75':'within_quartiles',reason:company===null?'invalid_or_nonpositive_denominator':null}
   })
  }
- return {schema_version:1,source:'reviewed_external_sector_comparison',organization_id:series.organization_id,reference,status:blockers.length?'blocked':'comparable',blockers,source_months,rows,policies:{cohort:'user_selected_reviewed_reference_not_automatic_company_size_or_activity_certification',scope:'calendar_year_same_period_COP_only',ratio:'ratio_of_annual_sums_or_year_end_positions; percentages_to_four_decimal_places',position:'quartile_bounds_only_not_percentile_rank_or_quality_score',reference:'manually_transcribed_aggregate_statistics_independently_reviewed_not_live_feed',official_ledger_writes:0}}
+ return {schema_version:1,source:'reviewed_external_sector_comparison',organization_id:series.organization_id,reference,status:blockers.length?'blocked':'comparable',blockers,source_months,rows,policies:{cohort:'user_selected_reviewed_reference_not_automatic_company_size_or_activity_certification',scope:'calendar_year_same_period_COP_only',ratio:'ratio_of_annual_sums_or_year_end_positions; percentages_to_four_decimal_places',position:'exact_rational_comparison_to_quartile_bounds_before_display_rounding_not_percentile_rank_or_quality_score',reference:'manually_transcribed_aggregate_statistics_independently_reviewed_not_live_feed',official_ledger_writes:0}}
 }
 export async function loadSectorComparison(client,org,referenceId,version=null){
  check(version===null||id(version),'INVALID_SCOPE')
