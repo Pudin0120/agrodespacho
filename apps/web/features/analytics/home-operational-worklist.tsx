@@ -22,7 +22,7 @@ export async function HomeOperationalWorklist({org,role}:{org:string;role:string
  }
  if(logistics){
   add({key:'overdue',label:'Salidas vencidas',detail:'Despachos señalados por la agenda logística.',href:query('/operations/agenda',{tab:'overdue'}),area:'transport',attention:true},client.from('logistics_dispatch_agenda').select('id',{count:'exact',head:true}).eq('organization_id',org).eq('overdue',true))
-  add({key:'transit',label:'Viajes en tránsito',detail:'Viajes con estado en tránsito registrado.',href:query('/operations/agenda',{tab:'transit'}),area:'transport'},client.from('logistics_dispatch_agenda').select('id',{count:'exact',head:true}).eq('organization_id',org).eq('status','in_transit'))
+  add({key:'transit',label:'Viajes en tránsito',detail:'Viajes con estado en tránsito registrado.',href:query('/operations',{tab:'dispatch',status:'in_transit'}),area:'transport'},client.from('logistics_dispatch_agenda').select('id',{count:'exact',head:true}).eq('organization_id',org).eq('status','in_transit'))
  }
  add({key:'hold',label:'Lotes en cuarentena',detail:'Lotes con peso físico positivo y estado de cuarentena.',href:query('/operations/quality',{filter:'hold'}),area:'inventory',attention:true},client.from('lot_quality_status').select('lot_id',{count:'exact',head:true}).eq('organization_id',org).gt('on_hand_kg',0).eq('quality_state','hold'))
  if(review){

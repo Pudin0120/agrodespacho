@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {capacityView,tripStages,planningDays,weighingView} from '../features/operations/logistics-model.mjs'
+import {capacityView,tripStages,planningDays,weighingView,deliveryBalance,physicalDifference} from '../features/operations/logistics-model.mjs'
 test('capacity gauge never hides overload or represents unknown as zero',()=>{
  assert.equal(capacityView(null,100),null)
  assert.equal(capacityView(10,0),null)
@@ -52,4 +52,15 @@ test('routes and weighing retain original commands and reviewer separation',()=>
  assert.match(routes,/<ArchiveRouteRecord org=\{org\}/)
  assert.match(weighing,/<WeighingVisual/)
  assert.match(weighing,/admin&&t.created_by!==user.id&&<WeighingReview/)
+})
+
+test('delivery quantities reconcile exactly without rounding fractional units',()=>{
+ assert.equal(deliveryBalance('0.3','0.1','0.2','0','kg').valid,true)
+ assert.equal(deliveryBalance('10','9.5','0.5','0','bag'),null)
+ assert.equal(deliveryBalance('10','8','1','0','bag').remaining,1)
+ assert.equal(deliveryBalance('10','10','1','0','bag').remaining,-1)
+ assert.equal(deliveryBalance('10','9','1','0','bag').hasDifference,true)
+ assert.equal(deliveryBalance('10','','0','0','bag'),null)
+ assert.equal(physicalDifference('0.3','0.1'),-0.2)
+ assert.equal(physicalDifference('3',''),null)
 })

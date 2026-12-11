@@ -29,3 +29,21 @@ export function weighingView(difference,tolerance){
  const scale=Math.max(Math.abs(delta),limit,1)
  return {difference:delta,tolerance:limit,marker:50+50*delta/scale,band:50*limit/scale}
 }
+
+export function quantityMilli(value,whole=false){
+ if(typeof value!=='number'&&typeof value!=='string')return null
+ const s=String(value).trim()
+ if(!/^\d{1,9}(\.\d{1,3})?$/.test(s))return null
+ const [integer,fraction='']=s.split('.'),n=Number(integer)*1000+Number(fraction.padEnd(3,'0'))
+ return whole&&n%1000!==0?null:n
+}
+export function deliveryBalance(quantity,accepted,rejected,missing,unit){
+ const whole=['bag','crate','unit'].includes(unit),expected=quantityMilli(quantity,whole),parts=[accepted,rejected,missing].map(v=>quantityMilli(v,whole))
+ if(expected===null||expected<=0||parts.some(v=>v===null))return null
+ const total=parts.reduce((n,v)=>n+v,0)
+ return {expected:expected/1000,total:total/1000,remaining:(expected-total)/1000,valid:expected===total,hasDifference:parts[1]>0||parts[2]>0}
+}
+export function physicalDifference(reference,counted){
+ const a=quantityMilli(reference),b=quantityMilli(counted)
+ return a===null||b===null?null:(b-a)/1000
+}
