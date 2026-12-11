@@ -1,5 +1,6 @@
 'use client'
 import {useState} from 'react'
+import {CatalogSelect} from '../catalog/search-select'
 import {FinanceForm} from '../finance/forms'
 export type StepDefinition={title:string;depends_on:number[];requires_review:boolean}
 type Choice={user_id:string;label:string}
@@ -23,7 +24,7 @@ export function ProcessRetire({org,id}:{org:string;id:string}){return <FinanceFo
 export function ProcessAttach({org,taskId}:{org:string;taskId:string}){return <FinanceForm org={org} action="process.attach" label="Iniciar flujo vigente" build={()=>({task_id:taskId})}><p>Se utilizará la plantilla activa de esta alerta.</p></FinanceForm>}
 type StepProps={org:string;id:string;position:number;revision:number}
 export function ProcessAssign({org,id,position,revision,choices,assigned}:StepProps&{choices:Choice[];assigned:string|null}){
- return <FinanceForm org={org} action="process.assign" label="Asignar paso" disabled={!choices.some(c=>c.user_id!==assigned)} build={f=>({id,position,revision,assignee:val(f,'assignee'),note:val(f,'note')})}><label>Responsable<select name="assignee" required defaultValue=""><option value="">Seleccionar</option>{choices.filter(c=>c.user_id!==assigned).map(c=><option key={c.user_id} value={c.user_id}>{c.label}</option>)}</select></label><label>Motivo<textarea name="note" required minLength={5} maxLength={500}/></label></FinanceForm>
+ return <FinanceForm org={org} action="process.assign" label="Asignar paso" disabled={!choices.some(c=>c.user_id!==assigned)} build={f=>({id,position,revision,assignee:val(f,'assignee'),note:val(f,'note')})}><CatalogSelect name="assignee" label="Responsable" required options={choices.filter(c=>c.user_id!==assigned).map(c=>({value:c.user_id,label:c.label}))}/><label>Motivo<textarea name="note" required minLength={5} maxLength={500}/></label></FinanceForm>
 }
 export function ProcessSubmit({org,id,position,revision,review}:StepProps&{review:boolean}){
  return <FinanceForm org={org} action="process.submit" label={review?'Enviar a revisión':'Completar paso'} build={f=>({id,position,revision,note:val(f,'note')})}><label>Resultado o evidencia<textarea name="note" required minLength={5} maxLength={500}/></label><label className="confirm"><input type="checkbox" required/>Confirmo la actividad realizada.</label></FinanceForm>
