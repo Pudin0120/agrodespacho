@@ -10,3 +10,5 @@
 .nx-governance-progress{display:grid;gap:7px;margin:12px 0 18px}
 .nx-governance-progress span,.nx-governance-links span{font-size:var(--nx-size-sm);color:var(--muted)}
 .nx-governance-card .nx-eco-status{justify-self:start}
+
+#member-detail,#invite-detail,#branch-admin{scroll-margin-top:24px}.nx-governance-links article details p{margin:.4rem 0}.nx-governance-links article details{overflow-wrap:anywhere}
