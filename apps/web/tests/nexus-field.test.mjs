@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8')
-const {pendingSummary,recordState,loadSummary,photoQuota,fieldMatches,receiptKind}=await import('data:text/javascript;base64,'+Buffer.from(read('public/field/field-ui.js')).toString('base64'))
+const {pendingSummary,recordState,loadSummary,photoQuota,fieldMatches,receiptKind,createFieldRenderState,mayEditDraft}=await import('data:text/javascript;base64,'+Buffer.from(read('public/field/field-ui.js')).toString('base64'))
 test('pending counts distinguish missing photographs from zero',()=>{
  const state={drafts:[{status:'draft'},{status:'attempted'}],dispatch_drafts:[{status:'conflict'}],receipts:[{}]}
  assert.deepEqual(pendingSummary(state,[{status:'draft'}]),{deliveries:2,dispatches:1,photos:1,total:4,receipts:1,attention:2})
@@ -22,7 +22,7 @@ test('field shell keeps every existing control and navigation clears on lock',()
 })
 test('offline cache adds only same-origin static presentation assets',()=>{
  const sw=read('public/field/sw.js'),html=read('public/field/index.html')
- assert.match(sw,/agro-field-shell-v9/)
+ assert.match(sw,/agro-field-shell-v10/)
  assert.match(sw,/'\/field\/field-ui.js'/)
  assert.match(sw,/credentials:'omit'/)
  assert.match(sw,/!allowed.has\(u.pathname\)/)
@@ -63,3 +63,9 @@ test('local list filters match accents and combine terms with exact statuses',()
 })
 
 test('local receipt categories preserve the meaning of the server confirmation',()=>{assert.equal(receiptKind('photo'),'Fotografía');assert.equal(receiptKind('dispatch'),'Despacho');assert.equal(receiptKind('unknown'),'Operación')})
+
+test('render state is consumed once and discarded on lock',()=>{
+ const state=createFieldRenderState();let value='0.3';state.capture('draft',()=>({value}));value='0.4';state.remember();assert.deepEqual(state.take('draft'),{value:'0.4'});assert.equal(state.take('draft'),undefined);
+ state.capture('receiver',()=>({receiver:'transient'}));state.clear();state.remember();assert.equal(state.take('receiver'),undefined);
+ assert.equal(mayEditDraft('draft'),true);assert.equal(mayEditDraft('attempted'),false);assert.equal(mayEditDraft('conflict'),false);
+})

@@ -90,3 +90,17 @@ export function refreshNetworkActions(){
  for(const node of document.querySelectorAll('[data-requires-network=true]'))node.disabled=!navigator.onLine;
 }
 export function receiptKind(kind){return {delivery:'Entrega',dispatch:'Despacho',photo:'Fotografía'}[kind]??'Operación';}
+
+/** In-memory, explicitly registered render state. Call clear on any lock or scope change. */
+export function createFieldRenderState(){
+ const entries=new Map();
+ return {
+  capture(key,read){entries.set(key,{read,value:undefined});},
+  remember(){for(const entry of entries.values())if(entry.read){entry.value=entry.read();entry.read=null;}},
+  take(key){const entry=entries.get(key);entries.delete(key);return entry?.value;},
+  drop(key){entries.delete(key);},
+  sweep(){for(const [key,entry] of entries)if(!entry.read)entries.delete(key);},
+  clear(){entries.clear();}
+ };
+}
+export function mayEditDraft(status){return status==='draft';}

@@ -10,10 +10,10 @@ const select=(rows,label,placeholder='Seleccionar')=>{
 function field(form,label,node){const l=el('label',label);l.append(node);form.append(l);return node;}
 function input(mode='decimal'){const n=el('input');n.inputMode=mode;n.required=true;n.maxLength=16;n.autocomplete='off';return n;}
 const units={bag:'bultos',crate:'canastillas',unit:'unidades',kg:'kg',tonne:'toneladas'};
-export function renderCommercial({getVault,persist,api,run,say}){
+export function renderCommercial({getVault,persist,api,run,say,renderState}){
  const vault=getVault(),host=document.getElementById('commercial');
  host.replaceChildren();if(!vault)return;
- const state=vault.state,s=state.snapshot,c=state.dispatch_context,queue=state.dispatch_drafts??[];
+ const state=vault.state,s=state.snapshot,c=state.dispatch_context,queue=state.dispatch_drafts??[],prior=renderState?.take('commercial');
  const btn=(label,fn)=>{const b=el('button',label);b.type='button';b.addEventListener('click',()=>run(fn));return b;};
  const update=(req,replacement)=>{const current=getVault().state;return {...current,dispatch_drafts:(current.dispatch_drafts??[]).flatMap(x=>x.req===req?(replacement?[replacement]:[]):[x])};};
  const call=async(d,action)=>{
@@ -33,6 +33,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
  host.append(el('p','Los borradores no reservan existencias ni crean ventas hasta que el servidor los confirma. El catálogo cifrado incluye nombres operativos, placas, destinos frecuentes y saldos, pero no números de identificación, teléfonos ni direcciones de contacto.'));
  if(s)host.append(networkAction(btn('Descargar catálogo comercial',async()=>{
   if(!navigator.onLine)throw Error('Necesitas conexión para actualizar el catálogo.');
+  if(!window.confirm('Actualizar el catálogo puede descartar una preparación comercial que todavía no se guardó. Los borradores cifrados se conservan. ¿Continuar?'))return;
   const current=getVault(),snapshot=current.state.snapshot;
   const r=await api('/api/field?context=dispatch&org='+encodeURIComponent(snapshot.organization_id));
   if(!r.ok)throw Error(r.message??'No se confirmó el catálogo.');
@@ -81,7 +82,13 @@ export function renderCommercial({getVault,persist,api,run,say}){
    addButton=el('button','Agregar carga');addButton.type='button';addButton.addEventListener('click',add);
    remove=el('button','Quitar última carga');remove.type='button';remove.className='secondary';remove.addEventListener('click',()=>{if(rows.length>1){const last=rows[rows.length-1];if([last.lot,last.sale,last.qty,last.kg,last.price].some(control=>control.value)&&!window.confirm('¿Quitar la última carga y sus datos sin guardar?'))return;rows.pop().article.remove();updateCapacity();updateButtons();}});actions.append(addButton,remove);form.append(actions);updateButtons();
    for(const control of [branch,dest,day,mode,pricing])control.addEventListener('change',()=>{pricing.disabled=mode.value!=='new';pricing.parentNode.hidden=pricing.disabled;for(const row of rows)choices(row);});
-   pricing.disabled=true;pricing.parentNode.hidden=true;
+   if(prior&&prior.captured_at===c.captured_at&&prior.organization_id===c.organization_id&&prior.actor_id===c.actor_id){
+    branch.value=prior.branch;driver.value=prior.driver;vehicle.value=prior.vehicle;dest.value=prior.dest;day.value=prior.day;mode.value=prior.mode;pricing.value=prior.pricing;
+    while(rows.length<Math.min(10,prior.rows.length))add();
+    for(let i=0;i<rows.length;i++){const saved=prior.rows[i],row=rows[i];if(!saved)continue;choices(row);row.lot.value=saved.lot;choices(row);row.sale.value=saved.sale;row.qty.value=saved.qty;row.kg.value=saved.kg;row.price.value=saved.price;}
+   }
+   pricing.disabled=mode.value!=='new';pricing.parentNode.hidden=pricing.disabled;updateCapacity();
+   renderState?.capture('commercial',()=>({captured_at:c.captured_at,organization_id:c.organization_id,actor_id:c.actor_id,branch:branch.value,driver:driver.value,vehicle:vehicle.value,dest:dest.value,day:day.value,mode:mode.value,pricing:pricing.value,rows:rows.map(r=>({lot:r.lot.value,sale:r.sale.value,qty:r.qty.value,kg:r.kg.value,price:r.price.value}))}));
    const check=el('input');check.type='checkbox';check.required=true;const attest=el('label','Confirmo las cargas y los precios pactados, si aplica.');attest.prepend(check);form.append(attest,el('button','Guardar borrador cifrado'));
    form.addEventListener('submit',event=>{event.preventDefault();run(async()=>{
     const current=getVault();if(current!==vault)throw Error('Espacio local bloqueado.');
@@ -90,7 +97,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
     const payload=validateDispatchAgainstQueue({branch_id:branch.value,driver_id:d.id,driver_revision:d.revision,party_revision:d.party_revision,vehicle_id:v.id,vehicle_revision:v.revision,destination_id:destination.id,destination_revision:destination.revision,scheduled_date:day.value,mode:mode.value,pricing:mode.value==='new'?pricing.value:null,items:rows.map(r=>({lot_id:r.lot.value,quantity:r.qty.value.trim(),weight_kg:r.kg.value.trim(),...(mode.value==='existing'?{sale_line_id:r.sale.value}:{unit_price:pricing.value==='fixed'?r.price.value.trim():null})}))},c,current.state.dispatch_drafts??[]);
     const drafts=current.state.dispatch_drafts??[];
     if(drafts.length>=10)throw Error('Límite de diez borradores.');
-    await persist({...current.state,dispatch_drafts:[...drafts,{req:crypto.randomUUID(),status:'draft',payload}]});
+    await persist({...current.state,dispatch_drafts:[...drafts,{req:crypto.randomUUID(),status:'draft',payload}]},()=>renderState?.drop('commercial'));
     say('Borrador comercial cifrado guardado. Aún no existe el despacho en el ERP.');
    });});
    host.append(form);
@@ -105,7 +112,7 @@ export function renderCommercial({getVault,persist,api,run,say}){
   article.append(networkAction(btn('Consultar confirmación',async()=>{const r=await call(d,'dispatch_receipt');if(await confirm(d,r))return;say(r.ok&&r.status==='unknown'?'El servidor aún no confirma la solicitud.':r.message??'No se pudo verificar.');})));
   if(d.status!=='conflict')article.append(networkAction(btn(d.status==='draft'?'Confirmar reserva en servidor':'Reintentar misma solicitud',async()=>{
    if(!navigator.onLine)throw Error('Necesitas conexión.');
-   if(!window.confirm('¿Confirmar esta reserva y, si corresponde, crear el pedido? El servidor verificará existencias, agenda y permisos actuales.'))return;
+   if(!window.confirm('¿Confirmar esta reserva y, si corresponde, crear el pedido? El servidor verificará existencias, agenda y permisos actuales. Si se confirma, será necesario descargar nuevamente el catálogo y se descartará la preparación comercial aún no guardada.'))return;
    if(d.status==='attempted'){const prior=await call(d,'dispatch_receipt');if(await confirm(d,prior))return;if(!prior.ok||prior.status!=='unknown')throw Error(prior.message??'No se confirmó el estado previo.');}
    await persist(update(d.req,{...d,status:'attempted'}));
    if(getVault()!==vault)throw Error('Espacio local bloqueado.');
