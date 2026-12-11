@@ -1,6 +1,6 @@
 'use client'
 import {useState} from 'react'
-import type {TermsAlternative,TermsPolicy} from './working-capital-terms.mjs'
+import type {TermsPolicy} from './working-capital-terms.mjs'
 const fields=['collection_shift_days','purchase_shift_days','expense_shift_days'] as const
 const labels={collection_shift_days:'Cobros de nuevas ventas',purchase_shift_days:'Pagos de compras',expense_shift_days:'Pagos de gastos'}
 const valid=(v:string)=>/^-?\d{1,3}$/.test(v)&&Number(v)>=-180&&Number(v)<=180
