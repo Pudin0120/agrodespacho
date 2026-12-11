@@ -1,0 +1,8 @@
+import type {Report} from './types'
+export type OperationalScope={reference_from:string;reference_to:string;alternative_from:string;alternative_to:string;dimension:string;days:number}
+export type OperationalMoneyDiff={reference:string|null;alternative:string|null;delta:string|null}
+export type OperationalCountDiff={reference:number;alternative:number;delta:number}
+export type OperationalCoverage={groups:number;loaded_groups:number;items:number;loaded_items:number;complete_groups:boolean;other_currency_items:number;complete_inputs:number;unvalued_items:number}
+export type OperationalComparison={schema_version:1;source:'operational_completion_period_comparison';currency_code:string;as_of:string;scope:OperationalScope;reference_coverage:OperationalCoverage;alternative_coverage:OperationalCoverage;overview:{counts:Record<string,OperationalCountDiff>;money:Record<string,OperationalMoneyDiff>};groups:{key:string;label:string;reference_label:string|null;alternative_label:string|null;status:'both'|'not_present_alternative'|'not_present_reference'|'alternative_not_loaded'|'reference_not_loaded';reference_items:number|null;alternative_items:number|null;reference_incomplete:number|null;alternative_incomplete:number|null;reference_unvalued:number|null;alternative_unvalued:number|null;values:Record<string,OperationalMoneyDiff>}[];policies:Record<string,string|number>}
+export function validateOperationalComparisonScope(q:URLSearchParams,today:string):OperationalScope
+export function compareOperationalPeriods(reference:Report,alternative:Report,scope:OperationalScope,currency:string,today:string):OperationalComparison
