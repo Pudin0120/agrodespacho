@@ -9,7 +9,7 @@ export function OpeningScheduleTemplate({source,end,drafts,disabled,onAdd}:{sour
  const [bucket,setBucket]=useState<OpeningScheduleBucket>('trade_receivables'),[preview,setPreview]=useState<{key:string;value:OpeningSchedulePreview}|null>(null),[confirmed,setConfirmed]=useState(false),[notice,setNotice]=useState('')
  const [restrict,setRestrict]=useState(false),[from,setFrom]=useState(source.opening_month),[to,setTo]=useState(()=>new Date(Date.parse(end+'T00:00:00Z')-86400000).toISOString().slice(0,10))
  const window=restrict?{from,to}:null,tailLimit=new Date(Date.parse(end+'T00:00:00Z')+730*86400000).toISOString().slice(0,10)
- const key=JSON.stringify([bucket,end,drafts,source.as_of,source.groups,window]),p=preview?.key===key?preview.value:null
+ const key=JSON.stringify([bucket,end,drafts,source.organization_id,source.currency_code,source.opening_month,source.as_of,source.groups,source.blockers,window]),p=preview?.key===key?preview.value:null
  const money=(v:string)=>v+' '+source.currency_code
  function reset(){setPreview(null);setConfirmed(false);setNotice('')}
  function calculate(){reset();try{setPreview({key,value:previewOpeningSchedule(source,bucket,end,drafts,window)})}catch{setNotice('No se pudo preparar la hipótesis. Comprueba las fechas y los importes de origen.')}}
