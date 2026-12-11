@@ -62,7 +62,7 @@ export function DispatchForm({org,branchOptions,drivers,vehicles,customers,sales
  const [branch,setBranch]=useState(''),[driver,setDriver]=useState(''),[vehicle,setVehicle]=useState(''),[date,setDate]=useState(today),[stops,setStops]=useState<StopDraft[]>([blankStop()]),[completed,setCompleted]=useState(''),[revision,setRevision]=useState(0)
  const update=(i:number,patch:Partial<StopDraft>)=>setStops(s=>s.map((x,j)=>j===i?{...x,...patch}:x))
  const change=(i:number,j:number,patch:Partial<AllocationDraft>)=>setStops(old=>old.map((s,k)=>k===i?{...s,items:s.items.map((r,l)=>l===j?{...r,...patch}:r)}:s))
- const activeLots=lots.filter(l=>l.branch_id===branch&&l.operable!==false&&(!l.review_due_on||l.review_due_on>=date)),saleMap=new Map(sales.map(s=>[s.id,s])),rows=stops.flatMap(s=>s.items.map(r=>({...r,customer:s.customer,requiresSale:true,unit:saleMap.get(r.sale)?.unit??''})))
+ const activeLots=lots.filter(l=>l.branch_id===branch&&l.operable!==false&&(!l.review_due_on||l.review_due_on>=date)),saleMap=new Map(sales.map(s=>[s.id,s])),rows=stops.flatMap((s,i)=>s.items.map(r=>({...r,stop:String(i),customer:s.customer,requiresSale:true,unit:saleMap.get(r.sale)?.unit??''})))
  const review=allocationReview(rows,activeLots,sales),capacity=quantityMilli(vehicles.find(v=>v.id===vehicle)?.capacity_kg),driverValid=drivers.some(d=>d.party_id===driver&&(!d.license_expires_on||d.license_expires_on>=date)),dateValid=!!date&&date>=today&&Date.parse(date+'T00:00:00Z')<=Date.parse(today+'T00:00:00Z')+90*86400000
  const valid=!!branch&&driverValid&&dateValid&&capacity!==null&&capacity>0&&review.weight<=capacity&&review.validRows===rows.length&&!review.issues.length&&rows.length<=500
  const hasCargo=stops.some(s=>s.items.some(r=>r.sale||r.lot||r.qty||r.kg))
