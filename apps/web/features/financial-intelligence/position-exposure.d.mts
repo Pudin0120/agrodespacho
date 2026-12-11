@@ -1,0 +1,13 @@
+export type ExposureKind='customer'|'legacy_receivable'|'transport_refund'|'producer'|'transport'|'legacy_payable'|'fiscal'|'customer_refund'
+export type ExposureBucket='current'|'undated'|'1_30'|'31_60'|'61_90'|'90_plus'
+export type ExposureDirection='in'|'out'
+export type ExposureScope={kind:ExposureKind|'all';horizon:number}
+export type ExposureTotals={positions:number;parties:number;balance:string;overdue:string;undated:string;scheduled:string;unscheduled:string;within_horizon:string;later:string;undated_unscheduled:string;draft_positions:number;overdue_scheduled:string;overdue_unscheduled:string;overdue_percent:string|null}
+export type ExposurePosition={key:string;source_kind:ExposureKind;source_id:string;party_id:string;direction:ExposureDirection;currency_code:string;business_date:string;due_date:string|null;reference:string|null;aging_bucket:ExposureBucket;plan_status:'none'|'draft'|'approved';plan_id:string|null;planned_date:string|null;balance:string;scheduled:string;unscheduled:string}
+export type PositionExposure={schema_version:1;source:'current_financial_position_exposure';organization_id:string;currency_code:string;as_of:string;scope:ExposureScope;end_exclusive:string;total_rows:number;loaded_rows:number;status:'window_too_large'|'calculated';other_currencies:{currency_code:string;positions:number}[];summary:Record<ExposureDirection,ExposureTotals>|null;concentration:Record<ExposureDirection,{top_1_percent:string|null;top_3_percent:string|null;hhi:string|null}>|null;parties:(ExposureTotals&{party_id:string;direction:ExposureDirection;share_percent:string|null})[];aging:(ExposureTotals&{direction:ExposureDirection;aging_bucket:ExposureBucket})[];kinds:(ExposureTotals&{source_kind:ExposureKind;direction:ExposureDirection})[];daily:{date:string;inflow:string;outflow:string;net:string}[];positions:ExposurePosition[];policies:Record<string,string|number>}
+export const exposureReadLimit:number
+export const exposureKinds:Readonly<Record<ExposureKind,string>>
+export const exposureBuckets:Readonly<Record<ExposureBucket,string>>
+export function parseExposureScope(q:URLSearchParams):ExposureScope
+export function buildPositionExposure(org:string,scope:ExposureScope,currency:string,today:string,rows:unknown[],totalCount:number):PositionExposure
+export function loadPositionExposure(client:unknown,org:string,scope:ExposureScope,currency:string,today:string):Promise<PositionExposure>
