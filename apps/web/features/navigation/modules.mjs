@@ -37,6 +37,7 @@ export const groups=[
  entry('/finance/treasury','Tesorería y cartera','Cobros, pagos y movimientos.',FIN),
  entry('/finance/liquidity','Liquidez','Seguimiento de disponibilidades y vencimientos.',FIN),
  entry('/finance/intelligence','Financial Intelligence 360','Clasificación histórica, estados de gestión y bases prospectivas.',FIN,'inteligencia financiera proyecciones balance resultado'),
+ entry('/finance/intelligence/benchmark','Benchmark empresarial','Comparación interna de períodos contables aprobados y márgenes.',FIN,'comparativos históricos desempeño benchmarking'),
  entry('/finance/intelligence/scenarios','Escenarios financieros','Simulación de hipótesis versionadas, flujo de efectivo y estados proyectados.',FIN,'presupuesto prospectiva partida doble'),
  entry('/finance/intelligence/budgets','Gobierno presupuestal','Aprobación independiente y seguimiento de presupuestos vigentes e históricos.',FIN,'presupuesto ejecución desviaciones aprobación'),
  entry('/finance/intelligence/analysis','Análisis de decisiones','Comparación de escenarios, indicadores y sensibilidad operativa.',FIN,'comparación sensibilidad rentabilidad'),
