@@ -154,6 +154,7 @@ export default async function Analysis({searchParams}:{searchParams:Promise<Reco
  <RiskComparisonPanel comparison={comparison} result={riskComparison} error={riskComparisonError} params={p}/>
  <CashVariancePanel comparison={comparison} result={cashVariance} error={cashVarianceError} params={p}/>
  <OperatingVariancePanel comparison={comparison} result={variance} error={varianceError} params={p}/>
+ {selected&&<section className="panel"><h2>Entorno macroeconómico</h2><p>Traslada hipótesis de precios, insumos, tipo de cambio y demanda a esta revisión exacta.</p><Link href={'/finance/intelligence/macro?'+new URLSearchParams({org,scenario:selected.revision.scenario_id,revision:selected.revision.revision_id})}>Abrir simulador macroeconómico →</Link></section>}
  {selected&&<CashBridgePanel replay={selected} params={p}/>}
  {selected&&<SourceEconomicsPanel replay={selected} params={p}/>}
  {selected&&<OperatingMaturityPanel replay={selected} params={p}/>}
