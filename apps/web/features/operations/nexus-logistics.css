@@ -82,3 +82,5 @@
 .nx-log-route-graphic{display:flex;align-items:center;gap:6px;min-height:24px;color:var(--accent)}
 .nx-log-route-graphic>span{height:9px;width:9px;border-radius:50%;background:currentColor;flex:none}
 .nx-log-route-graphic>i{height:2px;background:var(--line);flex:1}
+
+.nx-log-route-graphic{gap:7px}.nx-log-route-graphic>span{flex:0 0 10px}.nx-log-route-graphic>span+span{margin-inline-start:8px}
