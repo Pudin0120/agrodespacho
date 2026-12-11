@@ -3,22 +3,23 @@ import {redirect} from 'next/navigation'
 import {supabase} from '../../../lib/supabase'
 import {FinancialHero} from '../../../features/finance/nexus-finance'
 import {LogisticsEfficiencyResults} from '../../../features/analytics/logistics-efficiency-results'
-import {efficiencyDimensions,parseEfficiencyScope,loadLogisticsEfficiency,type LogisticsEfficiency,type EfficiencyDimension} from '../../../features/analytics/logistics-efficiency.mjs'
+import {efficiencyReadLimit,efficiencyDimensions,parseEfficiencyScope,loadLogisticsEfficiency,type LogisticsEfficiency,type EfficiencyDimension} from '../../../features/analytics/logistics-efficiency.mjs'
 import {compareLogisticsEfficiency,type LogisticsEfficiencyComparison} from '../../../features/analytics/logistics-efficiency-comparison.mjs'
 import '../../operations/operations.css'
 import '../analytics.css'
 export const dynamic='force-dynamic'
 const catalogs:Record<EfficiencyDimension,{table:string;label:string}>={product:{table:'products',label:'name'},presentation:{table:'presentations',label:'name'},vehicle:{table:'vehicles',label:'plate'},branch:{table:'branches',label:'name'},supplier:{table:'parties',label:'display_name'},customer:{table:'parties',label:'display_name'}}
 async function readNames(client:Awaited<ReturnType<typeof supabase>>,org:string,dimension:EfficiencyDimension,ids:string[]){
- const def=catalogs[dimension],keys=[...new Set(ids)].filter(k=>k!=='unassigned'),labels:Record<string,string>={}
+ const def=catalogs[dimension],keys=[...new Set(ids)].filter(k=>k!=='unassigned').slice(0,1200),labels:Record<string,string>={}
  // Bound URL lengths and never resolve names outside the selected company.
- for(let i=0;i<keys.length;i+=60){
-  const q=await client.from(def.table).select('id,'+def.label).eq('organization_id',org).in('id',keys.slice(i,i+60))
-  if(q.error)continue
+ for(let i=0;i<keys.length;i+=240){
+  const batches=Array.from({length:4},(_,j)=>keys.slice(i+j*60,i+(j+1)*60)).filter(b=>b.length>0)
+  const results=await Promise.all(batches.map(batch=>client.from(def.table).select('id,'+def.label).eq('organization_id',org).in('id',batch)))
+  for(const q of results){if(q.error)continue
   for(const row of (q.data??[]) as unknown as Record<string,unknown>[]){
    const id=row.id,name=row[def.label]
    if(typeof id==='string'&&typeof name==='string')labels[id]=name
-  }
+  }}
  }
  return labels
 }
@@ -53,7 +54,7 @@ export default async function LogisticsEfficiencyPage({searchParams}:{searchPara
  }
  return <div className="shell"><aside><span className="brand">AGRODESPACHO</span><small>INTELIGENCIA EMPRESARIAL</small><nav><Link href={'/analytics?org='+org}>Tablero ejecutivo</Link><Link href={'/analytics?org='+org+'&tab=delivery'}>Entregas</Link><Link aria-current="page" href={'/analytics/logistics-efficiency?org='+org}>Eficiencia logística</Link><Link href={'/analytics/comparison?org='+org}>Comparación operativa</Link><Link href={'/finance/intelligence?org='+org}>Financial Intelligence 360</Link><Link href={'/?org='+org}>Centro de operaciones</Link></nav></aside><main className="workspace"><header><div><small>{company.data.name}</small><h1>Eficiencia logística y economía unitaria</h1><p>Costos registrados, peso despachado y entregas por presentación.</p></div></header>
  <FinancialHero eyebrow="NEXUS / LOGISTICS ECONOMICS" title="Mide el costo con su peso correspondiente." description="Analiza la eficiencia operativa con partidas comparables y conserva la cobertura de datos. No se imputan pesos ni costos faltantes." stats={[{label:'Partidas de la moneda activa',value:result?.coverage.active_currency_rows??null},{label:'Partidas revisadas',value:result?.summary?.reviewed_items??null},{label:'Costo por kg',value:result?.summary?.cost_per_kg??null}]}/>
- <section className="panel"><h2>Período y agrupación</h2><form method="get"><input type="hidden" name="org" value={org}/><div className="op-grid"><label>Desde<input name="from" type="date" required max={today} defaultValue={filters.from}/></label><label>Hasta<input name="to" type="date" required max={today} defaultValue={filters.to}/></label><label>Agrupar por<select name="dimension" defaultValue={filters.dimension}>{Object.entries(efficiencyDimensions).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div><p>Hasta 366 días y 1000 partidas consultables por período. Las cifras no se publican si la lectura no cubre todas las filas.</p><button>Consultar eficiencia</button></form>{failed&&<p role="alert">No se pudo consultar el análisis. Verifica el intervalo y las fuentes operativas.</p>}</section>
+ <section className="panel"><h2>Período y agrupación</h2><form method="get"><input type="hidden" name="org" value={org}/><div className="op-grid"><label>Desde<input name="from" type="date" required max={today} defaultValue={filters.from}/></label><label>Hasta<input name="to" type="date" required max={today} defaultValue={filters.to}/></label><label>Agrupar por<select name="dimension" defaultValue={filters.dimension}>{Object.entries(efficiencyDimensions).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div><p>Hasta 366 días y {efficiencyReadLimit.toLocaleString('es-CO')} partidas por período, consultadas en lotes. Las cifras no se publican si la lectura no cubre todas las filas. Las etiquetas de catálogo se resuelven hasta 1.200 identificadores por agrupación; los restantes mantienen su identificador original.</p><button>Consultar eficiencia</button></form>{failed&&<p role="alert">No se pudo consultar el análisis. Verifica el intervalo y las fuentes operativas.</p>}</section>
  {result&&<><section className="panel"><h2>Comparar contra período anterior</h2><form method="get"><input type="hidden" name="org" value={org}/>{Object.entries(result.scope).map(([k,v])=><input key={k} type="hidden" name={k} value={v}/>)}<div className="op-grid"><label>Referencia desde<input name="reference_from" type="date" required max={result.scope.from} defaultValue={refFrom}/></label><label>Referencia hasta<input name="reference_to" type="date" required max={result.scope.from} defaultValue={refTo}/></label></div><p>La referencia debe ser anterior, disjunta y de igual duración.</p><button>Comparar costos unitarios</button></form>{comparisonFailed&&<p role="alert">No se pudo comparar el período de referencia.</p>}</section><LogisticsEfficiencyResults r={result} comparison={comparison} names={names} presentationNames={presentationNames}/></>}
  </main></div>
 }
