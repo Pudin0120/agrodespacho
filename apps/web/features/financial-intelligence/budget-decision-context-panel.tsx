@@ -1,6 +1,7 @@
 'use client'
 import {useState,type FormEvent} from 'react'
-import {evaluateBudgetDecisionPolicy,type BudgetDecisionContext,type BudgetDecisionPolicy,type BudgetPolicyResult,type BudgetReplacementComparison} from './budget-decision-context.mjs'
+import {evaluateBudgetDecisionPolicy,type BudgetDecisionContext,type BudgetDecisionPolicy,type BudgetPolicyResult} from './budget-decision-policy.mjs'
+import type {BudgetReplacementComparison} from './budget-decision-context.mjs'
 import {NexusDataTable} from '../design/nexus-data-table'
 import Link from 'next/link'
 const metrics={reserve:'Reserva mínima de caja',net_profit:'Resultado neto mínimo',operational_issues:'Observaciones operativas',verified_source:'Fuente operativa verificada',tail_payments:'Límite de pagos posteriores'} as Record<string,string>
