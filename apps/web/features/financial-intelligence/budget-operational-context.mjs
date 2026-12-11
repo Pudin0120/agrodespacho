@@ -5,23 +5,15 @@ const check=(ok,code)=>{if(!ok)throw new ProjectionError(code)}
 const date=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v
 const month=v=>date(v)&&v.endsWith('-01')
 const endOfMonth=m=>new Date(Date.parse(nextMonth(m)+'T00:00:00Z')-86400000).toISOString().slice(0,10)
+import {operationalDecimal as number,formatOperationalDecimal as fmt} from './operational-targets.mjs'
+export {operationalTargets,evaluateOperationalTargets} from './operational-targets.mjs'
 const scale=100000000n
-function number(v){
- if(v===null)return null
- check(typeof v==='string'||typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e12,'INVALID_OPERATING_DECIMAL')
- const s=String(v)
- check(/^-?\d{1,22}(?:\.\d{1,8})?$/.test(s),'INVALID_OPERATING_DECIMAL')
- const [w,f='']=s.replace(/^-/,'').split('.'),n=BigInt(w)*scale+BigInt(f.padEnd(8,'0'))
- return s.startsWith('-')?-n:n
-}
-const fmt=n=>n===null?null:(n<0n?'-':'')+String((n<0n?-n:n)/scale)+'.'+String((n<0n?-n:n)%scale).padStart(8,'0').replace(/0{1,6}$/,'')
 function count(v){
  const n=typeof v==='string'&&/^\d{1,15}$/.test(v)?Number(v):v
  check(Number.isSafeInteger(n)&&n>=0,'INVALID_OPERATING_COUNT');return n
 }
 const monetary=['direct_sales','commissions','third_party_sales','approved_logistics_cost','known_contribution','complete_inputs_contribution']
 const accounting=['operating_revenue','direct_costs','direct_contribution','operating_profit','net_profit']
-export const operationalTargets=Object.freeze({dispatches:{label:'Despachos terminados',unit:'count',direction:'higher'},items:{label:'Partidas terminadas',unit:'count',direction:'higher'},shipped_kg:{label:'Peso despachado (kg)',unit:'kg',direction:'higher'},complete_inputs_percent:{label:'Partidas sin marca de incompletitud (%)',unit:'percent',direction:'higher'},known_contribution:{label:'Contribución operativa conocida',unit:'money',direction:'higher'},approved_logistics_cost:{label:'Costo logístico aprobado',unit:'money',direction:'neutral'}})
 export function budgetOperationalWindow(budget,today,start,count){
  validateBudgetRecord(budget,budget.organization_id,budget.id)
  check(['approved','superseded'].includes(budget.status)&&date(today)&&month(start)&&start>=budget.start_month&&start<budget.end_month_exclusive&&[1,3,6,12].includes(count),'INVALID_BUDGET_OPERATIONAL_WINDOW')
@@ -57,25 +49,6 @@ export function buildBudgetOperationalContext(formal,today,start,count,observati
   return {...w,status,operation,accounting:{status:m.status,period_id:m.period_id,classification_version_id:m.classification_version_id,metrics:Object.fromEntries(accounting.map(k=>[k,{budget:m.metrics[k].budget,actual:m.status==='comparable'?m.metrics[k].actual:null,variance:m.status==='comparable'?m.metrics[k].variance:null}]))}}
  })
  return {schema_version:1,source:'formal_budget_with_operational_context',organization_id:b.organization_id,budget_id:b.id,budget_title:b.title,budget_status:b.status,scenario_revision_id:b.scenario_revision_id,input_sha256:b.scenario_input_sha256,currency_code:b.currency_code,as_of:today,start_month:start,rows,policies:{accounting:'approved_budget_and_approved_closed_ledger_only',operation:'completed_dispatches_in_calendar_month; current_revised_operational_aggregates; partial_current_month_not_full_month',separation:'no_subtraction_or_reconciliation_between_operational_contribution_and_accounting_profit; scope_and_recognition_differ',targets:'optional_local_management_targets_not_approved_budget; only_elapsed_months_with_complete_currency_scope_and_required_coverage_are_rated',precision:'arithmetic_on_returned_decimals_up_to_eight_places; JSON_numeric_precision_not_certified',official_ledger_writes:0}}
-}
-export function evaluateOperationalTargets(context,targets){
- check(context?.source==='formal_budget_with_operational_context'&&Array.isArray(targets)&&targets.length<=context.rows.length*Object.keys(operationalTargets).length,'INVALID_OPERATIONAL_TARGETS')
- const seen=new Set()
- return targets.map(t=>{
-  check(t&&Object.keys(t).length===3&&typeof t.target==='string'&&Object.hasOwn(operationalTargets,t.metric),'INVALID_OPERATIONAL_TARGET')
-  const row=context.rows.find(r=>r.month_start===t.month_start),def=operationalTargets[t.metric],key=t.month_start+':'+t.metric
-  check(row&&!seen.has(key),'INVALID_OPERATIONAL_TARGET_SCOPE');seen.add(key)
-  const value=number(t.target)
-  check(value!==null&&(def.unit==='money'&&t.metric==='known_contribution'||value>=0n)&&(def.unit!=='count'||value%scale===0n)&&(def.unit!=='percent'||value<=100n*scale),'INVALID_OPERATIONAL_TARGET_VALUE')
-  const op=row.operation,actual=op?number(op[t.metric]):null
-  let reason=null
-  if(row.status!=='elapsed')reason='month_not_complete_or_unavailable'
-  else if(op.other_currency_items>0)reason='other_currency_items_excluded'
-  else if(actual===null)reason='metric_unavailable'
-  else if(['known_contribution','approved_logistics_cost'].includes(t.metric)&&(op.incomplete_items>0||op.unvalued_items>0))reason='incomplete_operational_inputs'
-  const delta=reason?null:actual-value
-  return {month_start:t.month_start,metric:t.metric,target:fmt(value),actual:fmt(actual),delta:fmt(delta),status:reason?'unrated':delta===0n?'on_target':def.direction==='neutral'?'observed':delta>0n?'above_target':'below_target',reason}
- })
 }
 export async function loadBudgetOperationalContext(client,formal,today,start,count){
  const b=formal.budget,window=budgetOperationalWindow(b,today,start,count),observations=[]
