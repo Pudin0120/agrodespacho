@@ -23,5 +23,5 @@ export function MarketReferenceInput({reference,currency,opening,end,disabled,on
  <label className="confirm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo que utilizaré kilogramos y que completaré cantidades, costo de venta cuando corresponda, impuestos y plazos por separado.</label><NexusButton type="button" variant="secondary" disabled={disabled||!available||!confirmed} onClick={add}>Agregar hipótesis desde referencia</NexusButton>
  {!available&&<p role="status">Selecciona una fecha dentro del horizonte, igual o posterior a la observación, y un ajuste válido.</p>}{error&&<p role="alert">{error}</p>}
  </>}
- <p>La etiqueta inicial conserva el identificador y fecha de observación y el ajuste. Es editable; la hipótesis guardada no certifica procedencia inmutable del dato externo.</p></section>
+ <p>La etiqueta inicial conserva el identificador, fecha, precio observado y ajuste. Es editable; la hipótesis guardada no certifica procedencia inmutable del dato externo.</p></section>
 }
