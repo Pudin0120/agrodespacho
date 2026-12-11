@@ -20,7 +20,7 @@ const moneyColumn=col('value','Importe','money')
 const statusLabels={approved:'Aprobado',no_close_snapshot:'Sin cierre',no_approved_classification:'Sin aprobación',not_comparable:'No comparable',comparable:'Comparable',attention:'Requiere atención',unavailable:'No disponible',observed:'Observación',favorable:'Favorable',unfavorable:'Desfavorable',on_target:'En presupuesto',not_rated:'Sin calificación'}
 const label=v=>statusLabels[v]??v
 const ordered=(o,defs)=>Object.keys(defs).map(k=>row(k,{metric:defs[k],value:o[k]}))
-const allMoney=o=>Object.values(o).every(v=>{try{return typeof v==='string'&&fmt(money(v))===v}catch{return false}})
+const allMoney=o=>!!o&&typeof o==='object'&&!Array.isArray(o)&&Object.values(o).every(v=>{try{return typeof v==='string'&&fmt(money(v))===v}catch{return false}})
 export function parseReportScope(q){
  const base=parseBriefScope(q),h=q.getAll('history')
  check(h.length<=1&&['0','3','6','12','24','36'].includes(h[0]??'12'),'INVALID_REPORT_HISTORY')
@@ -40,7 +40,7 @@ export function buildFinancialReport(statement,{history=null,replay=null,budget=
  sections.push(section('indicators','Indicadores del cierre','Los indicadores que requieren información no disponible conservan su valor nulo.',[col('metric','Indicador'),col('value','Valor'),col('unit','Unidad'),col('definition','Definición'),col('reason','Motivo de indisponibilidad')],Object.entries(historicalIndicators).map(([k,v])=>row(k,{metric:indicatorDefinitions[k][0],value:v.value,unit:v.unit,definition:indicatorDefinitions[k][1],reason:v.reason}))))
  let historySource=null
  if(history!==null){
-  check(history.schema_version===1&&history.organization_id===org&&history.end_month===a.month_start&&Array.isArray(history.months)&&history.months.length===history.month_count&&history.months.at(-1)?.classification_version_id===a.classification_version_id,'REPORT_HISTORY_SCOPE_MISMATCH')
+  check(history.schema_version===1&&history.organization_id===org&&history.end_month===a.month_start&&Array.isArray(history.months)&&history.months.length===history.month_count&&history.months.at(-1)?.classification_version_id===a.classification_version_id&&history.months.at(-1)?.period_id===a.period_id&&history.months.at(-1)?.currency_code===currency,'REPORT_HISTORY_SCOPE_MISMATCH')
   const window=monthWindow(history.end_month,history.month_count)
   check(history.months.every((m,i)=>m.month_start===window[i]),'REPORT_HISTORY_SCOPE_MISMATCH')
   const keys=['operating_revenue','direct_costs','operating_profit','net_profit','total_assets','total_liabilities','total_equity','working_capital','cash']
