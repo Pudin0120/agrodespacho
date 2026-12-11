@@ -43,7 +43,8 @@ export function encodeSeasonalParams(input){
 }
 function amount(v,buckets,side){return v.lines.filter(l=>buckets.includes(l.bucket)).reduce((n,l)=>n+money(l[side]),0n)}
 function debtBalance(sheet){return debt.reduce((n,k)=>n+money(sheet.buckets[k]),0n)}
-export function analyzeRecordedDebt(projection){
+export function analyzeRecordedDebt(projection,verifiedOperatingSource=null){
+ const knownOperatingPayments=new Set((verifiedOperatingSource?.trace??[]).filter(t=>t.stage==='payment').map(t=>t.event_id))
  analyzeProjectedIndicators(projection)
  const liquidity=analyzeProjectionLiquidity(projection),byMonth=new Map(projection.months.map(m=>[m.month_start,[]]))
  for(const v of projection.vouchers){const key=v.business_date.slice(0,7)+'-01';check(byMonth.has(key),'DEBT_VOUCHER_SCOPE');byMonth.get(key).push(v)}
@@ -67,7 +68,7 @@ export function analyzeRecordedDebt(projection){
     otherMovement+=credit-debit
     // An untyped cash settlement can include interest previously accrued in
     // ordinary liabilities. Do not assert complete debt-service classification.
-    if(debit!==0n||credit!==0n||finDebit!==0n||finCredit!==0n||v.kind==='manual'||v.kind==='liability_payment'){
+    if(debit!==0n||credit!==0n||finDebit!==0n||finCredit!==0n||v.kind==='manual'||(v.kind==='liability_payment'&&!knownOperatingPayments.has(v.id))){
      uncertain.push({id:v.id,date:v.business_date,reason:debit!==0n||credit!==0n?'untyped_debt_movement':finDebit!==0n||finCredit!==0n?'untyped_finance_expense':v.kind==='manual'?'manual_voucher':'unallocated_liability_payment'})
     }
    }
@@ -121,7 +122,7 @@ export function evaluateSeasonalFinancing(replay,input){
  const p=validateSeasonalPolicy(input),r=replay?.revision,projection=replay?.projection
  check(r?.status==='saved_inputs'&&projection?.source==='prospective_simulation_only'&&projection.organization_id===r.organization_id&&projection.scenario_id===r.scenario_id&&projection.classification_version_id===r.classification_version_id&&projection.source_period_id===r.period_id,'SEASONAL_REVISION_REQUIRED')
  check(p.alternatives.every(a=>projection.months.some(m=>m.month_start===a.draw_month)),'SEASONAL_DRAW_OUTSIDE_HORIZON')
- const recorded=analyzeRecordedDebt(projection),liq=analyzeProjectionLiquidity(projection,p.reserve)
+ const recorded=analyzeRecordedDebt(projection,replay.operating_source),liq=analyzeProjectionLiquidity(projection,p.reserve)
  const cases=[null,...p.alternatives].map((a,i)=>({key:i===0?'reference':'offer_'+i,alternative:a,...evaluate(projection,liq,recorded,p,a)}))
  const feasible=cases.filter(c=>c.summary.feasible)
  const dominates=(a,b)=>{
@@ -129,7 +130,7 @@ export function evaluateSeasonalFinancing(replay,input){
   return less&&money(x.minimum_cash)>=money(y.minimum_cash)&&(keys.some(k=>money(x[k])<money(y[k]))||money(x.minimum_cash)>money(y.minimum_cash))
  }
  const frontier=feasible.filter(c=>!feasible.some(d=>d.key!==c.key&&dominates(d,c))).map(c=>c.key)
- const report={schema_version:1,source:'pinned_seasonal_financing_comparison',organization_id:r.organization_id,scenario_id:r.scenario_id,revision_id:r.revision_id,input_sha256:r.input_sha256,currency_code:projection.currency_code,start_month:projection.start_month,end_month_exclusive:projection.end_month_exclusive,policy:p,recorded,cases,frontier,policies:{scope:'independent_incremental_fixed_rate_loan_alternatives_not_combined_or_executed',timing:'draw_net_of_fee_before_first_event_of_selected_month; payment_after_last_event_each_month',cash:'overlay_only_no_restatement_of_tax_income_or_book_debt',coverage:'operating_cash_plus_explicit_operating_interest_over_explicit_loan_principal_and_interest_including_incremental_service; not_contractual_DSCR_or_CFADS',uncertainty:'manual_or_unallocated_liability_payment_or_finance_expense_or_untyped_debt_movement_blocks_coverage; no_explicit_service_is_not_applicable',constraints:'exact_unrounded_coverage_monthly_if_threshold_set; reserve_after_draw_and_at_month_end; unknown_coverage_not_pass',tail:'incremental_loan_only_no_assumed_post_horizon_enterprise_cash_or_baseline_debt_schedule',frontier:'feasible_only; minimize_new_principal_total_cost_and_tail_service_maximize_minimum_cash',official_ledger_writes:0}}
+ const report={schema_version:1,source:'pinned_seasonal_financing_comparison',organization_id:r.organization_id,scenario_id:r.scenario_id,revision_id:r.revision_id,input_sha256:r.input_sha256,currency_code:projection.currency_code,start_month:projection.start_month,end_month_exclusive:projection.end_month_exclusive,policy:p,recorded,cases,frontier,policies:{scope:'independent_incremental_fixed_rate_loan_alternatives_not_combined_or_executed',timing:'draw_net_of_fee_before_first_event_of_selected_month; payment_after_last_event_each_month',cash:'overlay_only_no_restatement_of_tax_income_or_book_debt',coverage:'operating_cash_plus_explicit_operating_interest_over_explicit_loan_principal_and_interest_including_incremental_service; not_contractual_DSCR_or_CFADS',uncertainty:'manual_or_unallocated_liability_payment_or_finance_expense_or_untyped_debt_movement_blocks_coverage; verified_new_operating_payments_excluded_from_uncertainty; no_explicit_service_is_not_applicable',constraints:'exact_unrounded_coverage_monthly_if_threshold_set; reserve_after_draw_and_at_month_end; unknown_coverage_not_pass',tail:'incremental_loan_only_no_assumed_post_horizon_enterprise_cash_or_baseline_debt_schedule',frontier:'feasible_only; minimize_new_principal_total_cost_and_tail_service_maximize_minimum_cash',official_ledger_writes:0}}
  return {...report,fingerprint:createHash('sha256').update(JSON.stringify(report),'utf8').digest('hex')}
 }
 export async function loadSeasonalFinancing(client,org,scenario,revision,policy){
