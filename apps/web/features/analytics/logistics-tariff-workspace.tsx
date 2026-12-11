@@ -18,7 +18,7 @@ export function LogisticsTariffWorkspace({r,names}:{r:LogisticsEfficiency;names:
  const [drafts,setDrafts]=useState<Draft[]>([{id:1,label:'Referencia sin cambios',default_rule:{method:'retain'},overrides:[]}]),[nextId,setNextId]=useState(2)
  const [minimum,setMinimum]=useState(r.summary?.known_contribution??'0'),[maximum,setMaximum]=useState(''),[deterioration,setDeterioration]=useState(''),[confirmed,setConfirmed]=useState(false),[result,setResult]=useState<TariffSimulation|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
  const file=useRef<HTMLInputElement>(null),lock=useRef(false)
- const [filter,setFilter]=useState(''),[group,setGroup]=useState('')
+ const [filter,setFilter]=useState(''),[group,setGroup]=useState(''),[detail,setDetail]=useState('')
  const name=(k:string)=>k==='unassigned'?'Sin asignar':names[k]??k
  const fmt=(v:string|null)=>v===null?'—':v+' '+r.currency_code
  const rate=(v:string|null)=>v===null?'—':v+' '+r.currency_code+'/kg'
@@ -33,16 +33,17 @@ export function LogisticsTariffWorkspace({r,names}:{r:LogisticsEfficiency;names:
   if(!r.groups.some(g=>g.key===group))return
   update(id,d=>d.overrides.length>=30||d.overrides.some(o=>o.group_key===group)?d:{...d,overrides:[...d.overrides,{group_key:group,rule:{method:'retain'}}]})
  }
+ const selectedCase=result?.cases.find(c=>c.key===detail)??result?.cases[0]
  const policy=():TariffPolicy=>({minimum_contribution:minimum,maximum_total_cost:maximum||null,maximum_group_deterioration:deterioration||null,alternatives:drafts.map(({id,...a})=>a)})
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setResult(null);setMessage('')
   try{if(!confirmed||lock.current)throw Error('confirmation');setResult(analyzeTariffAlternatives(r,policy()))}catch{setMessage('No se pudo conciliar la simulación. Revisa límites, tarifas, etiquetas y cobertura de los datos.')}
  }
- function save(){
+ function save(policyOnly=false){
   if(!result)return
-  const payload={...result,source_totals:r.summary}
+  const payload=policyOnly?{schema_version:1,source:result.source,organization_id:result.organization_id,currency_code:result.currency_code,scope:result.scope,policy:result.policy}:{...result,source_totals:r.summary}
   const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'})),a=document.createElement('a')
-  a.href=url;a.download='agrodespacho-simulacion-tarifas-'+r.scope.to+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
+  a.href=url;a.download='agrodespacho-'+(policyOnly?'hipotesis':'simulacion')+'-tarifas-'+r.scope.to+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
  }
  async function restore(e:ChangeEvent<HTMLInputElement>){
   const f=e.target.files?.[0];if(!f||lock.current)return
@@ -74,7 +75,7 @@ export function LogisticsTariffWorkspace({r,names}:{r:LogisticsEfficiency;names:
  {result&&<><h3>Resultado de la simulación</h3>{result.blockers.length>0&&<p role="alert">{result.blockers.map(b=>reasons[b]??b).join(' · ')}. No se simula sobre datos incompletos.</p>}{result.baseline&&<><p>Costo observado: {fmt(result.baseline.cost)} · Contribución observada: {fmt(result.baseline.contribution)} · Peso: {result.baseline.weight_kg} kg.</p><p>Mayor tarifa uniforme admisible dentro del intervalo calculado: <strong>{rate(result.maximum_uniform_rate)}</strong>. {result.maximum_uniform_rate===null?'Ni una tarifa de cero cumple las restricciones.':result.uniform_at_rate_cap?'Se alcanzó el límite numérico de búsqueda de la herramienta.':'El cálculo considera los límites declarados y el redondeo por grupo.'} No es una tarifa de mercado ni una recomendación de contratación.</p>
  <NexusDataTable label="Comparación de alternativas de tarifa" columns={[{label:'Alternativa'},{label:'Costo propuesto',numeric:true},{label:'Cambio costo',numeric:true},{label:'Contribución',numeric:true},{label:'Cambio contribución',numeric:true},{label:'Costo/kg',numeric:true},{label:'Mayor deterioro',numeric:true},{label:'Estado'}]} rows={result.cases.map(c=>({id:c.key,search:c.label,cells:[c.label,fmt(c.proposed_cost),fmt(c.cost_change),fmt(c.proposed_contribution),fmt(c.contribution_change),rate(c.proposed_cost_per_kg),fmt(c.maximum_group_deterioration),c.feasible?result.frontier.includes(c.key)?'Factible · no dominada':'Factible':c.blockers.map(b=>reasons[b]??b).join(' · ')]}))}/>
  <p>La frontera conserva las alternativas factibles que no son superadas simultáneamente en costo y deterioro máximo de grupos. No selecciona automáticamente un contrato.</p>
- {result.cases.map(c=><details key={c.key}><summary>{c.label} · distribución por grupo</summary><LogisticsPagedTable label={'Impacto de '+c.label} columns={[{label:'Grupo'},{label:'Peso kg',numeric:true},{label:'Método'},{label:'Costo anterior',numeric:true},{label:'Costo propuesto',numeric:true},{label:'Cambio contribución',numeric:true},{label:'Contribución propuesta/kg',numeric:true},{label:'Límite de deterioro'}]} rows={c.rows.map(g=>({id:g.key,search:name(g.key)+' '+g.key,cells:[name(g.key),g.weight_kg,ruleNames[g.rule.method],fmt(g.baseline_cost),fmt(g.proposed_cost),fmt(g.contribution_change),rate(g.proposed_contribution_per_kg),g.deterioration_exceeded?'Superado':'No superado']}))}/></details>)}</>}
- <button type="button" className="secondary" onClick={save}>Exportar hipótesis y resultados JSON</button></>}
+ {selectedCase&&<><label>Consultar detalle de alternativa<select value={selectedCase.key} onChange={e=>setDetail(e.target.value)}>{result.cases.map(c=><option key={c.key} value={c.key}>{c.label}</option>)}</select></label>{[selectedCase].map(c=><section key={c.key}><h4>{c.label} · distribución por grupo</h4><LogisticsPagedTable label={'Impacto de '+c.label} columns={[{label:'Grupo'},{label:'Peso kg',numeric:true},{label:'Método'},{label:'Costo anterior',numeric:true},{label:'Costo propuesto',numeric:true},{label:'Cambio contribución',numeric:true},{label:'Contribución propuesta/kg',numeric:true},{label:'Límite de deterioro'}]} rows={c.rows.map(g=>({id:g.key,search:name(g.key)+' '+g.key,cells:[name(g.key),g.weight_kg,ruleNames[g.rule.method],fmt(g.baseline_cost),fmt(g.proposed_cost),fmt(g.contribution_change),rate(g.proposed_contribution_per_kg),g.deterioration_exceeded?'Superado':'No superado']}))}/></section>)}</>}</>}
+ <button type="button" className="secondary" onClick={()=>save(true)}>Exportar solo hipótesis JSON</button> <button type="button" className="secondary" onClick={()=>save()}>Exportar resultados completos JSON</button></>}
  </section>
 }
