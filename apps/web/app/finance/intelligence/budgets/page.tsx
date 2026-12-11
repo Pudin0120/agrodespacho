@@ -5,6 +5,7 @@ import {BUDGET_SELECT,validateBudgetRecord,readBudget,verifyBudgetReplay,loadFor
 import {replayScenarioRevision,type ScenarioReplay} from '../../../../features/financial-intelligence/scenario-replay.mjs'
 import {parseActualPins} from '../../../../features/financial-intelligence/budget-comparison.mjs'
 import {BudgetProposalForm,BudgetDecisionForm} from '../../../../features/financial-intelligence/budget-forms'
+import {BudgetOutlookPanel} from '../../../../features/financial-intelligence/budget-outlook-panel'
 import {ScenarioBudgetPanel} from '../../../../features/financial-intelligence/scenario-budget-panel'
 import {FinancialHero,MoneyCards} from '../../../../features/finance/nexus-finance'
 import {NexusDataTable} from '../../../../features/design/nexus-data-table'
@@ -13,7 +14,7 @@ export const dynamic='force-dynamic'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const labels:Record<string,string>={pending:'Pendiente',approved:'Vigente',superseded:'Sustituido',rejected:'Rechazado',withdrawn:'Retirado'}
 const filters=['all','pending','approved','superseded','rejected','withdrawn']
-export default async function Budgets({searchParams}:{searchParams:Promise<{org?:string;budget?:string;scenario?:string;revision?:string;page?:string;status?:string;track?:string;budgetMonth?:string;actual?:string|string[]}>}){
+export default async function Budgets({searchParams}:{searchParams:Promise<{org?:string;budget?:string;scenario?:string;revision?:string;page?:string;status?:string;track?:string;budgetMonth?:string;actual?:string|string[];outlook?:string;through_month?:string;revenue_bps?:string;direct_cost_bps?:string;cash_eligible_opex_bps?:string}>}){
  const p=await searchParams,client=await supabase(),{data:{user},error:authError}=await client.auth.getUser()
  if(authError||!user)redirect('/')
  const m=await client.from('memberships').select('organization_id,role').eq('user_id',user.id).eq('active',true).in('role',['owner','admin','accountant'])
@@ -26,6 +27,8 @@ export default async function Budgets({searchParams}:{searchParams:Promise<{org?
  if(status!=='all')query=query.eq('status',status)
  const list=await query.order('proposed_at',{ascending:false}).order('id').range((pg-1)*size,pg*size-1)
  let rows:BudgetRecord[]=[],failed=!!list.error,selected:BudgetRecord|null=null,replay:ScenarioReplay|null=null,existing:BudgetRecord|null=null,overlap:BudgetRecord[]=[],comparison:FormalBudgetComparison|null=null,comparisonFailed=false
+ const outlookParams=new URLSearchParams()
+ for(const [key,value] of Object.entries(p)){if(Array.isArray(value))for(const item of value)outlookParams.append(key,item);else if(typeof value==='string')outlookParams.append(key,value)}
  const pins=Array.isArray(p.actual)?p.actual:p.actual?[p.actual]:[]
  try{
   if(!failed)rows=(list.data??[]).map(b=>validateBudgetRecord(b,org,b.id))
@@ -63,7 +66,7 @@ export default async function Budgets({searchParams}:{searchParams:Promise<{org?
  {['approved','superseded'].includes(selected.status)&&result&&<Link href={href({budget:selected.id,track:'1'})}>Consultar ejecución del presupuesto {selected.status==='superseded'?'histórico':'aprobado'}</Link>}
  {comparisonFailed&&<p role="alert">No se pudo verificar la ejecución presupuestal.</p>}
  </section>}
- {comparison&&<ScenarioBudgetPanel comparison={comparison.comparison} selectedMonth={p.budgetMonth} requestedPins={pins} formalBudget={comparison.budget}/>}
+ {comparison&&<><ScenarioBudgetPanel comparison={comparison.comparison} selectedMonth={p.budgetMonth} requestedPins={pins} formalBudget={comparison.budget}/><BudgetOutlookPanel formal={comparison} params={outlookParams} requestedPins={pins}/></>}
  </>}
  </main></div>
 }
