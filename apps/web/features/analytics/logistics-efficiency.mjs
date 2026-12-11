@@ -15,16 +15,21 @@ export function parseEfficiencyScope(q,today){
  return {from,to,dimension}
 }
 function commercialComponents(row,values){
+ return inspectCommercialComponents(row,values).components
+}
+function inspectCommercialComponents(row,values){
  // Use only the terms of the actual dispatch profitability equation.
  // Unknown or inconsistent inputs remain unavailable instead of being inferred.
- if(typeof row.modality!=='string'||!row.modality||values.approved_logistics_cost===null||values.provisional_contribution===null)return null
+ if(typeof row.modality!=='string'||!row.modality)return {components:null,reason:'modality_unavailable'}
+ if(values.approved_logistics_cost===null||values.provisional_contribution===null)return {components:null,reason:'commercial_totals_unavailable'}
  const read=k=>row[k]===undefined?null:decimal(row[k])
  const direct=row.modality==='direct'
  const revenue=direct?read('accepted_sales_value'):read('commission_amount')
  const goods=direct?read('accepted_goods_cost'):0n,loss=direct?read('delivery_loss_cost'):0n
- if(revenue===null||goods===null||loss===null||revenue<0n||goods<0n||loss<0n||values.approved_logistics_cost<0n)return null
- if(revenue-goods-loss-values.approved_logistics_cost!==values.provisional_contribution)return null
- return {direct,revenue,goods,loss}
+ if(revenue===null||goods===null||loss===null)return {components:null,reason:'commercial_components_unavailable'}
+ if(revenue<0n||goods<0n||loss<0n||values.approved_logistics_cost<0n)return {components:null,reason:'signed_commercial_components'}
+ if(revenue-goods-loss-values.approved_logistics_cost!==values.provisional_contribution)return {components:null,reason:'commercial_equation_mismatch'}
+ return {components:{direct,revenue,goods,loss},reason:null}
 }
 function normalized(row,org,scope){
  check(row?.organization_id===org&&uuid.test(row.dispatch_item_id)&&uuid.test(row.dispatch_id)&&uuid.test(row.presentation_id)&&date(row.completion_date)&&row.completion_date>=scope.from&&row.completion_date<=scope.to&&/^[A-Z]{3}$/.test(row.currency_code)&&typeof row.reviewed_inputs_complete==='boolean'&&typeof row.unit==='string'&&row.unit.length>0&&row.unit.length<=32,'INVALID_EFFICIENCY_FACT')
@@ -82,7 +87,7 @@ export function buildLogisticsEfficiency(org,scope,currency,today,rows,totalCoun
  }
  return {...base,status:'calculated',coverage:{...base.coverage,other_currency_rows:all.length-active.length,active_currency_rows:active.length},summary:output(summary),months:[...months].map(([month_start,v])=>({month_start,partial_calendar_month:month_start<p.from||new Date(Date.UTC(Number(month_start.slice(0,4)),Number(month_start.slice(5,7)),0)).toISOString().slice(0,10)>p.to,...output(v)})),groups:[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>({key,...output(v)})),units:[...units].sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>({key,presentation_id:v.presentation_id,...output(v.values,v.unit)}))}
 }
-export async function loadLogisticsEfficiency(client,org,scope,currency,today){
+async function readLogisticsFacts(client,org,scope,today){
  const p=parseEfficiencyScope(new URLSearchParams(scope),today)
  check(uuid.test(org),'INVALID_EFFICIENCY_ORG')
  const fields='organization_id,dispatch_item_id,dispatch_id,product_id,presentation_id,vehicle_id,branch_id,supplier_id,customer_id,completion_date,currency_code,unit,modality,reviewed_inputs_complete,accepted_sales_value::text,accepted_goods_cost::text,delivery_loss_cost::text,commission_amount::text,shipped_qty::text,shipped_kg::text,accepted_qty::text,approved_logistics_cost::text,provisional_contribution::text'
@@ -95,7 +100,7 @@ export async function loadLogisticsEfficiency(client,org,scope,currency,today){
   check(!q.error&&Array.isArray(q.data)&&Number.isSafeInteger(q.count)&&q.count>=q.data.length,'EFFICIENCY_SOURCE_UNAVAILABLE')
   if(expected===null){
    expected=q.count
-   if(expected>efficiencyReadLimit)return buildLogisticsEfficiency(org,p,currency,today,[],expected)
+   if(expected>efficiencyReadLimit)return {scope:p,rows:[],totalCount:expected}
   }else check(q.count===expected-rows.length,'EFFICIENCY_SOURCE_CHANGED')
   if(rows.length===expected){check(q.data.length===0,'EFFICIENCY_SOURCE_CHANGED');break}
   check(q.data.length>0&&q.data.length<=pageSize&&rows.length+q.data.length<=expected,'EFFICIENCY_SOURCE_CHANGED')
@@ -110,5 +115,57 @@ export async function loadLogisticsEfficiency(client,org,scope,currency,today){
  // A count check detects changes in the size of the source, not edits to existing rows.
  const end=await client.from('bi_delivery_facts').select('dispatch_item_id',{count:'exact',head:true}).eq('organization_id',org).gte('completion_date',p.from).lte('completion_date',p.to)
  check(!end.error&&end.count===expected,'EFFICIENCY_SOURCE_CHANGED')
- return buildLogisticsEfficiency(org,p,currency,today,rows,expected)
+ return {scope:p,rows,totalCount:expected}
+}
+
+export async function loadLogisticsEfficiency(client,org,scope,currency,today){
+ const read=await readLogisticsFacts(client,org,scope,today)
+ return buildLogisticsEfficiency(org,read.scope,currency,today,read.rows,read.totalCount)
+}
+export const evidenceReasons=Object.freeze({other_currency:'Moneda excluida del análisis',missing_weight:'Sin peso positivo',missing_cost:'Costo no disponible',negative_cost:'Ajuste negativo de costo',missing_contribution:'Contribución no disponible',review_pending:'Insumos de revisión incompletos',modality_unavailable:'Modalidad no disponible',commercial_totals_unavailable:'Totales comerciales no disponibles',commercial_components_unavailable:'Componentes comerciales no disponibles',signed_commercial_components:'Componentes comerciales negativos',commercial_equation_mismatch:'Ecuación comercial no conciliada'})
+export function buildLogisticsEvidence(org,scope,currency,today,rows,totalCount){
+ const p=parseEfficiencyScope(new URLSearchParams(scope),today)
+ check(uuid.test(org)&&/^[A-Z]{3}$/.test(currency)&&Array.isArray(rows)&&rows.length<=efficiencyReadLimit&&Number.isSafeInteger(totalCount)&&totalCount>=rows.length,'INVALID_EVIDENCE_SOURCE')
+ const base={schema_version:1,source:'completed_dispatch_economics_evidence',organization_id:org,currency_code:currency,as_of:today,scope:p,total_rows:totalCount,loaded_rows:rows.length,policies:{scope:'same_read_model_and_scope_as_efficiency; no_transactional_snapshot',reasons:'overlapping_observed_conditions_not_root_cause_diagnosis',cost:'approved_logistics_cost_may_be_zero_when_no_allocation_exists; review_flag_required_for_complete_basis',currency:'other_currency_rows_are_excluded_not_conversion_errors',official_ledger_writes:0}}
+ if(totalCount!==rows.length)return {...base,status:'window_too_large',summary:null,rows:[]}
+ const seen=new Set(),counts=Object.fromEntries(Object.keys(evidenceReasons).map(k=>[k,0])),details=[]
+ let active=0,paired=0,reviewed=0,commercial=0,contribution=0,clean=0
+ for(const raw of rows){
+  const r=normalized(raw,org,p)
+  check(!seen.has(r.id),'DUPLICATE_EFFICIENCY_FACT');seen.add(r.id)
+  const w=r.shipped_kg,c=r.approved_logistics_cost,profit=r.provisional_contribution,issues=[]
+  const inCurrency=r.currency===currency,positiveWeight=w!==null&&w>0n
+  const inspection=inspectCommercialComponents(raw,r)
+  if(!inCurrency)issues.push('other_currency')
+  if(!positiveWeight)issues.push('missing_weight')
+  if(c===null)issues.push('missing_cost')
+  if(c!==null&&c<0n)issues.push('negative_cost')
+  if(profit===null)issues.push('missing_contribution')
+  if(!r.reviewed)issues.push('review_pending')
+  if(inspection.reason)issues.push(inspection.reason)
+  const eligibility={cost_weight:inCurrency&&positiveWeight&&c!==null,reviewed_cost_weight:inCurrency&&positiveWeight&&c!==null&&r.reviewed,contribution_weight:inCurrency&&positiveWeight&&profit!==null,commercial:inCurrency&&positiveWeight&&r.reviewed&&inspection.components!==null}
+  if(inCurrency)active++
+  if(eligibility.cost_weight)paired++
+  if(eligibility.reviewed_cost_weight)reviewed++
+  if(eligibility.contribution_weight)contribution++
+  if(eligibility.commercial)commercial++
+  if(!issues.length)clean++
+  for(const issue of issues)counts[issue]++
+  details.push({dispatch_item_id:r.id,dispatch_id:r.dispatch,group_key:r.group??'unassigned',presentation_id:r.presentation,completion_date:raw.completion_date,unit:r.unit,currency_code:r.currency,modality:typeof raw.modality==='string'?raw.modality:null,weight_kg:fmt(w),shipped_quantity:fmt(r.shipped_qty),accepted_quantity:fmt(r.accepted_qty),approved_logistics_cost:fmt(c),provisional_contribution:fmt(profit),reviewed:r.reviewed,eligibility,issues})
+ }
+ return {...base,status:'calculated',summary:{active_currency_rows:active,excluded_currency_rows:rows.length-active,clean_rows:clean,flagged_rows:rows.length-clean,cost_weight_rows:paired,reviewed_cost_weight_rows:reviewed,contribution_weight_rows:contribution,commercial_rows:commercial,reason_counts:counts},rows:details}
+}
+export async function loadLogisticsEvidence(client,org,scope,currency,today){
+ const read=await readLogisticsFacts(client,org,scope,today)
+ return buildLogisticsEvidence(org,read.scope,currency,today,read.rows,read.totalCount)
+}
+export function filterLogisticsEvidence(report,input){
+ check(report?.source==='completed_dispatch_economics_evidence'&&report.status==='calculated'&&input&&typeof input==='object','INVALID_EVIDENCE_FILTER')
+ const {reason,group,month,dispatch,eligibility}=input
+ check(reason==='all'||reason==='flagged'||reason==='clean'||Object.hasOwn(evidenceReasons,reason),'INVALID_EVIDENCE_REASON')
+ check(group===''||group==='unassigned'||uuid.test(group),'INVALID_EVIDENCE_GROUP')
+ check(month===''||date(month)&&month.endsWith('-01'),'INVALID_EVIDENCE_MONTH')
+ check(dispatch===''||uuid.test(dispatch),'INVALID_EVIDENCE_DISPATCH')
+ check(['all','cost_weight','reviewed_cost_weight','contribution_weight','commercial','excluded_commercial'].includes(eligibility),'INVALID_EVIDENCE_ELIGIBILITY')
+ return report.rows.filter(r=>(reason==='all'||reason==='flagged'&&r.issues.length>0||reason==='clean'&&r.issues.length===0||r.issues.includes(reason))&&(!group||r.group_key===group)&&(!month||r.completion_date.slice(0,7)===month.slice(0,7))&&(!dispatch||r.dispatch_id===dispatch)&&(eligibility==='all'||eligibility==='excluded_commercial'&&!r.eligibility.commercial||r.eligibility[eligibility]===true)).sort((a,b)=>b.completion_date.localeCompare(a.completion_date)||a.dispatch_id.localeCompare(b.dispatch_id)||a.dispatch_item_id.localeCompare(b.dispatch_item_id))
 }
