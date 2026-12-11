@@ -1,6 +1,7 @@
 'use client'
 import {useState,useRef,type FormEvent,type ChangeEvent} from 'react'
-import {operationalTargets,evaluateOperationalTargets,type BudgetOperationalContext,type OperationalTargetMetric,type OperationalTargetResult,type OperationalTarget} from './budget-operational-context.mjs'
+import {operationalTargets,evaluateOperationalTargets} from './operational-targets.mjs'
+import type {BudgetOperationalContext,OperationalTargetMetric,OperationalTargetResult,OperationalTarget} from './budget-operational-context.mjs'
 import {NexusDataTable} from '../design/nexus-data-table'
 const keys=Object.keys(operationalTargets) as OperationalTargetMetric[]
 const labels:Record<string,string>={unrated:'Sin evaluación',on_target:'En meta',observed:'Variación observada',above_target:'Superior a meta',below_target:'Inferior a meta'}
