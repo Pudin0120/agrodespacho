@@ -58,7 +58,7 @@ export async function POST(request:Request){
  }
  if(!['change','others','global'].includes(String(p.action)))return invalid()
  try{
-  const client=await supabase(),{data:{user},error}=await client.auth.getUser()
+  const client=await supabase({writeCookies:true}),{data:{user},error}=await client.auth.getUser()
   if(error||!user)return unauthorized()
   const access=await client.rpc('account_sessions')
   if(access.error)return unauthorized()

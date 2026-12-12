@@ -44,3 +44,13 @@ test('login and logout invalidate cached layouts and require cookie writes',()=>
  for(const action of [login,logout]){assert.match(action,/supabase\(\{writeCookies:true\}\)/);assert.match(action,/revalidatePath\('\/','layout'\)/)}
  assert.match(logout,/if\(!confirmed\)redirect/)
 })
+
+test('mutable account endpoints require cookie persistence and session navigation resets the client',()=>{
+ for(const route of ['app/api/account/route.ts','app/api/account/mfa/route.ts'])assert.match(read(route),/supabase\(\{writeCookies:true\}\)/)
+ const proxy=read('proxy.ts')
+ assert.match(proxy,/const previousCookies = response\.cookies\.getAll\(\)/)
+ assert.match(proxy,/previousCookies\.forEach\(cookie => response\.cookies\.set\(cookie\)\)/)
+ const forms=read('features/account/forms.tsx')
+ assert.match(forms,/window\.location\.replace\('\/\?security=changed'\)/)
+ assert.match(forms,/window\.location\.replace\('\/\?security=signedout'\)/)
+})

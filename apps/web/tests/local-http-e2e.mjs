@@ -269,6 +269,11 @@ r=await post('/api/account/mfa',{action:'verify',factorId:mfa.factorId,code:'inv
 const checkedAt=Date.now()
 r=await post('/api/account/mfa',{action:'verify',factorId:mfa.factorId,code:syntheticTotp(mfa.secret,checkedAt)},owner);assert.equal(r.status,200)
 assert.equal((await r.json()).aal,'aal2')
+assert.ok(r.headers.getSetCookie().length>0,'MFA elevation must reach browser session cookies')
+const logoutFixture=await user('logout-check')
+r=await post('/api/account',{action:'global'},logoutFixture);assert.equal(r.status,200);assert.equal((await r.json()).revoked,true)
+assert.ok(r.headers.getSetCookie().some(v=>/Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(v)),'Global sign-out must clear browser session cookies')
+assert.ok((await logoutFixture.client.rpc('account_sessions')).error,'Revoked token must not authorize account access')
 console.log('PASS: tenant health permissions, origin checks, password confirmation and real synthetic TOTP enrollment')
 if(process.env.AGRO_RECOVERY_FIXTURE==='synthetic-ci'){
  const {writeFile}=await import('node:fs/promises')

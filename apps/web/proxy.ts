@@ -12,7 +12,9 @@ export async function proxy(request: NextRequest) {
     getAll: () => request.cookies.getAll(),
     setAll(items) {
       items.forEach(({name,value}) => request.cookies.set(name,value))
+      const previousCookies = response.cookies.getAll()
       response = NextResponse.next({request})
+      previousCookies.forEach(cookie => response.cookies.set(cookie))
       items.forEach(({name,value,options}) => response.cookies.set(name,value,options))
     }
   }})

@@ -21,7 +21,7 @@ export async function POST(request:Request){
   let p
   try{p=JSON.parse(raw)}catch{return failure('JSON inválido.',400)}
   if(!p||typeof p!=='object'||Array.isArray(p)||!['enroll','verify','discard'].includes(p.action))return failure('Solicitud inválida.',400)
-  const client=await supabase(),{data:{user},error:authError}=await client.auth.getUser()
+  const client=await supabase({writeCookies:true}),{data:{user},error:authError}=await client.auth.getUser()
   if(authError||!user||(await client.rpc('account_sessions')).error)return denied()
   const [factors,aal]=await Promise.all([client.auth.mfa.listFactors(),client.auth.mfa.getAuthenticatorAssuranceLevel()])
   if(factors.error||aal.error)return failure()
