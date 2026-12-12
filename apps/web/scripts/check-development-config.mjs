@@ -24,9 +24,9 @@ else if(!secret.startsWith('sb_secret_')){
 }
 if(failed)process.exit(1)
 try{
- const response=await fetch(new URL('/auth/v1/settings',parsed),{headers:{apikey:key},signal:AbortSignal.timeout(10000)})
+ const response=await fetch(new URL('/auth/v1/settings',parsed),{headers:{apikey:key},redirect:'error',signal:AbortSignal.timeout(10000)})
  if(!response.ok)fail('Supabase Auth respondió HTTP '+response.status+'. Comprueba URL, clave y estado del proyecto.')
- else{const settings=await response.json();if(settings.external?.email===false)fail('El proveedor de autenticación por correo está deshabilitado.');else console.log('OK: Supabase Auth responde con la clave publicable.')}
+ else{const settings=await response.json();if(settings.external?.email===false)fail('El proveedor de autenticación por correo está deshabilitado.');else if(settings.external?.email!==true)fail('Supabase Auth no confirmó el estado del proveedor de correo.');else console.log('OK: Supabase Auth responde y el proveedor de correo está habilitado.')}
 }catch{fail('No se pudo consultar Supabase Auth. Comprueba la conexión de red y el proyecto.')}
 if(!failed)console.log('OK: configuración de desarrollo. Esto no valida contraseñas, membresías, entrega SMTP ni la clave secreta.')
 process.exitCode=failed?1:0

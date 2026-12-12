@@ -253,6 +253,36 @@ check(await authCheck.auth.signInWithPassword({email:logistics.email,password:re
 await authCheck.auth.signOut({scope:'local'})
 console.log('PASS: password recovery from local email, generic request response, one-time code, password change and real session revocation')
 
+// Real GoTrue-generated recovery credentials for both supported hosted template styles.
+// No external email, real user credentials or hosted project is involved.
+for(const mode of ['recover_token','recover_link']){
+ const fixture=await user('recovery-'+mode)
+ const link=check(await service.auth.admin.generateLink({type:'recovery',email:fixture.email,options:{redirectTo:app+'/recover'}}),'generate local recovery link')
+ assert.ok(link.properties?.hashed_token)
+ let credentials={token_hash:link.properties.hashed_token}
+ if(mode==='recover_link'){
+  const action=new URL(link.properties.action_link)
+  assert.equal(action.origin,api,'Recovery verification must stay on the isolated Auth server')
+  const verification=await fetch(action,{redirect:'manual'})
+  assert.ok([302,303,307].includes(verification.status),'Expected local Auth redirect')
+  const target=new URL(verification.headers.get('location'))
+  assert.equal(target.origin,app,'Recovery redirect must stay on the isolated web app')
+  assert.ok(['/recover','/'].includes(target.pathname))
+  const fragment=new URLSearchParams(target.hash.slice(1))
+  assert.equal(fragment.get('type'),'recovery')
+  credentials={access_token:fragment.get('access_token'),refresh_token:fragment.get('refresh_token')}
+  assert.ok(credentials.access_token&&credentials.refresh_token,'Recovery link must carry valid session credentials')
+ }
+ const newPassword='CI-recovered-link-'+randomUUID()
+ r=await post('/api/account',{action:mode,...credentials,password:newPassword});assert.equal(r.status,200);const changed=await r.json();assert.equal(changed.ok,true);assert.equal(changed.revoked,true);assert.equal(r.headers.has('set-cookie'),false)
+ assert.ok((await fixture.client.rpc('account_sessions')).error,'Recovery must revoke the original session')
+ r=await post('/api/account',{action:mode,...credentials,password:'CI-replay-link-'+randomUUID()});assert.equal(r.status,400,'Consumed recovery credentials must not change the password again')
+ assert.ok((await authCheck.auth.signInWithPassword({email:fixture.email,password})).error)
+ check(await authCheck.auth.signInWithPassword({email:fixture.email,password:newPassword}),'recovered link login')
+ await authCheck.auth.signOut({scope:'local'})
+}
+console.log('PASS: real local token-hash and implicit-link recovery, session revocation and rejected replay')
+
 // Administrative health is tenant scoped and read-only.
 const health=check(await owner.client.rpc('operational_health',{org}),'health')
 assert.equal(health.version,1)

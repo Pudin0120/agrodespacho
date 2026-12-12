@@ -13,7 +13,7 @@ export async function login(data:FormData) {
  try {
   const client=await supabase({writeCookies:true})
   const {data,error}=await client.auth.signInWithPassword({email,password})
-  if(error) outcome=error.status===429?'login_rate':error.code==='email_not_confirmed'?'login_confirm':(error.status??0)>=500||error.name==='AuthRetryableFetchError'?'login_service':'login'
+  if(error) outcome=error.status===429?'login_rate':error.code==='email_not_confirmed'?'login_confirm':error.code==='email_provider_disabled'?'login_provider':(error.status??0)>=500||error.name==='AuthRetryableFetchError'?'login_service':'login'
   else if(!data.session||!data.user)outcome='login_service'
  } catch {outcome='login_service'}
  if(outcome!=='success') redirect(failure(outcome))

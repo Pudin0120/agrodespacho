@@ -54,3 +54,11 @@ test('mutable account endpoints require cookie persistence and session navigatio
  assert.match(forms,/window\.location\.replace\('\/\?security=changed'\)/)
  assert.match(forms,/window\.location\.replace\('\/\?security=signedout'\)/)
 })
+
+test('disabled email provider is reported as configuration, not invalid credentials',()=>{
+ assert.match(read('app/actions.ts'),/error\.code==='email_provider_disabled'\?'login_provider'/)
+ assert.match(read('app/page.tsx'),/login_provider:/)
+ const preflight=read('scripts/check-development-config.mjs')
+ assert.match(preflight,/settings\.external\?\.email!==true/)
+ assert.match(preflight,/redirect:'error'/)
+})
