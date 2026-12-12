@@ -1,7 +1,7 @@
 {
   "format": 1,
   "source": "hosted-migration-history",
-  "captured_on": "2026-12-06",
+  "captured_on": "2026-12-12",
   "versions": [
     {
       "version": "20261130150640",
@@ -642,6 +642,10 @@
     {
       "version": "20261206230642",
       "name": "audit_financial_commands_recheck_after_lock"
+    },
+    {
+      "version": "20261212180849",
+      "name": "activate_reviewed_financial_intelligence"
     }
   ]
 }

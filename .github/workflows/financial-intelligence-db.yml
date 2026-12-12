@@ -33,20 +33,12 @@ jobs:
             apps/web/package-lock.json
       - name: Validate hosted migration baseline
         run: node scripts/check-migrations.mjs
-      - name: Install locked CLI and stage development migrations
+      - name: Install locked CLI for isolated migration verification
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund
           npx supabase --version
           npx supabase migration new --help
-          for source in supabase/financial-intelligence/pending/*.sql; do
-            name="$(basename "$source" .sql)"
-            npx supabase migration new "$name"
-            target="$(find supabase/migrations -maxdepth 1 -type f -name "*_${name}.sql")"
-            test -f "$target"
-            cp "$source" "$target"
-            sleep 1
-          done
       - name: Start isolated development database
         run: npx supabase start
       - name: Exercise financial classification and prior ledger closure
