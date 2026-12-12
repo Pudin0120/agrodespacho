@@ -24,6 +24,8 @@ NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 DIGEST = re.compile(r"^[a-f0-9]{64}$")
 OBJECT = re.compile(r"^[a-zA-Z0-9/_\-.]+$")
 FORMAT = 2
+# Static, migration-owned catalog; never grant an exception to business data.
+MIGRATION_SEEDED = {('public', 'fi_account_buckets')}
 
 def run(args, **kw):
     return subprocess.run(args, check=True, **kw)
@@ -215,6 +217,41 @@ def unpack(archive,identity,root):
             raise ValueError("Archive content integrity mismatch")
     return m
 
+def restore_baseline(before, expected):
+    """Only byte-identical migration-owned reference tables may be populated."""
+    source = {(t["schema"], t["table"]): t for t in expected}
+    if set(source) != {(t["schema"], t["table"]) for t in before}:
+        raise ValueError("Restore target relation list differs")
+    preserved = set()
+    for t in before:
+        key = (t["schema"], t["table"])
+        if key in MIGRATION_SEEDED:
+            if t != source[key]:
+                raise ValueError("Migration-owned reference fingerprint differs")
+            if t["count"]:
+                preserved.add(key)
+        elif t["count"]:
+            raise ValueError("Restore target is not empty")
+    return preserved
+
+def restore_toc(toc, preserved):
+    """Skip only TABLE DATA entries already verified against the manifest."""
+    found = set()
+    result = []
+    for line in toc.splitlines():
+        match = re.match(r"^\d+;\s+\d+\s+\d+\s+TABLE DATA\s+(\w+)\s+(\w+)(?:\s|$)", line)
+        key = match.groups() if match else None
+        if key in preserved:
+            if key in found:
+                raise ValueError("Duplicate migration-owned data entry")
+            found.add(key)
+            result.append(";" + line)
+        else:
+            result.append(line)
+    if found != preserved:
+        raise ValueError("Missing migration-owned data entry")
+    return "\n".join(result) + "\n"
+
 def restore_drill(root,m):
     # Never offer a general destructive restore. CI uses a fresh, disposable local stack.
     if os.environ.get("CI")!="true" or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("AGRO_RESTORE_DRILL")!="fresh-local-ci":
@@ -223,17 +260,32 @@ def restore_drill(root,m):
     if metadata()!=m["database"]:
         raise ValueError("Postgres or migration version mismatch")
     before=inventory()
-    if any(x["count"] for x in before) or evidence_inventory() or int(query("select count(*) from auth.sessions")):
+    if evidence_inventory() or int(query("select count(*) from auth.sessions")) or int(query("select count(*) from auth.mfa_challenges")):
         raise ValueError("Restore target is not empty")
-    if [(x["schema"],x["table"]) for x in before]!=[(x["schema"],x["table"]) for x in m["tables"]]:
-        raise ValueError("Restore target relation list differs")
+    preserved = restore_baseline(before, m["tables"])
     # Local stack only: managed Auth relations are owned by Supabase, not postgres.
     # Refuse unless the isolated container exposes its actual administrative superuser.
     role=db(["psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","supabase_admin","-d","postgres","-c","select rolsuper from pg_roles where rolname=current_user"],stdout=subprocess.PIPE,text=True).stdout.strip()
     if role!="t":
         raise ValueError("Local restore administrator is not a superuser")
-    with (root/"database.dump").open("rb") as f:
-        db(["pg_restore","-U","supabase_admin","-d","postgres","--data-only","--no-owner","--no-privileges","--disable-triggers","--single-transaction","--exit-on-error"],stdin=f)
+    args=["pg_restore","-U","supabase_admin","-d","postgres","--data-only","--no-owner","--no-privileges","--disable-triggers","--single-transaction","--exit-on-error"]
+    toc_path = None
+    try:
+        if preserved:
+            with (root/"database.dump").open("rb") as f:
+                toc = db(["pg_restore","--list"],stdin=f,stdout=subprocess.PIPE,text=True).stdout
+            filtered = restore_toc(toc, preserved)
+            toc_path = db(["sh","-c","umask 077; mktemp /tmp/agro-restore-toc.XXXXXXXX"],stdout=subprocess.PIPE,text=True).stdout.strip()
+            if not re.fullmatch(r"/tmp/agro-restore-toc\.[A-Za-z0-9]{8}",toc_path):
+                toc_path = None
+                raise ValueError("Unexpected restore list path")
+            db(["sh","-c",'cat > "$1"',"sh",toc_path],input=filtered,text=True)
+            args.append("--use-list="+toc_path)
+        with (root/"database.dump").open("rb") as f:
+            db(args,stdin=f)
+    finally:
+        if toc_path:
+            db(["rm","-f","--",toc_path])
     if inventory()!=m["tables"] or sequences()!=m["sequences"]:
         raise ValueError("Restored table counts or contents differ")
     if int(query("select count(*) from auth.sessions")) or int(query("select count(*) from auth.mfa_challenges")):

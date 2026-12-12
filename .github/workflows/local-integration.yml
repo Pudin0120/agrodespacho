@@ -96,6 +96,8 @@ jobs:
           AGRO_RECOVERY_FIXTURE: synthetic-ci
         working-directory: apps/web
         run: node tests/local-http-e2e.mjs
+      - name: Validate recovery baseline and archive selection guards
+        run: python3 scripts/test_recovery.py
       - name: Capture and verify encrypted synthetic backup
         run: |
           set -euo pipefail
