@@ -92,7 +92,7 @@ export default async function Operations({searchParams}:{searchParams:Promise<{o
  commercialLines.length?client.from('products').select('id,name,sku').eq('organization_id',org).in('id',[...new Set(commercialLines.map(l=>l.product_id))]):Promise.resolve({data:[],error:null}),
  commercialLines.length?client.from('presentations').select('id,product_id,name,unit,nominal_kg').eq('organization_id',org).in('id',[...new Set(commercialLines.map(l=>l.presentation_id))]):Promise.resolve({data:[],error:null})
  ])
- const orderDetailError=[selectedOrder,orderLines,orderPartyResult,orderBranchResult,orderProducts,orderPresentations].some(r=>r.error)||orderLines.count!==commercialLines.length||commercialLines.some(l=>!(orderProducts.data??[]).some(p=>p.id===l.product_id)||!(orderPresentations.data??[]).some(p=>p.id===l.presentation_id))
+ const orderDetailError=[selectedOrder,orderLines,orderPartyResult,orderBranchResult,orderProducts,orderPresentations].some(r=>r.error)||orderLines.count!==commercialLines.length||!!orderParty&&!orderPartyResult.data||!!commercialOrder?.branch_id&&!orderBranchResult.data||commercialLines.some(l=>!(orderProducts.data??[]).some(p=>p.id===l.product_id)||!(orderPresentations.data??[]).some(p=>p.id===l.presentation_id&&p.product_id===l.product_id))
  const receiptRows=context.pending_receipts.filter(r=>(!purchaseId||r.purchase_id===purchaseId)&&(!branchId||r.branch_id===branchId))
  const drivers=((driverQuery.data??[]) as Driver[]).filter(d=>parties.some(p=>p.id===d.party_id)).map(d=>({...d,name:parties.find(p=>p.id===d.party_id)!.display_name}))
  const vehicles=(vehicleQuery.data??[]) as Vehicle[]

@@ -74,6 +74,7 @@ jobs:
       - name: AGRO NEXUS regression and recovery contracts
         run: node --test tests/nexus-*.test.mjs tests/recovery-destination.test.mjs
       - name: Financial Intelligence exact ledger foundation
+        if: ${{ !cancelled() }}
         run: npm run test:financial
       - name: TypeScript validation
         if: ${{ !cancelled() }}

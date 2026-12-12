@@ -48,7 +48,12 @@ test('weighing discrepancy remains signed, bounded and does not invent missing m
 test('routes and weighing retain original commands and reviewer separation',()=>{
  const routes=readFileSync(new URL('../app/operations/routes/page.tsx',import.meta.url),'utf8')
  const weighing=readFileSync(new URL('../app/operations/weighing/page.tsx',import.meta.url),'utf8')
- assert.match(routes,/<RouteFromTrip org=\{org\}/)
+ const source=readFileSync(new URL('../features/operations/route-source-dossier.tsx',import.meta.url),'utf8')
+ assert.match(routes,/<RouteSourceDossier org=\{org\} dispatchId=\{id\}/)
+ assert.match(routes,/\.in\('role',\['owner','admin','logistics'\]\)/)
+ assert.match(source,/valid\?<RouteFromTrip org=\{org\}/)
+ assert.match(source,/stops\.count===rows\.length/)
+ assert.match(source,/authorized\.has\(s\.customer_id\)/)
  assert.match(routes,/<ArchiveRouteRecord org=\{org\}/)
  assert.match(weighing,/<WeighingVisual/)
  assert.match(weighing,/admin&&t.created_by!==user.id&&<WeighingReview/)

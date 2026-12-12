@@ -10,19 +10,23 @@ test('review coverage distinguishes incomplete, rejected and unknown',()=>{
 })
 test('market data retain complete query checks and independent source review',()=>{
  assert.match(read('operations/intelligence/page.tsx'),/seriesQ.count!==seriesQ.data\?\.length/)
- assert.match(read('operations/intelligence/page.tsx'),/r.gapDays===1/)
+ assert.match(read('operations/intelligence/page.tsx'),/<MarketTrend key=\{id\+':'\+windowDays\}/)
+ const engine=readFileSync(new URL('../features/market-intelligence/engine.mjs',import.meta.url),'utf8')
+ const trend=readFileSync(new URL('../features/market-intelligence/market-trend.tsx',import.meta.url),'utf8')
+ assert.match(engine,/points\.filter\(p=>p\.gapDays===1\)/)
+ assert.match(trend,/p\.gapDays===1\?<g/)
  assert.match(read('operations/sipsa/page.tsx'),/detail.created_by!==user.id/)
  assert.match(read('operations/sipsa-acquisition/page.tsx'),/f.created_by!==user.id/)
 })
 test('quality and devices retain independent release and authorized editing',()=>{
  assert.match(read('operations/quality/page.tsx'),/admin&&j.inspection_actor!==user.id/)
- assert.match(read('operations/scales/page.tsx'),/admin&&<ScaleDeviceForm/)
+ assert.match(read('operations/scales/page.tsx'),/admin&&<section[^>]*><h2>Nuevo dispositivo<\/h2><ScaleDeviceForm/)
  assert.match(read('operations/prices/page.tsx'),/canWrite&&company.data/)
  for(const p of ['intelligence','sipsa','sipsa-acquisition','quality','scales','prices'])assert.match(read('operations/'+p+'/page.tsx'),/<EcosystemHero /)
 })
 
 test('administration and evidence controls preserve permissions and independent reviews',()=>{
- assert.match(read('admin/page.tsx'),/m.user_id!==uid&&\(owner\|\|!\['owner','admin'\].includes\(m.role\)\)/)
+ assert.match(read('admin/page.tsx'),/selectedMember\.user_id!==uid&&\(owner\|\|!\['owner','admin'\].includes\(selectedMember\.role\)\)\?<MemberForm/)
  assert.match(read('admin/setup/page.tsx'),/readiness!.core_ready&&member.role==='owner'&&!confirmed/)
  assert.match(read('admin/health/page.tsx'),/client.rpc\('operational_health',\{org\}\)/)
  assert.match(read('integration/receipts/page.tsx'),/lookupCommandReceipt\(client,org,req\)/)

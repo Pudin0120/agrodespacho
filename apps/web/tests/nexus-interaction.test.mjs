@@ -27,7 +27,7 @@ test('shared command preserves the original request on retry and native validati
 })
 test('table migration preserves inventory and ledger query limits',()=>{
  const read=p=>readFileSync(new URL('../app/'+p,import.meta.url),'utf8')
- assert.match(read('operations/page.tsx'),/<NexusDataTable label="Existencias por lote"/)
+ assert.match(read('operations/page.tsx'),/<NexusDataTable key=\{[^}]+\} label="Existencias por lote"/)
  assert.match(read('operations/warehouse/page.tsx'),/\.range\(\(page-1\)\*size,page\*size-1\)/)
  assert.match(read('finance/ledger/page.tsx'),/\.range\(\(page-1\)\*size,page\*size-1\)/)
  assert.match(read('finance/ledger/page.tsx'),/action="ledger.post"/)
