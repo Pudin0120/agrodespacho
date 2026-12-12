@@ -71,31 +71,15 @@ jobs:
         run: node --test tests/navigation.test.mjs
       - name: Bounded HTTP request security checks
         run: node --test tests/bounded-body.test.mjs
-      - name: AGRO NEXUS theme and contrast contracts
-        run: node --test tests/nexus-design.test.mjs
-      - name: NEXUS access and form contracts
-        run: node --test tests/nexus-auth.test.mjs tests/recovery-destination.test.mjs
-      - name: NEXUS executive dashboard contracts
-        run: node --test tests/nexus-dashboard.test.mjs
-      - name: NEXUS commercial workspace contracts
-        run: node --test tests/nexus-operations.test.mjs
-      - name: NEXUS logistics presentation contracts
-        run: node --test tests/nexus-logistics.test.mjs
-      - name: NEXUS financial presentation contracts
-        run: node --test tests/nexus-finance.test.mjs
-      - name: NEXUS interaction contracts
-        run: node --test tests/nexus-interaction.test.mjs
-      - name: NEXUS field shell contracts
-        run: node --test tests/nexus-field.test.mjs
-      - name: NEXUS motion and navigation contracts
-        run: node --test tests/nexus-motion.test.mjs
-      - name: NEXUS ecosystem contracts
-        run: node --test tests/nexus-ecosystem.test.mjs
+      - name: AGRO NEXUS regression and recovery contracts
+        run: node --test tests/nexus-*.test.mjs tests/recovery-destination.test.mjs
       - name: Financial Intelligence exact ledger foundation
         run: npm run test:financial
       - name: TypeScript validation
+        if: ${{ !cancelled() }}
         run: npm run typecheck
       - name: Production build
+        if: ${{ !cancelled() }}
         run: npm run build
   ocr:
     runs-on: ubuntu-latest
