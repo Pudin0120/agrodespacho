@@ -1,7 +1,7 @@
 import {boundedJson,BodyLimitError} from '../../../lib/bounded-body.mjs'
 import {createClient} from '@supabase/supabase-js'
 import {supabase} from '../../../lib/supabase'
-import {sameOrigin} from '../../../lib/request-origin'
+import {validatedRequestOrigin} from '../../../lib/request-origin'
 export const runtime='nodejs'
 export const dynamic='force-dynamic'
 const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'}
@@ -17,7 +17,8 @@ const generic='Si existe una cuenta y el servicio de correo está disponible, re
 const invalid=()=>reply({ok:false,message:'Datos no válidos. La contraseña debe tener al menos 12 caracteres y como máximo 72 bytes.'},400)
 const unauthorized=()=>reply({ok:false,message:'Sesión no válida. Inicia sesión nuevamente.'},401)
 export async function POST(request:Request){
- if(!sameOrigin(request))return reply({ok:false,message:'Origen no permitido.'},403)
+ const origin=validatedRequestOrigin(request)
+ if(!origin)return reply({ok:false,message:'Origen no permitido.'},403)
  if(!request.headers.get('content-type')?.startsWith('application/json'))return reply({ok:false,message:'Formato no admitido.'},415)
  const len=Number(request.headers.get('content-length'))
  if(!Number.isSafeInteger(len)||len<1||len>8192)return reply({ok:false,message:'Tamaño de solicitud no válido.'},413)
@@ -27,22 +28,23 @@ export async function POST(request:Request){
   if(!emailValid(p.email))return invalid()
   // Do not disclose whether an account exists or provider delivery succeeded.
   try{
-   const origin=new URL(process.env.AGRODESPACHO_APP_ORIGIN||request.url).origin
-   await isolated().auth.resetPasswordForEmail(p.email.toLowerCase(),{redirectTo:origin+'/recover'})
-  }catch{/* identical response */}
+   const result=await isolated().auth.resetPasswordForEmail(p.email.toLowerCase(),{redirectTo:origin+'/recover'})
+   if(result.error)console.warn('Account recovery provider rejected request',{status:result.error.status,code:result.error.code})
+  }catch{console.warn('Account recovery provider unavailable')}
   return reply({ok:true,message:generic},202)
  }
- if(p.action==='recover'||p.action==='recover_link'){
-  const byLink=p.action==='recover_link'
+ if(p.action==='recover'||p.action==='recover_link'||p.action==='recover_token'){
+  const byLink=p.action==='recover_link',byToken=p.action==='recover_token'
   const validAccess=(v:unknown):v is string=>typeof v==='string'&&v.length<=4096&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(v)
   const validRefresh=(v:unknown):v is string=>typeof v==='string'&&v.length>=8&&v.length<=1024&&/^[A-Za-z0-9_-]+$/.test(v)
-  if(!passwordValid(p.password)||(byLink?(!validAccess(p.access_token)||!validRefresh(p.refresh_token)):(!emailValid(p.email)||typeof p.code!=='string'||!/^(?:\d{6}|\d{8})$/.test(p.code))))return invalid()
+  const validToken=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{16,1024}$/.test(v)
+  if(!passwordValid(p.password)||(byLink?(!validAccess(p.access_token)||!validRefresh(p.refresh_token)):byToken?!validToken(p.token_hash):(!emailValid(p.email)||typeof p.code!=='string'||!/^(?:\d{6}|\d{8})$/.test(p.code))))return invalid()
   let temp:ReturnType<typeof isolated>|null=null,changed=false
   try{
    temp=isolated()
    // An email link supplies a Supabase-issued session, not an ERP session or an administrator credential.
    // Supabase validates the tokens and enforces its own password/MFA rules. Never trust the fragment type as authorization.
-   const {data,error}=byLink?await temp.auth.setSession({access_token:p.access_token as string,refresh_token:p.refresh_token as string}):await temp.auth.verifyOtp({email:(p.email as string).toLowerCase(),token:p.code as string,type:'recovery'})
+   const {data,error}=byLink?await temp.auth.setSession({access_token:p.access_token as string,refresh_token:p.refresh_token as string}):byToken?await temp.auth.verifyOtp({token_hash:p.token_hash as string,type:'recovery'}):await temp.auth.verifyOtp({email:(p.email as string).toLowerCase(),token:p.code as string,type:'recovery'})
    if(error||!data.session)return reply({ok:false,message:'Enlace o código no válido, vencido o ya utilizado.'},400)
    const verified=await temp.auth.getUser()
    if(verified.error||!verified.data.user||verified.data.user.id!==data.session.user.id)return reply({ok:false,message:'No se pudo validar la sesión de recuperación.'},400)

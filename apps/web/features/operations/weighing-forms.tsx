@@ -1,6 +1,6 @@
 'use client'
-import {useState}
-import {CatalogSelect} from '../catalog/search-select' from 'react'
+import {useState} from 'react'
+import {CatalogSelect} from '../catalog/search-select'
 import {quantityMilli} from './logistics-model.mjs'
 import {WeighingVisual} from './nexus-logistics'
 import {CommandForm} from './forms'

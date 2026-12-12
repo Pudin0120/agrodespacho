@@ -11,17 +11,24 @@ export async function login(data:FormData) {
  if (!email || !password || email.length>254 || password.length>1024) redirect(failure('login'))
  let outcome='success'
  try {
-  const client=await supabase()
-  const {error}=await client.auth.signInWithPassword({email,password})
+  const client=await supabase({writeCookies:true})
+  const {data,error}=await client.auth.signInWithPassword({email,password})
   if(error) outcome=error.status===429?'login_rate':error.code==='email_not_confirmed'?'login_confirm':(error.status??0)>=500||error.name==='AuthRetryableFetchError'?'login_service':'login'
+  else if(!data.session||!data.user)outcome='login_service'
  } catch {outcome='login_service'}
  if(outcome!=='success') redirect(failure(outcome))
+ revalidatePath('/','layout')
  redirect(next)
 }
 export async function logout() {
- const client=await supabase()
- const {error}=await client.auth.signOut({scope:'local'})
- if(error)redirect('/account?logout=unconfirmed')
+ let confirmed=false
+ try {
+  const client=await supabase({writeCookies:true})
+  const {error}=await client.auth.signOut({scope:'local'})
+  confirmed=!error
+ } catch {/* Do not report logout as successful if cookies could not be cleared. */}
+ if(!confirmed)redirect('/account?logout=unconfirmed')
+ revalidatePath('/','layout')
  redirect('/')
 }
 export async function createProduct(data:FormData) {

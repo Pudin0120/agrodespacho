@@ -154,3 +154,24 @@ test('receipt journal stays encrypted and cannot be transferred to another compa
  assert.deepEqual(reopened.state.receipts,state.receipts)
  await assert.rejects(()=>saveVault(reopened,{...reopened.state,snapshot:{...snapshot,actor_id:customer}}),/otra cuenta/)
 })
+
+test('scope replacement cannot silently drop previously saved pending operations',async()=>{
+ const store=new Map()
+ Object.defineProperty(globalThis,'window',{value:{isSecureContext:true},configurable:true})
+ Object.defineProperty(globalThis,'crypto',{value:webcrypto,configurable:true})
+ Object.defineProperty(globalThis,'navigator',{value:{locks:{request:async(_k,fn)=>fn()}},configurable:true})
+ Object.defineProperty(globalThis,'localStorage',{value:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},configurable:true})
+ const v=await openVault('scope-replacement-test')
+ const draft={req:'e3000000-0000-4000-8000-000000000001',status:'attempted',payload:commercialDraft}
+ await saveVault(v,{version:1,snapshot,drafts:[],dispatch_context:commercialContext,dispatch_drafts:[draft]})
+ const before=v.raw
+ for(const replacement of [null,{...snapshot,actor_id:customer},{...snapshot,organization_id:customer}]){
+  await assert.rejects(()=>saveVault(v,{version:1,snapshot:replacement,drafts:[]}),/otra cuenta/)
+  assert.equal(v.raw,before)
+  assert.deepEqual(v.state.dispatch_drafts,[draft])
+ }
+ await saveVault(v,recordFieldReceipt(v.state,'dispatch',draft.req,item.dispatch_id))
+ assert.equal(v.state.dispatch_drafts.length,0)
+ await saveVault(v,{version:1,snapshot:{...snapshot,actor_id:customer},drafts:[]})
+ assert.equal(v.state.snapshot.actor_id,customer)
+})

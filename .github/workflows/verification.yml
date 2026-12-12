@@ -74,7 +74,7 @@ jobs:
       - name: AGRO NEXUS theme and contrast contracts
         run: node --test tests/nexus-design.test.mjs
       - name: NEXUS access and form contracts
-        run: node --test tests/nexus-auth.test.mjs
+        run: node --test tests/nexus-auth.test.mjs tests/recovery-destination.test.mjs
       - name: NEXUS executive dashboard contracts
         run: node --test tests/nexus-dashboard.test.mjs
       - name: NEXUS commercial workspace contracts
