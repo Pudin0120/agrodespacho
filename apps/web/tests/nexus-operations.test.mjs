@@ -23,7 +23,13 @@ test('commercial UI preserves existing commands and membership checks',()=>{
  assert.match(page,/action="dispatch.depart"/)
  assert.match(page,/<RecordExplorer/)
  assert.match(forms,/action=\{kind\+'\.create'\}/)
- assert.match(forms,/unit_price:pricing==='fixed'\?val\(f,'price'\+i\):null/)
+ assert.match(forms,/unit_price:pricing==='fixed'\?l\.price:null/)
+ assert.match(forms,/pricing!=='fixed'\|\|priceValid\(l\.price\)/)
+ assert.match(forms,/p\.product_id===l\.product/)
+ assert.match(page,/orderLines\.count!==commercialLines\.length/)
+ assert.match(page,/!!orderParty&&!orderPartyResult\.data/)
+ assert.match(page,/!!commercialOrder\?\.branch_id&&!orderBranchResult\.data/)
+ assert.match(page,/p\.id===l\.presentation_id&&p\.product_id===l\.product_id/)
 })
 
 test('linked records stay visible without appearing twice in local pagination',()=>{
