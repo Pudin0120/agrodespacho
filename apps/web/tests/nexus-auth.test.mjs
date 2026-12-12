@@ -62,3 +62,10 @@ test('disabled email provider is reported as configuration, not invalid credenti
  assert.match(preflight,/settings\.external\?\.email!==true/)
  assert.match(preflight,/redirect:'error'/)
 })
+
+test('recovery checks live session before mutating password',()=>{
+ const route=read('app/api/account/route.ts'),section=route.slice(route.indexOf("if(p.action==='recover'"),route.indexOf("if(!['change','others','global']"))
+ const guard=section.indexOf("await temp.rpc('account_sessions')"),mutation=section.indexOf('await temp.auth.updateUser')
+ assert.ok(guard>=0&&mutation>guard)
+ assert.match(section,/live\.data\?\.sessions\?\.some/)
+})

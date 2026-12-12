@@ -48,6 +48,10 @@ export async function POST(request:Request){
    if(error||!data.session)return reply({ok:false,message:'Enlace o código no válido, vencido o ya utilizado.'},400)
    const verified=await temp.auth.getUser()
    if(verified.error||!verified.data.user||verified.data.user.id!==data.session.user.id)return reply({ok:false,message:'No se pudo validar la sesión de recuperación.'},400)
+   // A signed access token can outlive its revoked session. Apply the same
+   // live-session guard as the ERP before any password mutation.
+   const live=await temp.rpc('account_sessions')
+   if(live.error||!live.data?.sessions?.some((session:{current:boolean})=>session.current===true))return reply({ok:false,message:'La sesión de recuperación ya no está activa. Solicita un nuevo enlace o código.'},400)
    const update=await temp.auth.updateUser({password:p.password})
    if(update.error)return reply({ok:false,message:'No se pudo cambiar la contraseña. Solicita un nuevo enlace o código e inténtalo nuevamente.'},400)
    changed=true
