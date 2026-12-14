@@ -52,3 +52,33 @@ test('reconciliation fails closed if stock, income or flow is tampered',()=>{
   const p=run([sale]);mutate(p);assert.throws(()=>analyzeProjectedIndicators(p),e=>e.code?.includes('RECONCILIATION_FAILED'))
  }
 })
+
+import {evaluateRiskPolicy} from '../features/financial-intelligence/risk-policy.mjs'
+test('cash cycle rounds once before testing its inclusive limit',()=>{
+ const p=run([{...sale,payload:{...sale.payload,net_amount:'67'}},{...cost,payload:{amount:'15'}}])
+ // 29 * (40/67 + 52.5/15 - 50/15) = 22.146766...
+ const cycle=analyzeProjectedIndicators(p).periods[0].metrics.cash_conversion_cycle_proxy
+ assert.equal(cycle.value,'22.15')
+ assert.equal(evaluateRiskPolicy(p,{cash_conversion_cycle_proxy:'22.14'}).coverage.status,'breach')
+ assert.equal(evaluateRiskPolicy(p,{cash_conversion_cycle_proxy:'22.15'}).coverage.status,'pass')
+})
+test('all payable types flag overpayments even when the journal balances',()=>{
+ for(const liability_bucket of ['trade_payables','producer_payables','transport_payables','tax_payables','other_current_liabilities','other_noncurrent_liabilities']){
+  const p=run([event(1,'liability_payment',{liability_bucket,amount:'60',cash_flow:'operating'})])
+  assert.equal(p.status,'requires_review',liability_bucket)
+  assert.equal(p.months[0].control.violations[0].bucket,liability_bucket)
+  assert.equal(p.months[0].control.reconciled,true)
+ }
+})
+test('reject inconsistent intermediate totals and balance subtotals',()=>{
+ for(const key of ['total_income','total_expenses','finance_net','other_income','income_tax']){
+  const p=run([sale,cost,expense])
+  p.months[0].income_statement[key]='999.00'
+  assert.throws(()=>analyzeProjectedIndicators(p),{code:'INDICATOR_INCOME_RECONCILIATION_FAILED'})
+ }
+ for(const key of ['noncurrent_assets','noncurrent_liabilities','equation_difference']){
+  const p=run([sale,cost,expense])
+  p.months[0].balance_sheet[key]='999.00'
+  assert.throws(()=>analyzeProjectedIndicators(p),{code:'INDICATOR_BALANCE_RECONCILIATION_FAILED'})
+ }
+})

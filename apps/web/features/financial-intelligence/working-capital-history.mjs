@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {FinancialReadError} from './closed-ledger.mjs'
-import {loadHistoricalSeries,monthWindow} from './historical-series.mjs'
+import {loadHistoricalSeries,monthWindow,verifyCapitalContinuity} from './historical-series.mjs'
 import {moneyToMinor,minorToMoney} from './foundation.mjs'
 const check=(ok,code)=>{if(!ok)throw new FinancialReadError(code)}
 const money=moneyToMinor,fmt=minorToMoney
@@ -18,15 +18,9 @@ export function buildCapitalHistory(series,count){
  check(series?.schema_version===1&&[3,6,12,24].includes(count)&&series.month_count===count+1&&Array.isArray(series.months)&&series.months.length===count+1&&uuid.test(series.organization_id),'INVALID_CAPITAL_HISTORY_SOURCE')
  const window=monthWindow(series.end_month,count+1)
  check(series.months.every((m,i)=>m.month_start===window[i]),'CAPITAL_HISTORY_SCOPE_MISMATCH')
+ verifyCapitalContinuity(series.months)
  const rows=series.months.slice(1).map((m,i)=>{
   const previous=series.months[i],detail=m.capital_cycle
-  if(m.status==='approved'){
-   check(detail&&m.metrics&&detail.metrics&&detail.closing&&keys.every(k=>typeof detail.closing[k]==='string'),'CAPITAL_HISTORY_DETAIL_MISSING')
-   if(detail.continuity==='verified'){
-    check(previous.status==='approved'&&detail.opening_version_id===previous.classification_version_id&&detail.opening_period_id===previous.period_id&&m.currency_code===previous.currency_code&&m.change_from_previous!==null&&detail.delta&&detail.opening,'CAPITAL_HISTORY_CONTINUITY_MISMATCH')
-    for(const k of keys)check(money(detail.closing[k])-money(detail.opening[k])===money(detail.delta[k]),'CAPITAL_HISTORY_MOVEMENT_MISMATCH')
-   }else check(detail.opening===null&&detail.delta===null&&detail.operating_capital_change===null,'CAPITAL_HISTORY_CONTINUITY_MISMATCH')
-  }else check(!detail,'CAPITAL_HISTORY_DETAIL_UNEXPECTED')
   return {month_start:m.month_start,status:m.status,period_id:m.period_id,classification_version_id:m.classification_version_id,revision:m.revision,currency_code:m.currency_code,detail:detail??null,operating_revenue:m.metrics?.operating_revenue??null,direct_costs:m.metrics?.direct_costs??null,previous_source:{month_start:previous.month_start,status:previous.status,period_id:previous.period_id,classification_version_id:previous.classification_version_id,currency_code:previous.currency_code}}
  })
  const covered=rows.filter(r=>r.detail!==null),cycles=rows.filter(r=>r.detail?.metrics.cash_conversion_cycle_proxy.value!==null&&r.detail?.metrics.cash_conversion_cycle_proxy.value!==undefined)

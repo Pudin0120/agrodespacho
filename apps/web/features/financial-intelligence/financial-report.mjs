@@ -3,14 +3,14 @@ import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {FinancialReadError} from './closed-ledger.mjs'
 import {parseBriefScope,buildFinancialBrief} from './financial-brief.mjs'
 import {loadApprovedStatements} from './historical-statements.mjs'
-import {loadHistoricalSeries,monthWindow} from './historical-series.mjs'
+import {loadHistoricalSeries,closingMetrics} from './historical-series.mjs'
 import {replayScenarioRevision} from './scenario-replay.mjs'
 import {loadFormalBudgetComparison} from './budget-governance.mjs'
 import {parseActualPins,budgetMetrics} from './budget-comparison.mjs'
 import {analyzeOperatingMaturities} from './operating-maturities.mjs'
 import {analyzeAgriculturalPlanBridge} from './agricultural-plan-bridge.mjs'
 import {analyzeRecordedDebt} from './seasonal-financing.mjs'
-import {analyzeHistoricalIndicators,indicatorDefinitions} from './indicators.mjs'
+import {indicatorDefinitions} from './indicators.mjs'
 const check=(ok,code)=>{if(!ok)throw new FinancialReadError(code)}
 const fmt=minorToMoney,money=moneyToMinor
 const flowLabels=Object.freeze({operating_revenue:'Ingresos operacionales',direct_costs:'Costos directos',direct_contribution:'Contribución directa',operating_expenses:'Gastos operativos',operating_profit:'Resultado operativo',operating_profit_before_depreciation_amortization:'Resultado antes de depreciación y amortización',finance_net:'Resultado financiero',other_income:'Otros ingresos',profit_before_income_tax:'Resultado antes de impuesto',income_tax:'Impuesto a la renta',net_profit:'Resultado neto',total_income:'Ingresos totales',total_costs:'Costos totales',total_expenses:'Gastos totales'})
@@ -32,9 +32,9 @@ export function parseReportScope(q){
  return {...base,history_months:Number(h[0]??'12'),budget_pins}
 }
 export function buildFinancialReport(statement,{history=null,replay=null,budget=null,reserve='0.00'}={}){
- const brief=buildFinancialBrief(statement,{replay,budget,reserve}),a=brief.actual,org=brief.organization_id,currency=brief.currency_code,sections=[]
+ const brief=buildFinancialBrief(statement,{replay,budget,reserve,history}),a=brief.actual,org=brief.organization_id,currency=brief.currency_code,sections=[]
  const balance=statement.balance_sheet,income=statement.income_statement
- const historicalIndicators=analyzeHistoricalIndicators(statement).periods[0].metrics
+ const historicalIndicators=closingMetrics(statement,history)
  const columns=[col('metric','Indicador'),moneyColumn]
  sections.push(section('balance','Estado de situación financiera','Saldos a la fecha del cierre aprobado; no se acumulan entre meses.',columns,ordered(balance,balanceLabels)))
  sections.push(section('income','Estado de resultados','Ingresos, costos y gastos exclusivos del mes cerrado.',columns,ordered(income,flowLabels)))
@@ -43,9 +43,6 @@ export function buildFinancialReport(statement,{history=null,replay=null,budget=
  sections.push(section('indicators','Indicadores del cierre','Los indicadores que requieren información no disponible conservan su valor nulo.',[col('metric','Indicador'),col('value','Valor'),col('unit','Unidad'),col('definition','Definición'),col('reason','Motivo de indisponibilidad')],Object.entries(historicalIndicators).map(([k,v])=>row(k,{metric:indicatorDefinitions[k][0],value:v.value,unit:v.unit,definition:indicatorDefinitions[k][1],reason:v.reason}))))
  let historySource=null
  if(history!==null){
-  check(history.schema_version===1&&history.organization_id===org&&history.end_month===a.month_start&&Array.isArray(history.months)&&history.months.length===history.month_count&&history.months.at(-1)?.classification_version_id===a.classification_version_id&&history.months.at(-1)?.period_id===a.period_id&&history.months.at(-1)?.currency_code===currency,'REPORT_HISTORY_SCOPE_MISMATCH')
-  const window=monthWindow(history.end_month,history.month_count)
-  check(history.months.every((m,i)=>m.month_start===window[i]),'REPORT_HISTORY_SCOPE_MISMATCH')
   const keys=['operating_revenue','direct_costs','operating_profit','net_profit','total_assets','total_liabilities','total_equity','working_capital','cash']
   sections.push(section('history','Historia mensual','Importes en la moneda de cada mes; no se suman saldos de cierre. Las discontinuidades impiden publicar totales comparables.',[col('month','Mes'),col('status','Estado'),col('currency','Moneda'),...keys.map(k=>col(k,historicalLabels[k],'money')),col('version','Versión aprobada')],history.months.map(m=>row(m.month_start,{month:m.month_start,status:label(m.status),currency:m.currency_code,version:m.classification_version_id,...Object.fromEntries(keys.map(k=>[k,m.metrics?.[k]??null]))}))))
   if(history.months.some(m=>m.capital_cycle)){

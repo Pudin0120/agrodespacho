@@ -45,3 +45,12 @@ test('changed frozen movement cannot be used as reconciled financial statement',
 test('review cannot predate closure',()=>{const f=fixture();f.classification.reviewed_at='2026-11-30T00:00:00Z';assert.throws(()=>buildApprovedStatements(f,org,period),code('REVIEW_PRECEDES_CLOSE'))})
 test('approved empty month is valid historical zero but not a forecast basis',()=>{const f=fixture();f.accounts=[];f.mappings=[];for(const k of ['assets','liabilities','equity','cumulative_result','monthly_income','monthly_cost','monthly_expense','debit_total','credit_total','voucher_count'])f.snapshot[k]='0';const r=buildApprovedStatements(f,org,period);assert.equal(r.balance_sheet.total_assets,'0.00');assert.deepEqual(r.projection.blockers,['no_closed_account_activity']);assert.equal(r.projection.opening_balances,null)})
 test('RPC requests immutable version; missing and failed reads are distinct',async()=>{let args;const result=await loadApprovedStatements({rpc:async(name,p)=>{assert.equal(name,'fi_read_approved_baseline');args=p;return{data:fixture(),error:null}}},org,period,version);assert.equal(args.version,version);assert.equal(result.classification.id,version);assert.equal(await loadApprovedStatements({rpc:async()=>({data:null,error:null})},org,period),null);await assert.rejects(()=>loadApprovedStatements({rpc:async()=>({data:null,error:{code:'42501'}})},org,period),code('FORBIDDEN'));await assert.rejects(()=>loadApprovedStatements({rpc:async()=>({data:null,error:{code:'PGRST202'}})},org,period),code('APPROVED_BASELINE_UNAVAILABLE'))})
+
+test('a close cannot predate its month or contain movements without vouchers',()=>{
+ const f=fixture()
+ f.snapshot.closed_at='2026-10-30T18:00:00-05:00'
+ assert.throws(()=>buildApprovedStatements(f,org,period),code('INVALID_CLOSE_DATE'))
+ const g=fixture()
+ g.snapshot.voucher_count='0'
+ assert.throws(()=>buildApprovedStatements(g,org,period),code('MISSING_CLOSED_VOUCHERS'))
+})

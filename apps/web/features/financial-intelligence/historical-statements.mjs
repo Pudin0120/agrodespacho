@@ -28,6 +28,8 @@ export function buildApprovedStatements(envelope,org,period,version=null){
  check(accountIds.size===rows.length&&rows.every(r=>uuid.test(r?.account_id))&&mappings.every(m=>accountIds.has(m?.account_id)),'FROZEN_ACCOUNT_MISMATCH')
  const rec=reconcileClosedBaseline(s,rows,mappings)
  check(rec.status==='reconciled','APPROVED_BASELINE_NOT_RECONCILED')
+ check(Date.parse(s.closed_at)>=Date.parse(s.month_start+'T00:00:00Z'),'INVALID_CLOSE_DATE')
+ check(BigInt(s.voucher_count)>0n||moneyToMinor(s.debit_total)===0n,'MISSING_CLOSED_VOUCHERS')
  const byAccount=new Map(mappings.map(m=>[m.account_id,m.bucket]))
  const closing=Object.fromEntries(keys.map(k=>[k,0n])),monthly=Object.fromEntries(keys.map(k=>[k,0n]))
  for(const r of rows){

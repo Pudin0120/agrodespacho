@@ -1,7 +1,7 @@
 import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {FinancialReadError} from './closed-ledger.mjs'
 import {buildApprovedStatements} from './historical-statements.mjs'
-import {analyzeHistoricalIndicators} from './indicators.mjs'
+import {analyzeHistoricalIndicators,metricsWithOpening} from './indicators.mjs'
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function check(ok,code){if(!ok)throw new FinancialReadError(code)}
@@ -30,12 +30,57 @@ function extract(org,period,record,version){
 }
 const capitalKeys=['trade_receivables','inventory','producer_advances','trade_payables','producer_payables','transport_payables']
 const cycleKeys=['working_capital','operating_working_capital','current_ratio','quick_ratio','cash_ratio','receivable_days_proxy','inventory_days_proxy','payable_days_proxy','cash_conversion_cycle_proxy']
+const operating=b=>capitalKeys.reduce((n,k,i)=>n+(i<3?1n:-1n)*moneyToMinor(b[k]),0n)
+
+// Reconcile individual boundaries even when opposite errors cancel over the window.
+export function verifyCapitalContinuity(months){
+ for(const [index,month] of months.entries()){
+  const detail=month.capital_cycle,prior=months[index-1]
+  if(month.status!=='approved'){
+   check(!detail,'CAPITAL_HISTORY_DETAIL_UNEXPECTED')
+   continue
+  }
+  check(detail?.metrics&&month.metrics&&capitalKeys.every(k=>typeof detail.closing?.[k]==='string'),'CAPITAL_HISTORY_DETAIL_MISSING')
+  check(operating(detail.closing)===moneyToMinor(detail.metrics.operating_working_capital.value),'HISTORY_CAPITAL_RECONCILIATION_FAILED')
+  if(detail.continuity==='unavailable'){
+   check(detail.opening===null&&detail.delta===null&&detail.operating_capital_change===null&&detail.opening_version_id===null&&detail.opening_period_id===null,'CAPITAL_HISTORY_CONTINUITY_MISMATCH')
+   continue
+  }
+  check(detail.continuity==='verified'&&prior?.status==='approved'&&detail.opening_version_id===prior.classification_version_id&&detail.opening_period_id===prior.period_id&&month.currency_code===prior.currency_code&&month.change_from_previous!=null&&detail.delta&&detail.opening,'CAPITAL_HISTORY_CONTINUITY_MISMATCH')
+  for(const k of capitalKeys){
+   const opening=moneyToMinor(detail.opening[k])
+   check(opening===moneyToMinor(prior.capital_cycle.closing[k]),'CAPITAL_HISTORY_CONTINUITY_MISMATCH')
+   check(moneyToMinor(detail.closing[k])-opening===moneyToMinor(detail.delta[k]),'CAPITAL_HISTORY_MOVEMENT_MISMATCH')
+  }
+  check(operating(detail.delta)===moneyToMinor(detail.operating_capital_change),'CAPITAL_HISTORY_MOVEMENT_MISMATCH')
+ }
+}
+
+export function closingMetrics(statement,history){
+ const metrics=analyzeHistoricalIndicators(statement).periods[0].metrics
+ if(!history)return metrics
+ const rows=history.months,end=rows?.at(-1)
+ check(history.schema_version===1&&history.organization_id===statement.organization_id&&history.end_month===statement.month_start&&Array.isArray(rows)&&rows.length===history.month_count&&end?.status==='approved'&&end.classification_version_id===statement.classification.id&&end.period_id===statement.period_id&&end.currency_code===statement.currency_code,'REPORT_HISTORY_SCOPE_MISMATCH')
+ const window=monthWindow(history.end_month,history.month_count)
+ check(rows.every((r,i)=>r.month_start===window[i]),'REPORT_HISTORY_SCOPE_MISMATCH')
+ if(!rows.some(r=>r.capital_cycle))return metrics
+ verifyCapitalContinuity(rows)
+ const detail=end.capital_cycle
+ check(capitalKeys.every(k=>moneyToMinor(detail.closing[k])===moneyToMinor(statement.balance_sheet.buckets[k])),'HISTORY_CAPITAL_RECONCILIATION_FAILED')
+ if(detail.continuity!=='verified')return metrics
+ const verified=metricsWithOpening(statement,rows.at(-2))
+ for(const k of cycleKeys){
+  const value=detail.metrics[k]
+  check(value?.unit===verified[k].unit&&value.value===verified[k].value&&value.reason===verified[k].reason,'HISTORY_CAPITAL_RECONCILIATION_FAILED')
+ }
+ return verified
+}
+
 function capitalCycle(statement,prior,comparable){
  const m=analyzeHistoricalIndicators(statement,comparable?prior.statement:null).periods[0]
  const closing=Object.fromEntries(capitalKeys.map(k=>[k,statement.balance_sheet.buckets[k]]))
  const opening=comparable?Object.fromEntries(capitalKeys.map(k=>[k,prior.statement.balance_sheet.buckets[k]])):null
  const delta=opening?Object.fromEntries(capitalKeys.map(k=>[k,fmt(moneyToMinor(closing[k])-moneyToMinor(opening[k]))])):null
- const operating=b=>capitalKeys.reduce((n,k,i)=>n+(i<3?1n:-1n)*moneyToMinor(b[k]),0n)
  check(fmt(operating(closing))===m.metrics.operating_working_capital.value,'HISTORY_CAPITAL_RECONCILIATION_FAILED')
  return {opening_version_id:comparable?prior.statement.classification.id:null,opening_period_id:comparable?prior.statement.period_id:null,continuity:comparable?'verified':'unavailable',calendar_days:m.calendar_days,closing,opening,delta,operating_capital_change:delta?fmt(operating(delta)):null,metrics:Object.fromEntries(cycleKeys.map(k=>[k,m.metrics[k]]))}
 }

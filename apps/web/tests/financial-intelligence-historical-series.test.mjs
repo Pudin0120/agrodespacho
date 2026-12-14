@@ -24,3 +24,51 @@ test('pinned endpoint does not substitute another version',()=>{const a=fixture(
 test('fetch validates exact row count and preserves approved version pin',async()=>{const a=fixture(1,'2026-12-01'),calls=[];const q={select(){return this},eq(){return this},gte(){return this},lte(){return this},order(){return this},limit(){return Promise.resolve({data:[a.p],count:1,error:null})}};const c={from:()=>q,rpc:async(name,p)=>{calls.push(p);return{data:a.envelope,error:null}}};const r=await loadHistoricalSeries(c,org,'2026-12-01',1,id(201));assert.equal(r.approved_months,1);assert.equal(calls[0].version,id(201));await assert.rejects(()=>loadHistoricalSeries({...c,from:()=>({...q,limit:()=>Promise.resolve({data:[],count:1,error:null})})},org,'2026-12-01',1),code('HISTORY_SOURCE_UNAVAILABLE'))})
 
 test('cumulative account movement discontinuity invalidates historical totals',()=>{const a=fixture(1,'2026-11-01','100'),b=fixture(2,'2026-12-01','150'),r=run([a,b],'2026-12-01',2);assert.equal(r.months[1].movement_discontinuities,2);assert.equal(r.months[1].change_from_previous,null);assert.equal(r.period_income_totals,null);assert.equal(r.comparability.changes[0].code,'cumulative_movement_mismatch')})
+
+import {buildFinancialReport} from '../features/financial-intelligence/financial-report.mjs'
+import {serializeFinancialReportCsv} from '../features/financial-intelligence/financial-report-export.mjs'
+import {buildApprovedStatements} from '../features/financial-intelligence/historical-statements.mjs'
+import {buildCapitalHistory} from '../features/financial-intelligence/working-capital-history.mjs'
+function receivables(){
+ const data=monthWindow('2026-12-01',4).map((month,i)=>fixture(i+1,month,'100','COP','trade_receivables',String(100*i)))
+ const history=run(data,'2026-12-01',4,{includeCapitalCycle:true})
+ const last=data.at(-1)
+ return {history,statement:buildApprovedStatements(last.envelope,org,last.p.period_id)}
+}
+test('verified opening feeds the same ratios to the report and CSV',()=>{
+ const {history,statement}=receivables()
+ const report=buildFinancialReport(statement,{history})
+ const values=report.sections.find(s=>s.id==='indicators').rows.find(r=>r.id==='receivable_days_proxy').values
+ assert.equal(values.value,'108.50')
+ assert.equal(values.reason,null)
+ const exported=serializeFinancialReportCsv(report).split('\n').filter(l=>l.includes('"receivable_days_proxy"')&&l.includes('"108.50"'))
+ assert.equal(exported.length,2)
+ assert.equal(buildFinancialReport(statement).sections.find(s=>s.id==='indicators').rows.find(r=>r.id==='receivable_days_proxy').values.value,null)
+})
+test('offsetting opening errors cannot cancel across monthly boundaries',()=>{
+ const {history,statement}=receivables()
+ assert.equal(buildCapitalHistory(history,3).bridge.movement,'300.00')
+ for(const i of [2,3]){
+  const cycle=history.months[i].capital_cycle
+  const shift=i===2?10:-10
+  cycle.opening.trade_receivables=String(i*100-shift)
+  cycle.operating_capital_change=cycle.delta.trade_receivables=String(100+shift)
+ }
+ assert.throws(()=>buildCapitalHistory(history,3),code('CAPITAL_HISTORY_CONTINUITY_MISMATCH'))
+ assert.throws(()=>buildFinancialReport(statement,{history}),code('CAPITAL_HISTORY_CONTINUITY_MISMATCH'))
+})
+
+test('a missing previous month keeps opening indicators unavailable',()=>{
+ const last=fixture(1,'2026-12-01','100','COP','trade_receivables')
+ const history=run([last],'2026-12-01',3,{includeCapitalCycle:true})
+ const st=buildApprovedStatements(last.envelope,org,last.p.period_id)
+ const report=buildFinancialReport(st,{history})
+ const row=report.sections.find(s=>s.id==='indicators').rows.find(r=>r.id==='receivable_days_proxy')
+ assert.equal(row.values.value,null)
+ assert.equal(row.values.reason,'opening_balance_unavailable')
+})
+test('an altered cycle cannot override the calculated closing ratios',()=>{
+ const {history,statement}=receivables()
+ history.months.at(-1).capital_cycle.metrics.receivable_days_proxy.value='9.01'
+ assert.throws(()=>buildFinancialReport(statement,{history}),code('HISTORY_CAPITAL_RECONCILIATION_FAILED'))
+})

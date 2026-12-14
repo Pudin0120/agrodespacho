@@ -64,3 +64,22 @@ test('conventional staged investment supports leading zero and multiple negative
  const reversed=evaluateCashInvestment([row('2027-01-01','100'),row('2027-02-01','0','-110')],{initial_outlay:'0',terminal_cash:'0',monthly_discount_bps:1000})
  assert.equal(reversed.summary.monthly_irr.reason,'nonconventional_cash_flows')
 })
+
+import {defaultProjectPolicy,evaluateProductiveProject} from '../features/financial-intelligence/productive-project.mjs'
+test('a zero opening before deferred capex does not count as recovery',()=>{
+ for(const proceeds of ['50','120']){
+  const monthly=evaluateCashInvestment([row('2027-01-01','-100'),row('2027-02-01',proceeds)],{...input,initial_outlay:'0',monthly_discount_bps:0})
+  const policy=defaultProjectPolicy()
+  policy.years.length=2
+  policy.years[0].replacement_capex='100'
+  policy.years[1].revenue=proceeds
+  policy.annual_discount_bps=0
+  const annual=evaluateProductiveProject(policy)
+  const expected=proceeds==='120'?2:null
+  for(const result of [monthly,annual.base,annual.stressed]){
+   for(const key of ['nominal_recovery','discounted_recovery']){
+    assert.deepEqual(result.summary[key],{first_period:expected,sustained_period:expected})
+   }
+  }
+ }
+})

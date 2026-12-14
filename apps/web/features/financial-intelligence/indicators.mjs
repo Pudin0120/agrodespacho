@@ -34,12 +34,20 @@ function balance(s,official=false){
  check(s&&s.buckets,'INVALID_INDICATOR_BALANCE')
  const b=s.buckets,a=sum(b,assets),l=sum(b,liabilities),e=sum(b,equity)+(official?exact(s.cumulative_result,'cumulative_result'):0n),ca=sum(b,currentAssets),cl=sum(b,currentLiabilities)
  check(a===l+e&&exact(s.total_assets,'assets')===a&&exact(s.total_liabilities,'liabilities')===l&&exact(s.total_equity,'equity')===e&&exact(s.current_assets,'current assets')===ca&&exact(s.current_liabilities,'current liabilities')===cl&&exact(s.working_capital,'working capital')===ca-cl,'INDICATOR_BALANCE_RECONCILIATION_FAILED')
+ for(const [key,value] of Object.entries({noncurrent_assets:a-ca,noncurrent_liabilities:l-cl,equation_difference:0n})){
+  check(exact(s[key],key)===value,'INDICATOR_BALANCE_RECONCILIATION_FAILED',key)
+ }
+ if(official&&Object.hasOwn(s,'book_equity'))check(exact(s.book_equity,'book_equity')===sum(b,equity),'INDICATOR_BALANCE_RECONCILIATION_FAILED')
  return {b,a,l,e,ca,cl}
 }
 function income(s){
  check(s&&s.buckets,'INVALID_INDICATOR_INCOME')
- const b=s.buckets,rev=sum(b,revenues),cost=sum(b,directCosts),opex=sum(b,operatingExpenses),op=rev-cost-opex,ebitda=op+exact(b.depreciation_amortization,'depreciation'),net=sum(b,Object.keys(taxonomy).filter(k=>taxonomy[k]==='income'))-cost-sum(b,Object.keys(taxonomy).filter(k=>taxonomy[k]==='expense'))
- for(const [k,v] of Object.entries({operating_revenue:rev,total_costs:cost,direct_contribution:rev-cost,operating_expenses:opex,operating_profit:op,operating_profit_before_depreciation_amortization:ebitda,net_profit:net}))check(exact(s[k],k)===v,'INDICATOR_INCOME_RECONCILIATION_FAILED',k)
+ const b=s.buckets,rev=sum(b,revenues),cost=sum(b,directCosts),opex=sum(b,operatingExpenses),op=rev-cost-opex,ebitda=op+exact(b.depreciation_amortization,'depreciation'),totalIncome=sum(b,Object.keys(taxonomy).filter(k=>taxonomy[k]==='income')),expenses=sum(b,Object.keys(taxonomy).filter(k=>taxonomy[k]==='expense')),net=totalIncome-cost-expenses
+ const tax=exact(b.income_tax_expense,'income_tax_expense')
+ const extra={total_income:totalIncome,total_expenses:expenses,finance_net:exact(b.finance_income,'finance_income')-exact(b.finance_expense,'finance_expense'),other_income:exact(b.other_income,'other_income'),income_tax:tax}
+ if(Object.hasOwn(s,'direct_costs'))extra.direct_costs=cost
+ if(Object.hasOwn(s,'profit_before_income_tax'))extra.profit_before_income_tax=net+tax
+ for(const [k,v] of Object.entries({...extra,operating_revenue:rev,total_costs:cost,direct_contribution:rev-cost,operating_expenses:opex,operating_profit:op,operating_profit_before_depreciation_amortization:ebitda,net_profit:net}))check(exact(s[k],k)===v,'INDICATOR_INCOME_RECONCILIATION_FAILED',k)
  return {b,rev,cost,opex,op,ebitda,net}
 }
 function daysInMonth(month){check(typeof month==='string'&&monthPattern.test(month),'INVALID_INDICATOR_MONTH');return BigInt((Date.parse(nextMonth(month)+'T00:00:00Z')-Date.parse(month+'T00:00:00Z'))/86400000)}
@@ -50,7 +58,10 @@ function compute(close,profit,open,days,flow){
  const dso=averageDays(['trade_receivables'],profit.rev),dio=averageDays(['inventory'],profit.cost)
  // Purchases are not equivalent to cost of sales. DPO is intentionally a proxy.
  const dpo=averageDays(['trade_payables','producer_payables'],profit.cost)
- const cycle=dso.value!==null&&dio.value!==null&&dpo.value!==null?metric(fmt(exact(dso.value,'dso')+exact(dio.value,'dio')-exact(dpo.value,'dpo')),'days'):invalid('days','component_unavailable')
+ // Combine exact averages before rounding. Rounded components can move a risk boundary.
+ const cycle=dso.value!==null&&dio.value!==null&&dpo.value!==null
+  ?ratio(days*(avg(['trade_receivables'])*profit.cost+(avg(['inventory'])-avg(['trade_payables','producer_payables']))*profit.rev),2n*profit.rev*profit.cost,'days')
+  :invalid('days','component_unavailable')
  const metrics={
   current_ratio:ratio(close.ca,close.cl,'multiple',{nonnegative:true}),
   quick_ratio:ratio(cash+ar,close.cl,'multiple',{nonnegative:true}),
@@ -94,7 +105,7 @@ export const indicatorDefinitions=Object.freeze({
  receivable_days_proxy:['Días de cartera aproximados','Cartera promedio / ingresos operativos × días calendario; incluye ventas no crediticias'],
  inventory_days_proxy:['Días de inventario aproximados','Inventario promedio / costos directos × días calendario; no solo costo agrícola'],
  payable_days_proxy:['Días de pago aproximados','Obligaciones comerciales y productores promedio / costos directos × días calendario; no son compras'],
- cash_conversion_cycle_proxy:['Ciclo de caja aproximado','Días cartera + días inventario − días pago; usa aproximaciones anteriores'],
+ cash_conversion_cycle_proxy:['Ciclo de caja aproximado','Días cartera + días inventario − días pago, con redondeo al final'],
  operating_cash_to_revenue:['Conversión operativa a efectivo','Flujo operativo / ingresos operativos'],
  operating_cash_to_current_liabilities:['Cobertura de pasivos corrientes con flujo operativo','Flujo operativo / pasivos corrientes']
 })
@@ -105,7 +116,7 @@ function period(month,close,profit,open,flow){
 export function analyzeHistoricalIndicators(statement,previous=null){
  check(statement?.source==='approved_closed_ledger'&&statement.control?.reconciliation==='reconciled'&&statement.classification?.status==='approved','INDICATOR_APPROVED_BASE_REQUIRED')
  // Previous must be supplied by a continuity-verified caller, not merely a
- // neighboring classification. The current public historical view uses none.
+ // neighboring classification.
  let opening=null
  if(previous!==null){
   check(previous?.source==='approved_closed_ledger'&&previous.control?.reconciliation==='reconciled'&&previous.classification?.status==='approved'&&previous.organization_id===statement.organization_id&&previous.currency_code===statement.currency_code&&nextMonth(previous.month_start)===statement.month_start,'INDICATOR_OPENING_SCOPE_MISMATCH')
@@ -113,6 +124,16 @@ export function analyzeHistoricalIndicators(statement,previous=null){
  }
  return {schema_version:1,source:'approved_closed_ledger',organization_id:statement.organization_id,currency_code:statement.currency_code,classification_version_id:statement.classification.id,periods:[period(statement.month_start,balance(statement.balance_sheet,true),income(statement.income_statement),opening,null)]}
 }
+// Only the average-balance indicators need these opening stocks. The caller
+// checks the adjacent approved versions and reconciles the six stock movements.
+export function metricsWithOpening(statement,prior){
+ const a=exact(prior.metrics.total_assets,'opening assets')
+ const e=exact(prior.metrics.total_equity,'opening equity')
+ check(a===e+exact(prior.metrics.total_liabilities,'opening liabilities'),'INDICATOR_BALANCE_RECONCILIATION_FAILED')
+ const opening={a,e,b:prior.capital_cycle.closing}
+ return period(statement.month_start,balance(statement.balance_sheet,true),income(statement.income_statement),opening,null).metrics
+}
+
 export function analyzeProjectedIndicators(p){
  check(p?.schema_version===1&&p.source==='prospective_simulation_only'&&p.summary?.official_ledger_writes===0&&Array.isArray(p.months)&&p.months.length>=1&&p.months.length<=36,'INVALID_INDICATOR_PROJECTION')
  let cursor=p.start_month,prior=balance(p.summary.opening_balance_sheet),profit=0n

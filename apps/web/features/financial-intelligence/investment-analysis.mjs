@@ -1,3 +1,4 @@
+import {recovery} from './recovery-periods.mjs'
 import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {ProjectionError} from './projection-ledger.mjs'
 import {loadScenarioComparison,parseRevisionRefs} from './scenario-comparison.mjs'
@@ -48,13 +49,6 @@ function irr(flows){
  if(low<0n||high>0n)return {status:'outside_supported_range',reason:'root_outside_monthly_rate_bounds',lower_bps:null,upper_bps:null,exact_bps:null}
  while(hi-lo>1){const mid=Math.floor((hi+lo)/2),v=f(mid);if(v===0n)return exact(mid);if(v>0n)lo=mid;else hi=mid}
  return {status:'bracketed',reason:null,lower_bps:lo,upper_bps:hi,exact_bps:null}
-}
-function recovery(values){
- // First break-even can be reversed by future losses; sustained recovery is
- // the first nonnegative cumulative value after the final negative balance.
- let total=0n,first=null,lastNegative=-1
- for(let i=0;i<values.length;i++){total+=values[i];if(total<0n)lastNegative=i;else if(first===null)first=i}
- return {first_period:first,sustained_period:lastNegative===values.length-1?null:lastNegative+1}
 }
 export function evaluateCashInvestment(monthly,input){
  const policy=options(input)

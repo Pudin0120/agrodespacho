@@ -1,6 +1,7 @@
 import {moneyToMinor,minorToMoney} from './foundation.mjs'
 import {FinancialReadError} from './closed-ledger.mjs'
-import {analyzeHistoricalIndicators,analyzeProjectedIndicators,indicatorDefinitions} from './indicators.mjs'
+import {closingMetrics,loadHistoricalSeries} from './historical-series.mjs'
+import {analyzeProjectedIndicators,indicatorDefinitions} from './indicators.mjs'
 import {analyzeOperatingMaturities} from './operating-maturities.mjs'
 import {analyzeAgriculturalPlanBridge} from './agricultural-plan-bridge.mjs'
 import {analyzeRecordedDebt} from './seasonal-financing.mjs'
@@ -20,10 +21,10 @@ export function parseBriefScope(q){
  check(id(org)&&id(period)&&(version===null||id(version))&&((scenario===null&&revision===null)||(id(scenario)&&id(revision)))&&(budget===null||id(budget))&&/^\d{1,22}(?:\.\d{1,2})?$/.test(reserve),'INVALID_BRIEF_SCOPE')
  return {org,period,version,scenario,revision,budget,reserve:fmt(money(reserve))}
 }
-export function buildFinancialBrief(statement,{replay=null,budget=null,reserve='0.00'}={}){
+export function buildFinancialBrief(statement,{history=null,replay=null,budget=null,reserve='0.00'}={}){
  check(statement?.source==='approved_closed_ledger'&&statement.control?.reconciliation==='reconciled'&&statement.classification?.status==='approved'&&id(statement.organization_id)&&id(statement.period_id)&&id(statement.classification.id),'BRIEF_APPROVED_SOURCE_REQUIRED')
  check(typeof reserve==='string'&&/^\d{1,22}(?:\.\d{1,2})?$/.test(reserve),'INVALID_BRIEF_RESERVE')
- const historical=analyzeHistoricalIndicators(statement),m=historical.periods[0].metrics,b=statement.balance_sheet,p=statement.income_statement,findings=[]
+ const m=closingMetrics(statement,history),b=statement.balance_sheet,p=statement.income_statement,findings=[]
  const actual=(k,status,title,detail,action,facts)=>findings.push(block(k,'actual',status,title,detail,action,facts))
  const signed=(key,value,negativeTitle,nonnegativeTitle,detail,action)=>actual(key,money(value)<0n?'attention':'observed',money(value)<0n?negativeTitle:nonnegativeTitle,detail,action,[evidence(nonnegativeTitle,value)])
  signed('actual_cash',b.buckets.cash,'Efectivo contable negativo','Efectivo al cierre','Saldo contable en el mes aprobado; no equivale a saldo bancario disponible en tiempo real.','treasury')
@@ -90,8 +91,10 @@ export function buildFinancialBrief(statement,{replay=null,budget=null,reserve='
 export async function loadFinancialBrief(client,scope){
  const statement=await loadApprovedStatements(client,scope.org,scope.period,scope.version)
  if(!statement)return null
- const [replay,budget]=await Promise.all([scope.scenario?replayScenarioRevision(client,scope.org,scope.scenario,scope.revision):null,scope.budget?loadFormalBudgetComparison(client,scope.org,scope.budget):null])
+ const [history,replay,budget]=await Promise.all([
+  statement.month_start==='0001-01-01'?null:loadHistoricalSeries(client,scope.org,statement.month_start,2,statement.classification.id,{includeCapitalCycle:true}),
+  scope.scenario?replayScenarioRevision(client,scope.org,scope.scenario,scope.revision):null,scope.budget?loadFormalBudgetComparison(client,scope.org,scope.budget):null])
  check(!scope.scenario||replay,'BRIEF_SCENARIO_NOT_FOUND')
  check(!scope.budget||budget,'BRIEF_BUDGET_NOT_FOUND')
- return buildFinancialBrief(statement,{replay,budget,reserve:scope.reserve})
+ return buildFinancialBrief(statement,{history,replay,budget,reserve:scope.reserve})
 }

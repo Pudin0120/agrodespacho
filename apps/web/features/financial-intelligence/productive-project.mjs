@@ -1,3 +1,4 @@
+import {recovery} from './recovery-periods.mjs'
 import {moneyToMinor,minorToMoney} from './foundation.mjs'
 const B=10000n,money=moneyToMinor,fmt=minorToMoney
 const abs=n=>n<0n?-n:n
@@ -49,11 +50,6 @@ function valuation(rows,rate){
  return {denominator,terms,total:terms.reduce((a,b)=>a+b,0n),annuity:terms.slice(1).reduce((s,_,i)=>s+B**BigInt(i+1)*d**BigInt(h-i-1),0n)}
 }
 const sign=v=>v<0n?'negative':v>0n?'positive':'zero'
-function recovery(values){
- let cumulative=0n,first=null,lastNegative=-1
- for(let i=0;i<values.length;i++){cumulative+=values[i];if(cumulative<0n)lastNegative=i;else if(first===null)first=i}
- return {first_period:first,sustained_period:lastNegative===values.length-1?null:lastNegative+1}
-}
 function irr(rows){
  const flows=rows.map(r=>r.cash_flow).filter(v=>v!==0n),positive=flows.findIndex(v=>v>0n)
  if(positive<=0||flows.slice(positive).some(v=>v<0n))return {status:'undefined',lower_bps:null,upper_bps:null,reason:'requires_single_negative_to_positive_sign_change'}

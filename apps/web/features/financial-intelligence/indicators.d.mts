@@ -1,3 +1,4 @@
+import type {HistoryMonth} from './historical-series.mjs'
 import type {ProjectionResult} from './projection-ledger.mjs'
 import type {ApprovedStatements} from './historical-statements.mjs'
 export type Indicator={value:string|null;unit:'money'|'multiple'|'percent'|'days';reason:string|null}
@@ -6,3 +7,4 @@ export type IndicatorAnalysis={schema_version:1;source:'approved_closed_ledger'|
 export const indicatorDefinitions:Readonly<Record<string,readonly [string,string]>>
 export function analyzeHistoricalIndicators(statement:ApprovedStatements,previous?:ApprovedStatements|null):IndicatorAnalysis
 export function analyzeProjectedIndicators(projection:ProjectionResult):IndicatorAnalysis
+export function metricsWithOpening(statement:ApprovedStatements,prior:HistoryMonth):Record<string,Indicator>
